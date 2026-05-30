@@ -950,7 +950,7 @@ def _results_for_primary_provider(results: list[QaRunResult], primary_provider: 
 
 def _clear_provider_throttle(provider: str) -> None:
     """Clear a provider's backoff timestamp so a rotated key can fire immediately."""
-    mod = sys.modules.get("api.services.graph_cag.nodes_v2")
+    mod = sys.modules.get("api.services.trace_cag.nodes_v2")
     if mod is not None and hasattr(mod, "_PROVIDER_NEXT_REQUEST_AT"):
         mod._PROVIDER_NEXT_REQUEST_AT.pop(provider, None)  # type: ignore[attr-defined]
 
@@ -964,19 +964,29 @@ def _clear_tracecag_inprocess_caches() -> None:
     across benchmark modes unless we clear them explicitly.
     """
 
-    mod = sys.modules.get("api.services.graph_cag.nodes_v2")
+    import importlib
+
+    mod = sys.modules.get("api.services.trace_cag.nodes_v2")
     if mod is None:
         try:
-            import importlib
-
-            mod = importlib.import_module("api.services.graph_cag.nodes_v2")
+            mod = importlib.import_module("api.services.trace_cag.nodes_v2")
         except Exception:
             return
 
-    for attr in ("_MEM_RESPONSE_CACHE", "_MEM_GRAPH_BUCKETS", "_MEM_BUCKET_VERSIONS"):
+    for attr in ("_MEM_RESPONSE_CACHE", "_MEM_GRAPH_BUCKETS", "_MEM_BUCKET_VERSIONS", "_KG_QUERY_CACHE"):
         store = getattr(mod, attr, None)
         if isinstance(store, dict):
             store.clear()
+
+    # Reset online pairwise ranker so each mode starts with equal prior.
+    try:
+        ranker_mod = sys.modules.get("api.services.trace_cag.retrieval_ranker")
+        if ranker_mod is None:
+            ranker_mod = importlib.import_module("api.services.trace_cag.retrieval_ranker")
+        if hasattr(ranker_mod, "_RANKER_INSTANCE"):
+            ranker_mod._RANKER_INSTANCE = None  # type: ignore[attr-defined]
+    except Exception:
+        pass
 
 
 async def _clear_benchmark_redis_caches() -> None:
@@ -1191,7 +1201,7 @@ async def _analyze_plain_baseline(
     if str(ai_service_root) not in sys.path:
         sys.path.insert(0, str(ai_service_root))
 
-    nodes_mod = importlib.import_module("api.services.graph_cag.nodes_v2")
+    nodes_mod = importlib.import_module("api.services.trace_cag.nodes_v2")
     qa_generator = getattr(nodes_mod, "_generate_benchmark_qa_response")
 
     context = str((sample.metadata or {}).get("context") or "")
@@ -1328,7 +1338,7 @@ async def _run_mode(
         try:
             import importlib
 
-            nodes_mod = importlib.import_module("api.services.graph_cag.nodes_v2")
+            nodes_mod = importlib.import_module("api.services.trace_cag.nodes_v2")
             candidate_reporter = getattr(nodes_mod, "report_adaptive_benchmark_feedback", None)
             candidate_snapshot = getattr(nodes_mod, "get_adaptive_controller_snapshot", None)
             if callable(candidate_reporter):
