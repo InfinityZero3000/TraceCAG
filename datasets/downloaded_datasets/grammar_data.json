@@ -1,0 +1,457 @@
+[
+  {
+    "task": "grammar",
+    "input": "I would like to make a reservation for the next month , from 24th may till 28th ( 4 nights , Double room ) but I have doubts about booking policy .",
+    "output": {
+      "corrected": "I would like to make a reservation for next month , from 24th may to 28th ( 4 nights , Double room ) but I have questions about your booking policy .",
+      "explanation": "Learner sentence corrected (M2 edits applied)"
+    },
+    "metadata": {
+      "source": "wi_locness",
+      "file": "B.train.gold.bea19.m2",
+      "raw_text": "I would like to make a reservation for the next month , from 24th may till 28th ( 4 nights , Double room ) but I have doubts about booking policy ."
+    }
+  },
+  {
+    "task": "grammar",
+    "input": "I mean , after reading the terms and deposit policy , I understand I must pay the first night at the booking time and the rest of the stay it would be paid upon arrival to the front desk .",
+    "output": {
+      "corrected": "I mean , after reading the terms and deposit policy , I understand I must pay for the first night at the time of booking and the rest of the stay should be paid upon arrival at the front desk .",
+      "explanation": "Learner sentence corrected (M2 edits applied)"
+    },
+    "metadata": {
+      "source": "wi_locness",
+      "file": "B.train.gold.bea19.m2",
+      "raw_text": "I mean , after reading the terms and deposit policy , I understand I must pay the first night at the booking time and the rest of the stay it would be paid upon arrival to the front desk ."
+    }
+  },
+  {
+    "task": "grammar",
+    "input": "Plus , in case I cancelled the reservation 48 hrs before arrival it would charged the 5% of the full stay .",
+    "output": {
+      "corrected": "Plus , if I cancel the reservation 48 hrs before arrival I will be charged 5% of the full stay .",
+      "explanation": "Learner sentence corrected (M2 edits applied)"
+    },
+    "metadata": {
+      "source": "wi_locness",
+      "file": "B.train.gold.bea19.m2",
+      "raw_text": "Plus , in case I cancelled the reservation 48 hrs before arrival it would charged the 5% of the full stay ."
+    }
+  },
+  {
+    "task": "grammar",
+    "input": "I understand this part , but in case I have to cancel the reservation , how should I do it ?",
+    "output": {
+      "corrected": "I understand this part , but if I have to cancel the reservation , how should I do it ?",
+      "explanation": "Learner sentence corrected (M2 edits applied)"
+    },
+    "metadata": {
+      "source": "wi_locness",
+      "file": "B.train.gold.bea19.m2",
+      "raw_text": "I understand this part , but in case I have to cancel the reservation , how should I do it ?"
+    }
+  },
+  {
+    "task": "grammar",
+    "input": "To begin with I would like to say that doing a sport is very important to keep us thin and healthy .",
+    "output": {
+      "corrected": "To begin with I would like to say that doing a sport is very important to keep us slim and healthy .",
+      "explanation": "Learner sentence corrected (M2 edits applied)"
+    },
+    "metadata": {
+      "source": "wi_locness",
+      "file": "B.train.gold.bea19.m2",
+      "raw_text": "To begin with I would like to say that doing a sport is very important to keep us thin and healthy ."
+    }
+  },
+  {
+    "task": "grammar",
+    "input": "My favourite sport is swimming because it is the one I have been practising for a long time ago since I was a kid .",
+    "output": {
+      "corrected": "My favourite sport is swimming because it is the one I have been practising for a long time , since I was a kid .",
+      "explanation": "Learner sentence corrected (M2 edits applied)"
+    },
+    "metadata": {
+      "source": "wi_locness",
+      "file": "B.train.gold.bea19.m2",
+      "raw_text": "My favourite sport is swimming because it is the one I have been practising for a long time ago since I was a kid ."
+    }
+  },
+  {
+    "task": "grammar",
+    "input": "I like swimming because it is a sport that makes me work all my body and it is also a really complete sport .",
+    "output": {
+      "corrected": "I like swimming because it is a sport that makes me work my whole body and it is also a really complete sport .",
+      "explanation": "Learner sentence corrected (M2 edits applied)"
+    },
+    "metadata": {
+      "source": "wi_locness",
+      "file": "B.train.gold.bea19.m2",
+      "raw_text": "I like swimming because it is a sport that makes me work all my body and it is also a really complete sport ."
+    }
+  },
+  {
+    "task": "grammar",
+    "input": "Nowadays it is really important to know how to swim because when we are in holidays we spend most of our time in the water at the swimming pool or even at the sea .",
+    "output": {
+      "corrected": "Nowadays , it is really important to know how to swim because when we are on holiday we spend most of our time in the water at the swimming pool or even in the sea .",
+      "explanation": "Learner sentence corrected (M2 edits applied)"
+    },
+    "metadata": {
+      "source": "wi_locness",
+      "file": "B.train.gold.bea19.m2",
+      "raw_text": "Nowadays it is really important to know how to swim because when we are in holidays we spend most of our time in the water at the swimming pool or even at the sea ."
+    }
+  },
+  {
+    "task": "grammar",
+    "input": "I like other sports such as football and volleyball too .",
+    "output": {
+      "corrected": "I like other sports such as football and volleyball , too .",
+      "explanation": "Learner sentence corrected (M2 edits applied)"
+    },
+    "metadata": {
+      "source": "wi_locness",
+      "file": "B.train.gold.bea19.m2",
+      "raw_text": "I like other sports such as football and volleyball too ."
+    }
+  },
+  {
+    "task": "grammar",
+    "input": "I would give the advice that this sport makes people healthy but it also help us to make new friends because while we are training we have mates in our team which we can talk to and make them our friends .",
+    "output": {
+      "corrected": "I would give the advice that this sport makes people healthy , but it also helps us to make new friends because , while we are training , we have people in our team who we can talk to and make friends with .",
+      "explanation": "Learner sentence corrected (M2 edits applied)"
+    },
+    "metadata": {
+      "source": "wi_locness",
+      "file": "B.train.gold.bea19.m2",
+      "raw_text": "I would give the advice that this sport makes people healthy but it also help us to make new friends because while we are training we have mates in our team which we can talk to and make them our friends ."
+    }
+  },
+  {
+    "task": "grammar",
+    "input": "Otherwise it is a sport where you do not have contact with your friends what helps not to make injuries .",
+    "output": {
+      "corrected": "Otherwise , it is a sport where you do not have contact with your friends what helps not to make injuries .",
+      "explanation": "Learner sentence corrected (M2 edits applied)"
+    },
+    "metadata": {
+      "source": "wi_locness",
+      "file": "B.train.gold.bea19.m2",
+      "raw_text": "Otherwise it is a sport where you do not have contact with your friends what helps not to make injuries ."
+    }
+  },
+  {
+    "task": "grammar",
+    "input": "To conclude , I think this is a really good sport to start with when we are a little child to gain experience and year after year becoming better and improving .",
+    "output": {
+      "corrected": "To conclude , I think this is a really good sport to start with when you are a small child to gain experience and , year after year , become better .",
+      "explanation": "Learner sentence corrected (M2 edits applied)"
+    },
+    "metadata": {
+      "source": "wi_locness",
+      "file": "B.train.gold.bea19.m2",
+      "raw_text": "To conclude , I think this is a really good sport to start with when we are a little child to gain experience and year after year becoming better and improving ."
+    }
+  },
+  {
+    "task": "grammar",
+    "input": "No wonder if we say that sport is so important .",
+    "output": {
+      "corrected": "No wonder we say that sport is so important .",
+      "explanation": "Learner sentence corrected (M2 edits applied)"
+    },
+    "metadata": {
+      "source": "wi_locness",
+      "file": "B.train.gold.bea19.m2",
+      "raw_text": "No wonder if we say that sport is so important ."
+    }
+  },
+  {
+    "task": "grammar",
+    "input": "Actually there are two kinds of sports .",
+    "output": {
+      "corrected": "Actually , there are two kinds of sports .",
+      "explanation": "Learner sentence corrected (M2 edits applied)"
+    },
+    "metadata": {
+      "source": "wi_locness",
+      "file": "B.train.gold.bea19.m2",
+      "raw_text": "Actually there are two kinds of sports ."
+    }
+  },
+  {
+    "task": "grammar",
+    "input": "First one is individual sports and in this kind you practice your game alone and you are the only player on your team .",
+    "output": {
+      "corrected": "The first one is individual sports and in this kind you practise your game alone and you are the only player on your team .",
+      "explanation": "Learner sentence corrected (M2 edits applied)"
+    },
+    "metadata": {
+      "source": "wi_locness",
+      "file": "B.train.gold.bea19.m2",
+      "raw_text": "First one is individual sports and in this kind you practice your game alone and you are the only player on your team ."
+    }
+  },
+  {
+    "task": "grammar",
+    "input": "Second kind is team sports .",
+    "output": {
+      "corrected": "The second kind is team sports .",
+      "explanation": "Learner sentence corrected (M2 edits applied)"
+    },
+    "metadata": {
+      "source": "wi_locness",
+      "file": "B.train.gold.bea19.m2",
+      "raw_text": "Second kind is team sports ."
+    }
+  },
+  {
+    "task": "grammar",
+    "input": "In this kind , you are one of the team and all the team play as a one person .",
+    "output": {
+      "corrected": "In this kind , you are one of a team and all the team play as one person .",
+      "explanation": "Learner sentence corrected (M2 edits applied)"
+    },
+    "metadata": {
+      "source": "wi_locness",
+      "file": "B.train.gold.bea19.m2",
+      "raw_text": "In this kind , you are one of the team and all the team play as a one person ."
+    }
+  },
+  {
+    "task": "grammar",
+    "input": "A lthough some people prefer individuIal games , but I prefer team games .",
+    "output": {
+      "corrected": "Although some people prefer individual games , I prefer team games .",
+      "explanation": "Learner sentence corrected (M2 edits applied)"
+    },
+    "metadata": {
+      "source": "wi_locness",
+      "file": "B.train.gold.bea19.m2",
+      "raw_text": "A lthough some people prefer individuIal games , but I prefer team games ."
+    }
+  },
+  {
+    "task": "grammar",
+    "input": "Because it teach as the meaning of cooperation and leadership .",
+    "output": {
+      "corrected": "Because they teach us the meaning of cooperation and leadership .",
+      "explanation": "Learner sentence corrected (M2 edits applied)"
+    },
+    "metadata": {
+      "source": "wi_locness",
+      "file": "B.train.gold.bea19.m2",
+      "raw_text": "Because it teach as the meaning of cooperation and leadership ."
+    }
+  },
+  {
+    "task": "grammar",
+    "input": "I play football every day with my friends at club .",
+    "output": {
+      "corrected": "I play football every day with my friends at a club .",
+      "explanation": "Learner sentence corrected (M2 edits applied)"
+    },
+    "metadata": {
+      "source": "wi_locness",
+      "file": "B.train.gold.bea19.m2",
+      "raw_text": "I play football every day with my friends at club ."
+    }
+  },
+  {
+    "task": "grammar",
+    "input": "I found football interesting because it teach us a lot of morals such as cooperation and onest .",
+    "output": {
+      "corrected": "I find football interesting because it teaches us a lot of values such as cooperation and onest .",
+      "explanation": "Learner sentence corrected (M2 edits applied)"
+    },
+    "metadata": {
+      "source": "wi_locness",
+      "file": "B.train.gold.bea19.m2",
+      "raw_text": "I found football interesting because it teach us a lot of morals such as cooperation and onest ."
+    }
+  },
+  {
+    "task": "grammar",
+    "input": "I also can get fun with my friends when I play it .",
+    "output": {
+      "corrected": "I can also have fun with my friends when I play it .",
+      "explanation": "Learner sentence corrected (M2 edits applied)"
+    },
+    "metadata": {
+      "source": "wi_locness",
+      "file": "B.train.gold.bea19.m2",
+      "raw_text": "I also can get fun with my friends when I play it ."
+    }
+  },
+  {
+    "task": "grammar",
+    "input": "I think it is the most interesting sport",
+    "output": {
+      "corrected": "I think it is the most interesting sport .",
+      "explanation": "Learner sentence corrected (M2 edits applied)"
+    },
+    "metadata": {
+      "source": "wi_locness",
+      "file": "B.train.gold.bea19.m2",
+      "raw_text": "I think it is the most interesting sport"
+    }
+  },
+  {
+    "task": "grammar",
+    "input": "Famous people definitely deserved to have a private life without journalists following them all the time .",
+    "output": {
+      "corrected": "Famous people definitely deserve to have a private life without journalists following them all the time .",
+      "explanation": "Learner sentence corrected (M2 edits applied)"
+    },
+    "metadata": {
+      "source": "wi_locness",
+      "file": "B.train.gold.bea19.m2",
+      "raw_text": "Famous people definitely deserved to have a private life without journalists following them all the time ."
+    }
+  },
+  {
+    "task": "grammar",
+    "input": "I think everyone should have their private lives .",
+    "output": {
+      "corrected": "I think everyone should have a private life .",
+      "explanation": "Learner sentence corrected (M2 edits applied)"
+    },
+    "metadata": {
+      "source": "wi_locness",
+      "file": "B.train.gold.bea19.m2",
+      "raw_text": "I think everyone should have their private lives ."
+    }
+  },
+  {
+    "task": "grammar",
+    "input": "In our world lives many personalities , more or less known , such a film - stars , music - stars and so on , but why they ca n't have normal lives ?",
+    "output": {
+      "corrected": "In our world there are many personalities , more or less known , such a film stars , musicians and so on , but why ca n't they have normal lives ?",
+      "explanation": "Learner sentence corrected (M2 edits applied)"
+    },
+    "metadata": {
+      "source": "wi_locness",
+      "file": "B.train.gold.bea19.m2",
+      "raw_text": "In our world lives many personalities , more or less known , such a film - stars , music - stars and so on , but why they ca n't have normal lives ?"
+    }
+  },
+  {
+    "task": "grammar",
+    "input": "They also have families , they also sleeps , have friends , and that 's normal . We can look at them like aliens .",
+    "output": {
+      "corrected": "They also have families , they also sleep , have friends , and that 's normal . We can look at them like they are aliens .",
+      "explanation": "Learner sentence corrected (M2 edits applied)"
+    },
+    "metadata": {
+      "source": "wi_locness",
+      "file": "B.train.gold.bea19.m2",
+      "raw_text": "They also have families , they also sleeps , have friends , and that 's normal . We can look at them like aliens ."
+    }
+  },
+  {
+    "task": "grammar",
+    "input": "Honestly , if I were in their shoes I would n't stand it .",
+    "output": {
+      "corrected": "Honestly , if I were in their shoes I could n't stand it .",
+      "explanation": "Learner sentence corrected (M2 edits applied)"
+    },
+    "metadata": {
+      "source": "wi_locness",
+      "file": "B.train.gold.bea19.m2",
+      "raw_text": "Honestly , if I were in their shoes I would n't stand it ."
+    }
+  },
+  {
+    "task": "grammar",
+    "input": "I would feel like a prisoner , who ca n't do anything , because someone will make a photo of it , and I wo n't have peace .",
+    "output": {
+      "corrected": "I would feel like a prisoner , who ca n't do anything , because someone will take a photo of it , and I wo n't have peace .",
+      "explanation": "Learner sentence corrected (M2 edits applied)"
+    },
+    "metadata": {
+      "source": "wi_locness",
+      "file": "B.train.gold.bea19.m2",
+      "raw_text": "I would feel like a prisoner , who ca n't do anything , because someone will make a photo of it , and I wo n't have peace ."
+    }
+  },
+  {
+    "task": "grammar",
+    "input": "Actually I have to admit , that , film stars , politicians and other famous people have to count on fame .",
+    "output": {
+      "corrected": "Actually I have to admit , that film stars , politicians and other famous people have to count on fame .",
+      "explanation": "Learner sentence corrected (M2 edits applied)"
+    },
+    "metadata": {
+      "source": "wi_locness",
+      "file": "B.train.gold.bea19.m2",
+      "raw_text": "Actually I have to admit , that , film stars , politicians and other famous people have to count on fame ."
+    }
+  },
+  {
+    "task": "grammar",
+    "input": "They must know , people will identifie them , walking through the street .",
+    "output": {
+      "corrected": "They must know , people will notice them , walking along the street .",
+      "explanation": "Learner sentence corrected (M2 edits applied)"
+    },
+    "metadata": {
+      "source": "wi_locness",
+      "file": "B.train.gold.bea19.m2",
+      "raw_text": "They must know , people will identifie them , walking through the street ."
+    }
+  },
+  {
+    "task": "grammar",
+    "input": "They ca n't complain , because it 's the way of life they choose .",
+    "output": {
+      "corrected": "They ca n't complain , because it 's the way of life they chose .",
+      "explanation": "Learner sentence corrected (M2 edits applied)"
+    },
+    "metadata": {
+      "source": "wi_locness",
+      "file": "B.train.gold.bea19.m2",
+      "raw_text": "They ca n't complain , because it 's the way of life they choose ."
+    }
+  },
+  {
+    "task": "grammar",
+    "input": "In my opinion , everyone deserves for calmness .",
+    "output": {
+      "corrected": "In my opinion , everyone deserves calm .",
+      "explanation": "Learner sentence corrected (M2 edits applied)"
+    },
+    "metadata": {
+      "source": "wi_locness",
+      "file": "B.train.gold.bea19.m2",
+      "raw_text": "In my opinion , everyone deserves for calmness ."
+    }
+  },
+  {
+    "task": "grammar",
+    "input": "With reference to your advertisement in the current issue of the summer camp job , I am writing to you to apply for it .",
+    "output": {
+      "corrected": "With reference to your advertisement for the summer camp job in the current , I am writing to you to apply for it .",
+      "explanation": "Learner sentence corrected (M2 edits applied)"
+    },
+    "metadata": {
+      "source": "wi_locness",
+      "file": "B.train.gold.bea19.m2",
+      "raw_text": "With reference to your advertisement in the current issue of the summer camp job , I am writing to you to apply for it ."
+    }
+  },
+  {
+    "task": "grammar",
+    "input": "In the advertisement you state that you need a person who has skills for job with children .",
+    "output": {
+      "corrected": "In the advertisement you state that you need a person who has skills relevant to working with children .",
+      "explanation": "Learner sentence corrected (M2 edits applied)"
+    },
+    "metadata": {
+      "source": "wi_locness",
+      "file": "B.train.gold.bea19.m2",
+      "raw_text": "In the advertisement you state that you need a person who has skills for job with children ."
+    }
+  }
+]

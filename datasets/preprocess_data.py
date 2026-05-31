@@ -30,6 +30,7 @@ OUTPUT_DIR = Path(__file__).parent / "training_data_clean"
 SPLITS = [
     ("train.jsonl", "train_clean.jsonl"),
     ("val.jsonl",   "val_clean.jsonl"),
+    ("test.jsonl",  "test_clean.jsonl"),
 ]
 
 

@@ -1,0 +1,206 @@
+{
+  "last_update": "2026-05-29T15:03:31.721618",
+  "status": "training_completed",
+  "best_metric": 0.8735,
+  "best_model_checkpoint": "/content/drive/MyDrive/LexiLingo/unified_lora_adapter/checkpoint-2850",
+  "final_train_sample_loss": 0.3121776878833771,
+  "final_train_sample_token_accuracy": 0.895,
+  "final_eval_loss": 0.43550410866737366,
+  "final_eval_token_accuracy": 0.815,
+  "final_eval_token_accuracy_macro_tasks": 0.8735,
+  "final_test_loss": 0.5318465232849121,
+  "final_test_token_accuracy": 0.8277,
+  "final_test_token_accuracy_macro_tasks": 0.873,
+  "split_eval_results": {
+    "train_sample": {
+      "train_sample_loss": 0.3121776878833771,
+      "train_sample_token_accuracy": 0.895,
+      "train_sample_task_dialogue_token_acc": 0.8031,
+      "train_sample_task_grammar_token_acc": 0.9748,
+      "train_sample_task_vocabulary_token_acc": 0.9795,
+      "train_sample_task_fluency_token_acc": 0.9896,
+      "train_sample_token_accuracy_macro_tasks": 0.9368,
+      "train_sample_token_accuracy_weighted_tasks": 0.9378,
+      "train_sample_runtime": 85.7647,
+      "train_sample_samples_per_second": 11.66,
+      "train_sample_steps_per_second": 2.915,
+      "epoch": 4.0
+    },
+    "validation": {
+      "eval_loss": 0.43550410866737366,
+      "eval_token_accuracy": 0.815,
+      "eval_task_fluency_token_acc": 0.9912,
+      "eval_task_grammar_token_acc": 0.9566,
+      "eval_task_dialogue_token_acc": 0.7177,
+      "eval_task_vocabulary_token_acc": 0.9493,
+      "eval_task_explanation_token_acc": 0.7529,
+      "eval_token_accuracy_macro_tasks": 0.8735,
+      "eval_token_accuracy_weighted_tasks": 0.8868,
+      "eval_runtime": 112.261,
+      "eval_samples_per_second": 14.315,
+      "eval_steps_per_second": 3.581,
+      "epoch": 4.0
+    },
+    "test": {
+      "test_loss": 0.5318465232849121,
+      "test_token_accuracy": 0.8277,
+      "test_task_grammar_token_acc": 0.9562,
+      "test_task_fluency_token_acc": 0.9911,
+      "test_task_dialogue_token_acc": 0.7154,
+      "test_task_vocabulary_token_acc": 0.9504,
+      "test_task_explanation_token_acc": 0.7518,
+      "test_token_accuracy_macro_tasks": 0.873,
+      "test_token_accuracy_weighted_tasks": 0.8988,
+      "test_runtime": 436.8519,
+      "test_samples_per_second": 12.725,
+      "test_steps_per_second": 3.182,
+      "epoch": 4.0
+    }
+  },
+  "final_artifacts": {
+    "summary_json": "/content/drive/MyDrive/LexiLingo/unified_lora_adapter/artifacts/step-3888/checkpoint_summary.json",
+    "metrics_json": "/content/drive/MyDrive/LexiLingo/unified_lora_adapter/artifacts/step-3888/metrics_snapshot.json",
+    "history_json": "/content/drive/MyDrive/LexiLingo/unified_lora_adapter/artifacts/step-3888/training_history.json",
+    "history_csv": "/content/drive/MyDrive/LexiLingo/unified_lora_adapter/artifacts/step-3888/training_history.csv",
+    "loss_curve_png": "/content/drive/MyDrive/LexiLingo/unified_lora_adapter/artifacts/step-3888/loss_curve.png",
+    "macro_task_accuracy_curve_png": "/content/drive/MyDrive/LexiLingo/unified_lora_adapter/artifacts/step-3888/macro_task_accuracy_curve.png"
+  },
+  "final_split_eval_results": "/content/drive/MyDrive/LexiLingo/unified_lora_adapter/artifacts/final_split_eval_results.json",
+  "adapter_path": "/content/drive/MyDrive/LexiLingo/unified_lora_adapter/unified_lora_adapter",
+  "training_config": {
+    "output_dir": "/content/drive/MyDrive/LexiLingo/unified_lora_adapter",
+    "num_train_epochs": 4,
+    "per_device_train_batch_size": 2,
+    "per_device_eval_batch_size": 4,
+    "gradient_accumulation_steps": 12,
+    "learning_rate": 8e-05,
+    "weight_decay": 0.02,
+    "warmup_ratio": 0.1,
+    "lr_scheduler_type": "cosine",
+    "logging_steps": 10,
+    "save_steps": 150,
+    "eval_steps": 150,
+    "save_total_limit": 5,
+    "save_strategy": "steps",
+    "load_best_model_at_end": true,
+    "metric_for_best_model": "eval_token_accuracy_macro_tasks",
+    "greater_is_better": true,
+    "early_stopping_patience": 5,
+    "early_stopping_threshold": 0.001,
+    "fp16": true,
+    "bf16": false,
+    "gradient_checkpointing": true,
+    "optim": "paged_adamw_8bit",
+    "adam_beta2": 0.95,
+    "report_to": "none",
+    "dataloader_num_workers": 2,
+    "max_grad_norm": 0.25,
+    "eval_accumulation_steps": 8,
+    "group_by_length": true,
+    "assistant_only_loss": true,
+    "min_supervised_tokens": 8,
+    "run_train_sample_token_eval": true,
+    "max_train_eval_samples": 1000,
+    "run_test_token_eval": true,
+    "max_final_test_samples": null
+  },
+  "quality_stop_config": {
+    "enabled": true,
+    "metric_name": "eval_token_accuracy_macro_tasks",
+    "quality_target": 0.78,
+    "min_delta": 0.001,
+    "patience_after_target": 4,
+    "plateau_patience": 5,
+    "min_evals_before_plateau_stop": 4,
+    "plateau_loss_min_delta": 0.01,
+    "degradation_metric_drop": 0.035,
+    "degradation_loss_ratio": 1.25
+  },
+  "dataset_split_summary": {
+    "train": {
+      "samples": 23428,
+      "task_counts": {
+        "dialogue": 5296,
+        "explanation": 3715,
+        "fluency": 4024,
+        "grammar": 4707,
+        "vocabulary": 5686
+      },
+      "task_percent": {
+        "dialogue": 0.2261,
+        "explanation": 0.1586,
+        "fluency": 0.1718,
+        "grammar": 0.2009,
+        "vocabulary": 0.2427
+      }
+    },
+    "validation": {
+      "samples": 1620,
+      "task_counts": {
+        "dialogue": 349,
+        "explanation": 208,
+        "fluency": 381,
+        "grammar": 309,
+        "vocabulary": 373
+      },
+      "task_percent": {
+        "dialogue": 0.2154,
+        "explanation": 0.1284,
+        "fluency": 0.2352,
+        "grammar": 0.1907,
+        "vocabulary": 0.2302
+      }
+    },
+    "test": {
+      "samples": 5581,
+      "task_counts": {
+        "dialogue": 1345,
+        "explanation": 208,
+        "fluency": 1445,
+        "grammar": 1174,
+        "vocabulary": 1409
+      },
+      "task_percent": {
+        "dialogue": 0.241,
+        "explanation": 0.0373,
+        "fluency": 0.2589,
+        "grammar": 0.2104,
+        "vocabulary": 0.2525
+      }
+    },
+    "all_tasks": [
+      "dialogue",
+      "explanation",
+      "fluency",
+      "grammar",
+      "vocabulary"
+    ],
+    "has_all_required_splits": true
+  },
+  "label_stats": {
+    "train": {
+      "split": "train",
+      "samples": 23309,
+      "min_supervised_tokens": 8,
+      "mean_supervised_tokens": 60.16847569608306,
+      "p50_supervised_tokens": 36.0,
+      "p95_supervised_tokens": 145.0
+    },
+    "validation": {
+      "split": "validation",
+      "samples": 1607,
+      "min_supervised_tokens": 8,
+      "mean_supervised_tokens": 58.092097075295584,
+      "p50_supervised_tokens": 32.0,
+      "p95_supervised_tokens": 147.39999999999964
+    },
+    "test": {
+      "split": "test",
+      "samples": 5559,
+      "min_supervised_tokens": 8,
+      "mean_supervised_tokens": 54.05792408706602,
+      "p50_supervised_tokens": 29.0,
+      "p95_supervised_tokens": 152.0
+    }
+  }
+}

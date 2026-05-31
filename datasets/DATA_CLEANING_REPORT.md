@@ -8,7 +8,7 @@
 
 ## 1. Pipeline tiền xử lý
 
-Toàn bộ quá trình được thực hiện bằng `preprocess_data.py`, chạy theo thứ tự cố định trên từng sample. File gốc **không bị chỉnh sửa** — output ghi vào folder `training_data_clean/` riêng.
+Dữ liệu ban đầu được tổng hợp từ các tệp raw JSON trong `downloaded_datasets/` và chia (split) thành các file `train.jsonl`, `val.jsonl`, `test.jsonl` lưu trong thư mục `training_data/`. Tổng cộng có **28,292 mẫu** trước quá trình làm sạch. Toàn bộ quá trình làm sạch được thực hiện bằng `preprocess_data.py`, chạy theo thứ tự cố định trên từng mẫu. File gốc **không bị chỉnh sửa** — output ghi vào folder `training_data_clean/` riêng.
 
 ### Bước 1 — Parse & validate JSON
 
@@ -21,11 +21,11 @@ Mỗi dòng JSONL được parse và kiểm tra cấu trúc tối thiểu:
 
 **Khóa dedup:** `(task, user_content[:200])` — lấy 200 ký tự đầu của user message để khớp các sample gần giống nhau (cùng đoạn văn, khác phần cuối không đáng kể).
 
-**Chiến lược shared set:** Một `seen_keys` set dùng chung cho cả 2 split, xử lý train trước rồi val sau. Nhờ đó:
+**Chiến lược shared set:** Một `seen_keys` set dùng chung cho cả 3 split, xử lý train, val rồi đến test. Nhờ đó:
 - Trong train: loại bỏ các sample trùng lặp nội bộ.
-- Trong val: loại bỏ cả các sample đã xuất hiện ở train → **ngăn data leakage từ val vào train**.
+- Trong val & test: loại bỏ cả các sample đã xuất hiện ở train/val → **ngăn data leakage từ val/test vào train**.
 
-Kết quả: 795 mẫu train và 102 mẫu val bị loại bỏ (~3.7% và ~7.2%).
+Kết quả: 795 mẫu train, 102 mẫu val, và 457 mẫu test bị loại bỏ.
 
 ### Bước 3 — Fix theo task
 
@@ -79,12 +79,12 @@ Mỗi sample sạch được serialize lại bằng `json.dumps(..., ensure_asci
 
 ## 2. Vấn đề phát hiện & số liệu
 
-| # | Task | Vấn đề | Train | Val |
-|---|------|---------|------:|----:|
-| 1 | vocabulary | `key_words` bị **thiếu** hoàn toàn | 4,050 mẫu | 267 mẫu |
-| 2 | vocabulary | `key_words` là **string** thay vì list (metadata bleed) | 1,635 mẫu | 106 mẫu |
-| 3 | fluency | Có trường `reasoning` thừa → schema không nhất quán | 487 mẫu | 34 mẫu |
-| 4 | all | Near-duplicate theo `(task, user_content[:200])` | 795 mẫu | 102 mẫu |
+| # | Task | Vấn đề | Train | Val | Test |
+|---|------|---------|------:|----:|-----:|
+| 1 | vocabulary | `key_words` bị **thiếu** hoàn toàn | 4,050 mẫu | 267 mẫu | 1,005 mẫu |
+| 2 | vocabulary | `key_words` là **string** thay vì list (metadata bleed) | 1,635 mẫu | 106 mẫu | 404 mẫu |
+| 3 | fluency | Có trường `reasoning` thừa → schema không nhất quán | 487 mẫu | 34 mẫu | 115 mẫu |
+| 4 | all | Near-duplicate theo `(task, user_content[:200])` | 795 mẫu | 102 mẫu | 457 mẫu |
 
 ---
 
@@ -94,39 +94,40 @@ Mỗi sample sạch được serialize lại bằng `json.dumps(..., ensure_asci
 |-------|------:|----:|-----:|
 | train | 21,504 | **20,709** | -795 (-3.7%) |
 | val | 1,412 | **1,310** | -102 (-7.2%) |
-| **Tổng** | **22,916** | **22,019** | **-897** |
+| test | 5,376 | **4,919** | -457 (-8.5%) |
+| **Tổng** | **28,292** | **26,938** | **-1,354** |
 
 ### Phân bố task (sau clean)
 
-| Task | Train | Val |
-|------|------:|----:|
-| dialogue | 4,507 | 247 |
-| fluency | 5,810 | 381 |
-| grammar | 4,707 | 309 |
-| vocabulary | 5,685 | 373 |
+| Task | Train | Val | Test |
+|------|------:|----:|-----:|
+| dialogue | 4,507 | 247 | 892 |
+| fluency | 5,810 | 381 | 1,444 |
+| grammar | 4,707 | 309 | 1,174 |
+| vocabulary | 5,685 | 373 | 1,409 |
 
 ---
 
 ## 4. Kiểm tra schema cuối cùng (final audit)
 
-| Kiểm tra | Train | Val |
-|----------|------:|----:|
-| vocabulary thiếu `key_words` | **0** ✅ | **0** ✅ |
-| vocabulary `key_words` sai kiểu | **0** ✅ | **0** ✅ |
-| fluency có `reasoning` | **0** ✅ | **0** ✅ |
-| Non-JSON assistant response | **0** ✅ | **0** ✅ |
+| Kiểm tra | Train | Val | Test |
+|----------|------:|----:|-----:|
+| vocabulary thiếu `key_words` | **0** ✅ | **0** ✅ | **0** ✅ |
+| vocabulary `key_words` sai kiểu | **0** ✅ | **0** ✅ | **0** ✅ |
+| fluency có `reasoning` | **0** ✅ | **0** ✅ | **0** ✅ |
+| Non-JSON assistant response | **0** ✅ | **0** ✅ | **0** ✅ |
 
 ---
 
 ## 5. Phân bố độ dài token (ước tính `chars / 4`)
 
-| Ngưỡng | Train | Val |
-|--------|------:|----:|
-| > 512 tokens | 524 (2.5%) | 34 (2.6%) |
-| > 1,024 tokens | 103 (0.5%) | 6 (0.5%) |
-| > **2,048 tokens** | **41 (0.20%)** | **4 (0.31%)** |
+| Ngưỡng | Train | Val | Test |
+|--------|------:|----:|-----:|
+| > 512 tokens | 524 (2.5%) | 34 (2.6%) | 91 (1.8%) |
+| > 1,024 tokens | 103 (0.5%) | 6 (0.5%) | 18 (0.4%) |
+| > **2,048 tokens** | **41 (0.20%)** | **4 (0.31%)** | **7 (0.14%)** |
 
-> `MAX_SEQ_LENGTH=2048` trong notebook sẽ truncate 45 mẫu (0.20% tổng) — không đáng kể, không cần lọc thêm.
+> `MAX_SEQ_LENGTH=2048` trong notebook sẽ truncate tổng cộng 52 mẫu (0.19% tổng số) — không đáng kể, không cần lọc thêm.
 
 ---
 
@@ -136,6 +137,7 @@ Mỗi sample sạch được serialize lại bằng `json.dumps(..., ensure_asci
 training_data_clean/
 ├── train_clean.jsonl   # 20,709 mẫu, ~16 MB
 ├── val_clean.jsonl     # 1,310 mẫu,  ~1.0 MB
+├── test_clean.jsonl    # 4,919 mẫu,  ~3.5 MB
 └── clean_report.json   # Stats chi tiết
 ```
 
@@ -144,4 +146,4 @@ training_data_clean/
 ## 7. Việc cần làm tiếp theo
 
 - [ ] Upload `training_data_clean/` lên Kaggle Datasets (`lexilingo-datasets-clean`)
-- [ ] Cập nhật notebook cell 15: đổi `train.jsonl` → `train_clean.jsonl`, `val.jsonl` → `val_clean.jsonl`
+- [ ] Cập nhật notebook cell 15: đổi `train.jsonl` → `train_clean.jsonl`, `val.jsonl` → `val_clean.jsonl`, và dùng `test_clean.jsonl` nếu có evaluate test set.

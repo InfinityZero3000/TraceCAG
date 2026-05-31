@@ -30,12 +30,14 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DLMS_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 ROOT_DIR="$(cd "$DLMS_DIR/.." && pwd)"
-PYTHON_BIN="${PYTHON_BIN:-$ROOT_DIR/ai-service/venv/bin/python}"
+PYTHON_BIN="${PYTHON_BIN:-$ROOT_DIR/venv/bin/python}"
 BENCH_DIR="$DLMS_DIR/benchmark"
 REPORT_DIR="$DLMS_DIR/datasets/benchmarks"
 SAMPLE_COUNT="${1:-40}"
 DATASET_GROUP="${2:-core}"
 COMPARISON_PROFILE="${3:-public_cag_compare}"
+# Any extra positional args (4+) are forwarded to benchmark_public_qa.py
+EXTRA_ARGS=("${@:4}")
 QUOTA_STATE_FILE="$REPORT_DIR/provider_quota_state.json"
 
 # Load .env (DL-Model-Support/.env)
@@ -97,6 +99,7 @@ run_dataset() {
   "$PYTHON_BIN" "$BENCH_DIR/benchmark_public_qa.py" \
     --dataset-preset "$preset" \
     "${COMMON_ARGS[@]}" \
+    "${EXTRA_ARGS[@]}" \
     --report-json "$report"
   echo "[done] $preset"
 }
