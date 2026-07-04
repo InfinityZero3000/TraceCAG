@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import random
+import re
 from pathlib import Path
 
 from ..schemas import ContextDocument, PublicQASample
@@ -78,4 +79,18 @@ def _parse_sample(row: dict, dataset: str, path: Path) -> PublicQASample:
 def _docs_from_context(context: str) -> tuple[ContextDocument, ...]:
     if not context.strip():
         return ()
+    docs = []
+    for raw_line in context.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        match = re.match(r"^\[([^\]]+)\]\s*(.+)$", line)
+        if not match:
+            continue
+        title = match.group(1).strip()
+        text = match.group(2).strip()
+        if title and text:
+            docs.append(ContextDocument(title, title, text))
+    if docs:
+        return tuple(docs)
     return (ContextDocument("benchmark_context", "benchmark_context", context),)
