@@ -42,7 +42,7 @@ import torch
 
 # Load model
 model, tokenizer = FastLanguageModel.from_pretrained(
-    model_name = "Qwen/Qwen2.5-1.5B-Instruct",
+    model_name = "Qwen/Qwen3-1.7B",
     max_seq_length = 2048,
     load_in_4bit = True,
     dtype = None,
@@ -423,7 +423,7 @@ print(result)  # Expected: "A1"
 | **llama.cpp** | Q4_K_M | **10-15 tok/s** | ~2 GB |
 | **llama.cpp** | Q8_0 | 8-12 tok/s | ~4 GB |
 
-**Winner: llama.cpp Q4_K_M** 🏆
+**Winner: llama.cpp Q4_K_M**
 - 2-3x faster than transformers
 - 50% less RAM usage
 - 3x smaller model size

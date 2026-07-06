@@ -1,0 +1,1060 @@
+\documentclass[10pt,a4paper,twocolumn]{article}
+
+% ─── Packages ────────────────────────────────────────────────────────────────
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb,amsfonts,mathtools}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{pifont}
+\usepackage{microtype}
+\usepackage{geometry}
+\usepackage{dblfloatfix}
+\usepackage{placeins}
+\usepackage{float}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,shapes.geometric,calc}
+\usepackage[hidelinks]{hyperref}
+
+% ─── Layout safety ───────────────────────────────────────────────────────────
+\geometry{margin=1.85cm}
+\setlength{\columnsep}{0.7cm}
+\setlength{\textfloatsep}{6pt plus 2pt minus 2pt}
+\setlength{\floatsep}{5pt plus 2pt minus 2pt}
+\setlength{\intextsep}{5pt plus 2pt minus 2pt}
+% Two-column float tuning: allow more floats per page, less dead space
+\setlength{\dbltextfloatsep}{6pt plus 2pt minus 2pt}
+\setlength{\dblfloatsep}{5pt plus 2pt minus 2pt}
+\renewcommand{\dbltopfraction}{0.92}
+\renewcommand{\dblfloatpagefraction}{0.88}
+\setcounter{dbltopnumber}{4}
+\renewcommand{\topfraction}{0.92}
+\renewcommand{\floatpagefraction}{0.88}
+\setcounter{topnumber}{4}
+\setlist[itemize]{leftmargin=*,itemsep=1.5pt,topsep=2pt}
+\setlist[enumerate]{leftmargin=*,itemsep=1.5pt,topsep=2pt}
+\setlength{\tabcolsep}{3.5pt}
+\renewcommand{\arraystretch}{1.05}
+\emergencystretch=3em
+\hbadness=10000
+\sloppy
+\raggedbottom
+
+% ─── Column types and macros ─────────────────────────────────────────────────
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcolumntype{C}{>{\centering\arraybackslash}X}
+\newcommand{\tracecag}{\textsc{TRACE-CAG}}
+\newcommand{\tracegate}{\textsc{TRACE Gate}}
+\newcommand{\scar}{\textsc{SCAR-L1}}
+\newcommand{\driftbench}{\textsc{TRACE-DriftBench}}
+\newcommand{\bigO}{\mathcal{O}}
+\newcommand{\cmark}{\ding{51}}
+\newcommand{\xmark}{\ding{55}}
+
+% ─── Title ───────────────────────────────────────────────────────────────────
+\title{\textbf{\tracecag{}: State-Certified Graph-Scoped Cache Reuse\\
+for Grounded Generation under State Drift}}
+
+\author{
+Nguyen Huu Thang\\
+\textit{Ho Chi Minh City University of Industry and Trade (HUIT)}\\
+\href{https://orcid.org/0009-0006-6243-3153}{ORCID: 0009-0006-6243-3153}\\
+\href{https://github.com/InfinityZero3000}{github.com/InfinityZero3000}
+}
+
+\date{May 2026}
+
+\begin{document}
+\twocolumn[
+\maketitle
+
+\begin{center}
+\begin{minipage}{0.92\textwidth}
+\noindent{\large\bfseries Abstract}\par\vspace{0.45em}
+\noindent\small
+Cache-augmented generation can reduce inference cost by reusing prior responses,
+evidence bundles, prompt fragments, or runtime artifacts. In profile-conditioned
+grounded applications, however, reuse is not only a similarity problem: a
+previously valid artifact may become unsafe when intent, profile constraints,
+session progress, evidence version, or task policy changes. We present
+\tracecag{}, a state-certified reuse controller for grounded generation under
+state drift. \tracecag{} organizes execution into \textbf{L0} exact reuse,
+\textbf{L1} graph-scoped near-hit reuse, and \textbf{L2} graph-grounded
+reconstruction. The main mechanism is \emph{Profile Cache Compatibility} (PCC),
+a certificate-style admissibility gate over intent, concept scope, profile
+constraint, freshness, profile epoch, answer target, relation path, and evidence
+version. We further introduce \scar{}, a lightweight L1 decision module that
+separates direct reuse, bounded template patching, and full reconstruction.
+
+To address practical objections to state-aware reuse, the paper adds four design
+constraints. First, cheap fingerprinting is defined as a measured routing-budget
+condition rather than assumed to be free. Second, patching is restricted to
+certified slots in reusable templates and cannot perform semantic rewriting.
+Third, reuse thresholds are calibration-ready but monitored under deployment-time
+distribution drift; unsafe shifts trigger conservative threshold contraction and
+promotion suspension. Fourth, the state schema is domain-parametric, with
+learner-language tutoring used only as one instantiation. We define
+\driftbench{}, a clustered drift-probe evaluation protocol for safe reuse
+precision, admissible recall, unsafe acceptance, fallback rate, patch rate,
+routing cost, route accuracy, and latency.
+On 20 held-out test clusters, full \tracecag{} achieves 100\% safe reuse
+precision, 100\% admissible recall, and 0\% unsafe acceptance---versus 32.3\%
+unsafe acceptance for semantic and exact cache baselines, and 35.5\% for the
+PCC-ablated variant. \scar{} enables 100\% patch recall on patchable variants,
+which drops to 0\% without it. Total L1 routing overhead is 1.2\,ms mean,
+well within the routing-budget constraint.
+
+\vspace{0.7em}
+\noindent\textbf{Keywords:} Cache-Augmented Generation, State Drift, Semantic Cache,
+Knowledge Graph, Safe Reuse, Grounded Generation
+\end{minipage}
+\end{center}
+\vspace{1.0em}
+]
+
+% ═══════════════════════════════════════════════════════════════════════════════
+\section{Introduction}
+\label{sec:intro}
+
+Large language model applications increasingly reuse computation across
+requests. Exact response caches reduce repeated calls, semantic caches reuse
+answers for similar prompts, and provider-side prompt or key-value caching
+reduces serving cost after prompt assembly. These mechanisms are useful when
+cached validity depends mainly on text similarity. In many deployed systems,
+however, validity also depends on state. A tutoring assistant, policy-aware
+support bot, legal assistant, financial analyst, or workflow agent may condition
+its response on user profile, session state, policy version, tool state, and
+evidence freshness. In such settings, a cache hit can be fast and still be
+wrong.
+
+We study this problem as \emph{cache reuse under state drift}. Given a current
+request-state tuple and a candidate cached artifact, the system must decide
+whether to return an exact hit, adapt a compatible near hit, or reconstruct the
+answer from grounded evidence. The difficulty is asymmetric: rejecting a safe
+candidate costs latency, but accepting an unsafe candidate may return stale,
+profile-incompatible, or policy-invalid content. A useful reuse controller should
+therefore optimize \emph{safe coverage} rather than raw hit rate.
+
+Existing caching and retrieval paradigms address adjacent problems. CAG reduces
+retrieval cost by reusing preloaded context or runtime state when the knowledge
+base is bounded \cite{chan2024cag}. Semantic caches match new prompts against
+previous prompts, while verified semantic caches calibrate thresholds to control
+error rates \cite{schroeder2026vcache}. Context-aware caches add dialogue history
+to the matching process \cite{yan2025contextcache}. Stateful tool caches show
+that reuse may be valid only when the underlying environment state induced by
+prior actions matches \cite{kumar2026tvcache}. Graph-based RAG systems improve
+evidence access by structuring retrieval over entities, relations, or communities
+\cite{edge2024graphrag,guo2024lightrag,gutierrez2024hipporag}. These methods
+improve efficiency or retrieval quality, but they do not directly define when a
+graph-scoped artifact created under one state remains admissible under another.
+
+This paper presents \tracecag{}, a state-certified cache reuse controller for
+grounded generation. L0 handles normalized exact repeats. L1 searches a bounded
+graph-local memory cell for a state-compatible response package or evidence
+bundle. L2 reconstructs the response when compatibility cannot be certified.
+Reuse is governed by Profile Cache Compatibility (PCC), which turns cache
+admissibility into an explicit state certificate rather than a heuristic key or
+similarity match.
+
+The paper makes the following contributions:
+
+\begin{enumerate}
+  \item \textbf{State-drift formulation for cache reuse.} We formalize reuse as
+  a decision over a request-state tuple and a candidate artifact, distinguishing
+  safe reuse, unsafe reuse, patchable reuse, and reconstruction.
+  \item \textbf{PCC certificate.} We introduce a certificate-style admissibility
+  gate over intent, profile constraints, concept scope, evidence version,
+  freshness, answer target, and relation path.
+  \item \textbf{Cost-bounded graph-scoped reuse.} We define L1 graph-local memory
+  cells and require L1 routing to satisfy a measured budget relative to L2 cost.
+  \item \textbf{Certified patching.} We introduce \scar{}, where patching is
+  restricted to declared slots in certified templates and cannot perform
+  free-form semantic rewriting.
+  \item \textbf{Adaptive safety under drift.} We replace a permanently fixed
+  threshold claim with monitored threshold contraction and safe-mode behavior
+  under deployment-time distribution drift.
+  \item \textbf{Evaluation protocol.} We specify \driftbench{} and baselines for
+  testing safe reuse precision, admissible recall, unsafe acceptance, latency,
+  routing overhead, and quality preservation.
+\end{enumerate}
+
+% ═══════════════════════════════════════════════════════════════════════════════
+\section{Related Work}
+\label{sec:related}
+
+\paragraph{Cache-Augmented Generation.}
+CAG proposes to bypass retrieval at inference time by preloading a manageable
+knowledge base into a long-context LLM and reusing the model's runtime state
+\cite{chan2024cag}. \tracecag{} is complementary: it is not a new GPU-level
+cache kernel, but an application-level controller that decides when a reusable
+artifact remains admissible under state drift.
+
+\paragraph{Semantic and Verified Caching.}
+Semantic caches return cached answers for embedding-similar prompts, but static
+thresholds can produce a hit-rate versus correctness trade-off. vCache studies
+verified semantic prompt caching with error-bound calibration
+\cite{schroeder2026vcache}. \tracecag{} adopts the same safety motivation but
+changes the admissibility scope from prompt similarity to graph-scoped artifacts
+and profile-conditioned certificates.
+
+\paragraph{Context-Aware and Stateful Caching.}
+ContextCache argues that query-only semantic matching is insufficient for
+multi-turn settings \cite{yan2025contextcache}. TVCACHE shows that tool-output
+reuse is valid only when the underlying environment state matches
+\cite{kumar2026tvcache}. \tracecag{} extends this validity-boundary intuition to
+grounded generation with profile, evidence, policy, and graph-neighborhood
+state.
+
+\paragraph{Runtime KV Reuse.}
+KVShare and related systems reuse model runtime representations across requests
+to reduce inference cost \cite{yang2025kvshare}. \tracecag{} can use such runtime
+mechanisms if available, but its evaluated artifacts are response packages and
+evidence bundles. Prefix or KV reuse is an optional extension, not a core claim.
+
+\paragraph{Graph-Based Retrieval and Memory.}
+GraphRAG, LightRAG, and HippoRAG use graph structure to organize retrieval or
+memory recall \cite{edge2024graphrag,guo2024lightrag,gutierrez2024hipporag}.
+They primarily ask what evidence to retrieve. \tracecag{} asks whether a previous
+graph-scoped artifact remains safe to reuse under the current state.
+
+\paragraph{Adaptive Generation.}
+Adaptive tutoring systems condition feedback on learner state and pedagogical
+policy \cite{graesser2004autotutor}. Recent work applies LLMs and pre-trained
+models to grammar correction, essay scoring, and CEFR-related assessment
+\cite{fang2023gecllm,yang2020aes,vajjala2018cefr}. Tutoring motivates the
+examples in this paper, but the schema is domain-parametric.
+
+% ═══════════════════════════════════════════════════════════════════════════════
+\section{Problem Formulation}
+\label{sec:formulation}
+
+\subsection{Domain-Parametric Request State}
+
+A request is not represented only by text. For a domain $D$, we define a
+request-state tuple as
+\begin{equation}
+\label{eq:state_tuple}
+x_D = \langle q,a,u,C_D,g_D,s_D,v_D,t\rangle,
+\end{equation}
+where $q$ is the normalized query, $a$ is the action intent, $u$ is a user or
+profile constraint, $C_D$ is the domain concept set, $g_D$ is the graph region,
+$s_D$ is the session or task state, $v_D$ is the evidence and policy version tuple,
+and $t$ is request time. In a tutoring system, $u$ may be a CEFR level; in a legal
+assistant, it may be jurisdiction and role; in a finance system, it may be time
+horizon and risk profile.
+
+\subsection{Reusable Artifact}
+
+A reusable artifact is represented as
+\begin{equation}
+\label{eq:artifact}
+m = \langle T,S,B,I,F,z,h,\tau\rangle,
+\end{equation}
+where $T$ is a response template or response unit, $S$ is the set of patchable
+slots, $B$ is the supporting evidence bundle, $I$ is the invariant set, $F$ is the
+creation fingerprint, $z$ is the compatibility certificate, $h$ is the safe-hit
+history, and $\tau$ is creation time.
+
+\subsection{Actions and Safety Labels}
+
+The controller chooses one of three actions:
+\begin{equation}
+\label{eq:actions}
+a(x_D)\in\{\mathrm{L0},\mathrm{L1ReuseOrPatch},\mathrm{L2}\}.
+\end{equation}
+A reuse decision is \emph{safe} if an oracle label says that the artifact preserves
+validity under the current state. It is \emph{unsafe} if the artifact would be
+stale, profile-incompatible, policy-invalid, or materially incorrect. A case is
+\emph{patchable} only if all required changes are expressible through declared
+slots while preserving answer target, evidence dependency, relation path, and
+policy invariants.
+
+The objective is safe coverage under an unsafe-acceptance budget:
+\begin{equation}
+\label{eq:objective}
+\max \; \mathrm{AdmRecall}\quad
+\text{s.t.}\quad \mathrm{UnsafeAccept}\leq \epsilon .
+\end{equation}
+
+\begin{table*}[!t]
+\centering
+\caption{Domain-parametric interpretation of the \tracecag{} state schema.}
+\label{tab:domain_schema}
+{\scriptsize
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lllll@{}}
+\toprule
+\textbf{Generic state} & \textbf{Tutoring} & \textbf{Legal QA} & \textbf{Finance QA} & \textbf{Workflow agent} \\
+\midrule
+Action intent & correct/explain/practice & summarize/check/advise & explain/forecast/risk & plan/execute/verify \\
+Profile constraint & CEFR level/progress & jurisdiction/user role & risk profile/time horizon & permission/tool access \\
+Concept scope & grammar concept/skill & statute/clause/topic & asset/indicator/event & task/entity/tool \\
+Evidence version & KG or lesson version & law or contract version & market timestamp/report & API or tool-result version \\
+Session state & mastered topic/error family & case stage/document state & portfolio state & workflow step/prior action \\
+Unsafe drift & level or intent mismatch & wrong jurisdiction/outdated law & stale market state & invalid tool state \\
+\bottomrule
+\end{tabular}%
+}
+}
+\end{table*}
+
+% ═══════════════════════════════════════════════════════════════════════════════
+\section{Architecture}
+\label{sec:architecture}
+
+
+\begin{figure*}[tb]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+  node distance=8mm and 12mm,
+  font=\scriptsize,
+  box/.style={draw, rounded corners=2pt, align=center, minimum height=9mm,
+              minimum width=28mm, fill=blue!8},
+  mem/.style={draw, rounded corners=2pt, align=center, minimum height=9mm,
+              minimum width=30mm, fill=green!12},
+  gate/.style={draw, diamond, aspect=2.4, align=center, inner sep=1.5pt,
+               fill=orange!22},
+  warn/.style={draw, rounded corners=2pt, align=center, minimum height=9mm,
+               minimum width=28mm, fill=red!8},
+  arr/.style={-{Latex[length=2.5mm]}, thick},
+  dashedarr/.style={-{Latex[length=2.5mm]}, thick, dashed},
+  lbl/.style={font=\tiny, inner sep=1pt}
+]
+
+%── Main pipeline ─────────────────────────────────────────────────────────────
+\node[box] (req) {User request\\$q$ + active state};
+\node[box, right=of req] (norm) {Normalize\\read versions};
+\node[box, right=of norm] (cheap) {Tiered fingerprint\\$F_{\mathrm{cheap}}(x)$};
+\node[warn, right=of cheap] (budget) {Routing budget\\check};
+\node[gate, right=of budget] (gate) {PCC / \scar{}\\[-1pt]state-certified gate};
+\node[box, right=of gate] (out) {Final response};
+
+%── External versioned stores (top) ──────────────────────────────────────────
+\node[mem, above=10mm of norm] (prof) {Profile / policy\\epoch store};
+\node[mem, above=10mm of cheap] (kg) {Domain KG\\concept buckets};
+\node[mem, above=10mm of gate] (monitor) {Drift monitor\\adaptive $\tau_t$};
+
+%── Cache tiers (bottom) ─────────────────────────────────────────────────────
+\node[mem, below left=14mm and 6mm of gate] (l0) {L0 exact\\cache};
+\node[mem, below=14mm of gate] (l1) {L1 graph-local\\cells};
+\node[box, below right=14mm and 6mm of gate] (l2) {L2 grounded\\rebuild};
+
+%── Merge circle ─────────────────────────────────────────────────────────────
+\node[circle, draw, fill=white, minimum size=10pt, inner sep=0pt,
+      below=10mm of l1] (join) {};
+
+%── Arrows: external stores → pipeline ───────────────────────────────────────
+\draw[dashedarr] (prof.south) -- (norm.north);
+\draw[dashedarr] (kg.south)   -- (cheap.north);
+\draw[dashedarr] (monitor.south) -- (gate.north);
+
+%── Arrows: main pipeline ────────────────────────────────────────────────────
+\draw[arr] (req) -- (norm);
+\draw[arr] (norm) -- (cheap);
+\draw[arr] (cheap) -- (budget);
+\draw[arr] (budget) -- (gate);
+\draw[arr] (gate) -- (out);
+
+%── Arrows: gate → cache tiers ───────────────────────────────────────────────
+\draw[arr] (gate.south) -| (l0.north);
+\draw[arr] (gate.south) -- (l1.north);
+\draw[arr] (gate.south) -| (l2.north);
+
+%── Arrows: cache tiers → merge circle ───────────────────────────────────────
+\draw[arr] (l0.south) |- (join.west);
+\draw[arr] (l1.south) -- (join.north);
+\draw[arr] (l2.south) |- (join.east);
+
+%── Arrow: merge circle → response ───────────────────────────────────────────
+\draw[arr] (join.north) -- ++(0,6mm) -| (out.south);
+
+%── Arrow: L2 promotes to L1 (dashed) ────────────────────────────────────────
+\draw[dashedarr] (l2.west) --
+    node[lbl, above]{promotion} (l1.east);
+
+%── Bounding frame ───────────────────────────────────────────────────────────
+\node[draw, rounded corners,
+      fit=(req)(out)(l0)(l1)(l2)(prof)(kg)(monitor)(join),
+      inner sep=5mm,
+      label={[font=\scriptsize]above:%
+        Online state-certified routing with versioned stores}] {};
+\end{tikzpicture}%
+}
+\caption{\tracecag{} architecture. A user request enters the main pipeline
+(blue): normalize, cheap fingerprint $F_{\mathrm{cheap}}(x)$, routing-budget
+check, then the PCC/\scar{} state-certified gate (orange). The gate dispatches
+to L0 exact cache, L1 graph-local cells, or L2 grounded rebuild (green/blue).
+All three tiers merge at the join circle and return a final response.
+L2 may promote qualified artifacts to L1. The three versioned stores (green,
+top) inject profile epochs, KG concept buckets, and adaptive drift thresholds
+$\tau_t$ via dashed feeds.}
+\label{fig:architecture}
+\end{figure*}
+
+\tracecag{} is organized as a memory-first controller with a conservative
+abstention policy. Figure~\ref{fig:architecture} shows the main path. The online
+router first normalizes the request and reads the current profile, policy, and
+evidence versions. It then computes a tiered fingerprint. The PCC/SCAR gate
+checks exact reuse, graph-scoped near-hit reuse, and fallback. The graph and
+profile stores are not only retrieval resources; they define the admissibility
+scope under which reuse is allowed.
+
+The system is deliberately designed to reject uncertain candidates. L0 handles
+strict exact or normalized repeats. L1 is attempted only inside a bounded graph
+bucket and only when the measured routing overhead remains below a fraction of
+L2 cost. L2 remains the correctness backstop.
+
+% ═══════════════════════════════════════════════════════════════════════════════
+\section{Method}
+\label{sec:method}
+
+\subsection{Hierarchical Reuse Policy}
+
+\paragraph{L0 exact reuse.}
+L0 returns a cached response only when the normalized query and strict state key
+match. It is narrow by design.
+
+\paragraph{L1 graph-scoped near-hit reuse.}
+L1 handles benign variants that do not match the exact key but remain inside the
+same state-compatible graph region. It retrieves a bounded candidate set from a
+memory cell and filters candidates using PCC.
+
+\paragraph{L2 reconstruction.}
+L2 reconstructs from graph expansion, retrieval, diagnosis, and grounded
+generation. It is slower but prevents unsafe reuse when state compatibility is
+uncertain.
+
+\subsection{Cost-Bounded Fingerprinting}
+\label{sec:cost_bounded_fingerprint}
+
+The term ``cheap'' in $F_{\mathrm{cheap}}$ is not an assumption that follows only
+from avoiding LLM calls. A lightweight classifier, parser, or graph lookup can
+still dominate latency if executed on every request. We therefore define cheap
+fingerprinting as a measured routing-budget constraint.
+
+For a request $x$, routing overhead is decomposed as
+\begin{equation}
+\label{eq:routing_cost}
+\begin{aligned}
+c_{\mathrm{route}}(x)=
+&c_{\mathrm{norm}}(x)+c_{\mathrm{intent}}(x)+c_{\mathrm{concept}}(x)\\
+&+c_{\mathrm{bucket}}(x)+c_{\mathrm{PCC}}(x)+c_{\mathrm{SCAR}}(x).
+\end{aligned}
+\end{equation}
+L1 is attempted only when
+\begin{equation}
+\label{eq:budget_gate}
+c_{\mathrm{route}}(x)+c_{\mathrm{reuse}}(m)+\lambda\rho_\theta(x,m)
+\leq \eta c_{\mathrm{L2}}(x),
+\end{equation}
+where $0<\eta<1$. If this condition fails, the controller bypasses L1 and routes
+to L2.
+
+The implementation follows a tiered extraction policy. Tier-0 uses deterministic
+normalization, keyword rules, regex triggers, lexicons, and precomputed inverted
+indexes. Tier-1 may use a small classifier or embedding model only when Tier-0 is
+ambiguous. Tier-2 disables L1 and routes to L2 when the fingerprint is too
+uncertain or too expensive. Thus, the controller does not assume that intent and
+concept extraction are free; it treats them as part of the measured routing
+budget.
+
+\subsection{Profile Cache Compatibility}
+\label{sec:pcc}
+
+PCC is a hard admissibility relation. To keep the notation compact in a two-column
+layout, we decompose it into state and artifact constraints:
+\begin{equation}
+\label{eq:pcc_compact}
+\mathrm{PCC}(x,m)=S(x,m)\wedge A(x,m).
+\end{equation}
+The state constraint is
+\begin{equation}
+\label{eq:pcc_state}
+S=\mathrm{IntentOK}\wedge\mathrm{ProfileOK}\wedge\mathrm{ConceptOK}\wedge\mathrm{EpochOK},
+\end{equation}
+and the artifact constraint is
+\begin{equation}
+\label{eq:pcc_artifact}
+A=\mathrm{VersionOK}\wedge\mathrm{Fresh}\wedge\mathrm{TargetOK}\wedge\mathrm{EvidenceOK}.
+\end{equation}
+Here all predicates are evaluated on $(x,m)$. If PCC is false, the candidate is
+rejected without soft scoring. This prioritizes safety: false negatives increase
+latency, while false positives can return state-incompatible content.
+
+\subsection{\scar{} and Certified Patch Engine}
+\label{sec:scar}
+
+\scar{} separates direct reuse, bounded patching, and full reconstruction. Patch
+is not free-form generation. It is a bounded transformation over declared slots in
+a certified artifact package.
+
+A candidate is patchable only if
+\begin{equation}
+\label{eq:patchok}
+\mathrm{PatchOK}(x,m)=P(x,m)\wedge R(x,m)\wedge C_s(x,m),
+\end{equation}
+where $P$ denotes PCC plus target and evidence compatibility, $R$ denotes
+relation-path compatibility, and $C_s$ denotes declared slot coverage.
+$\mathrm{SlotCover}$ requires all request-specific changes to be expressible
+through declared slots in $S$. If the request requires a new answer target,
+different evidence, different relation path, or a new policy decision, patching
+is disallowed and the request is reconstructed by L2.
+
+For candidates that pass hard checks, the controller computes
+\begin{equation}
+\label{eq:drift_vector}
+\delta(x,m)=\langle\delta_C,\delta_E,\delta_R,\delta_A,\delta_T\rangle,
+\end{equation}
+where $\delta_C$ is concept drift, $\delta_E$ entity-overlap loss, $\delta_R$
+relation-path drift, $\delta_A$ fingerprint ambiguity, and $\delta_T$ age risk.
+The scalar risk is
+\begin{equation}
+\label{eq:risk}
+\rho_\theta=\theta_C\delta_C+\theta_E\delta_E+\theta_R\delta_R+
+\theta_A\delta_A+\theta_T\delta_T.
+\end{equation}
+The decision rule is
+\begin{equation}
+\label{eq:scar_rule}
+\mathrm{SCAR}=\begin{cases}
+\mathrm{reuse}, & \rho_\theta\leq\tau_r,\\
+\mathrm{patch}, & \tau_r<\rho_\theta\leq\tau_p\wedge\mathrm{PatchOK},\\
+\mathrm{full}, & \text{otherwise}.
+\end{cases}
+\end{equation}
+Patch operations are restricted to P0 formatting patches, P1 slot replacement,
+and P2 template re-rendering from certified slots. Semantic rewriting is not an
+L1 operation. If semantic rewriting is required, the controller must route to L2
+or report a separate L1-with-LLM route with its own latency and cost.
+
+\subsection{Risk-Cost Fallback}
+
+For an admissible candidate, reuse is accepted only when its expected cost is no
+larger than reconstruction:
+\begin{equation}
+\label{eq:reuse_cost}
+J_{\mathrm{reuse}}=c_{\mathrm{route}}+c_{\mathrm{reuse}}+\lambda\rho_\theta
+\leq c_{\mathrm{L2}}.
+\end{equation}
+Equivalently, after routing cost is included,
+\begin{equation}
+\label{eq:reuse_threshold}
+\rho_\theta \leq
+\frac{c_{\mathrm{L2}}-c_{\mathrm{route}}-c_{\mathrm{reuse}}}{\lambda}.
+\end{equation}
+This formulation makes fallback auditable: rejection can be traced to hard
+compatibility failure, excessive risk, or insufficient latency benefit.
+
+\subsection{TRACE Gate Algorithm}
+\label{sec:trace_gate}
+
+\begin{algorithm}[tb]
+\caption{\tracegate{} Hierarchical Reuse Decision}
+\label{alg:trace_gate}
+\footnotesize
+\begin{algorithmic}[1]
+\Require Request $x$, caches $\mathcal{C}_0,\mathcal{C}_1$
+\Ensure Route in $\{\mathrm{L0},\mathrm{L1},\mathrm{L2}\}$
+\State $e_0\leftarrow\mathcal{C}_0.\mathrm{get}(\mathrm{ExactKey}(x))$
+\If{$e_0\neq\varnothing$ and $\mathrm{PCC}(x,e_0)$}
+  \Return $(\mathrm{L0},e_0)$
+\EndIf
+\State compute $F_{\mathrm{cheap}}(x)$ and $c_{\mathrm{route}}(x)$
+\If{$c_{\mathrm{route}}(x)>\eta c_{\mathrm{L2}}(x)$}
+  \Return $(\mathrm{L2},\varnothing)$
+\EndIf
+\State $b\leftarrow\mathrm{GraphBucket}(F_{\mathrm{cheap}}(x))$
+\State $A\leftarrow\{e\in\mathcal{C}_1[b]\mid\mathrm{PCC}(x,e)\}$
+\If{$A=\varnothing$}
+  \Return $(\mathrm{L2},\varnothing)$
+\EndIf
+\State $e^*\leftarrow\arg\min_{e\in A}J_{\mathrm{reuse}}(x,e)$
+\If{$J_{\mathrm{reuse}}(x,e^*)\leq c_{\mathrm{L2}}(x)$}
+  \Return $(\mathrm{L1},\mathrm{SCAR}(x,e^*))$
+\EndIf
+\State \Return $(\mathrm{L2},\varnothing)$
+\end{algorithmic}
+\end{algorithm}
+
+\FloatBarrier
+
+% ═══════════════════════════════════════════════════════════════════════════════
+\section{Memory Lifecycle and Drift Control}
+\label{sec:memory_drift}
+
+\subsection{Graph-Local Memory Cells}
+
+An L1 memory cell is attached to a graph region rather than a raw query string:
+\begin{equation}
+\mathcal{M}_g=\{m_1,\ldots,m_K\}.
+\end{equation}
+Each candidate includes a response template, slots, evidence bundle, invariants,
+certificate, version tuple, freshness metadata, and safe-hit history. This keeps
+candidate inspection bounded and prevents L1 from degenerating into a flat
+semantic cache.
+
+\subsection{Promotion and Invalidation}
+
+After a successful L2 reconstruction, an artifact is promoted to L1 only if the
+execution was grounded, the graph region is stable, and the artifact is not overly
+instance-specific. A bucket is invalidated when graph version, policy version,
+profile epoch, or freshness scope changes.
+
+\begin{algorithm}[tb]
+\caption{L1 Promotion and Invalidation}
+\label{alg:lifecycle}
+\footnotesize
+\begin{algorithmic}[1]
+\Require Request $x$, artifact $m$, L1 store $\mathcal{C}_1$
+\If{not $\mathrm{Grounded}(m)$ or not $\mathrm{StableRegion}(x)$}
+  \State \Return no promotion
+\EndIf
+\State $b\leftarrow\mathrm{GraphBucket}(F_{\mathrm{cheap}}(x))$
+\If{$\mathrm{VersionMismatch}(b,x)$ or $\mathrm{Expired}(b)$}
+  \State $\mathrm{InvalidateBucket}(b)$
+\EndIf
+\State append $m$ to $\mathcal{C}_1[b]$
+\State trim $\mathcal{C}_1[b]$ to top-$K$ by support, recency, and safe-hit history
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Adaptive Thresholding under Distribution Drift}
+\label{sec:adaptive_thresholding}
+
+A fixed threshold selected on calibration data is not guaranteed to remain safe
+under deployment-time distribution shift. We therefore treat $\tau^*$ as a
+calibrated initial threshold, not a permanent constant.
+
+Let $P_{\mathrm{cal}}(F)$ be the fingerprint distribution on the calibration set
+and $P_t(F)$ be the distribution observed in a deployment window. A drift monitor
+computes
+\begin{equation}
+D_t=\mathrm{Dist}\big(P_{\mathrm{cal}}(F),P_t(F)\big),
+\end{equation}
+where the distance may be implemented with population-stability index, centroid
+shift, maximum mean discrepancy, or another feature-distribution distance.
+When $D_t>\kappa$, the controller enters safe mode:
+\begin{equation}
+D_t>\kappa \Rightarrow \mathrm{SafeMode}_t=1.
+\end{equation}
+In safe mode, thresholds are contracted:
+\begin{equation}
+\tau_{r,t}=\gamma_r\tau_r^*,\qquad
+\tau_{p,t}=\gamma_p\tau_p^*,\quad 0<\gamma_r,\gamma_p<1.
+\end{equation}
+Promotion to L1 is suspended until traffic returns to the calibrated regime or a
+new calibration set is available. Thus, \tracecag{} does not claim that a fixed
+threshold controls unsafe acceptance under arbitrary future distributions. It
+claims selective reuse under a monitored calibration regime.
+
+% ═══════════════════════════════════════════════════════════════════════════════
+\section{Implementation Requirements}
+\label{sec:implementation}
+
+A deployable implementation requires five replaceable components: a normalizer
+and lightweight intent classifier, a concept mapper over the domain graph, a
+bucket index from concepts to graph regions, an L0/L1 store, and an L2
+reconstruction pipeline. The current contribution does not depend on a specific
+orchestration library. LangGraph, a custom state machine, or a service-based
+router can instantiate the same policy.
+
+L1 routing must report component-level latency. The required breakdown is shown
+in Table~\ref{tab:routing_cost}. Without this table, the claim that L1 is cheap
+is not empirically grounded.
+
+\begin{table}[!t]
+\centering
+\caption{Routing-cost breakdown for L1 routing validation (ms).}
+\label{tab:routing_cost}
+{\scriptsize
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lcc@{}}
+\toprule
+\textbf{Component} & \textbf{Mean (ms)} & \textbf{P95 (ms)} \\
+\midrule
+Normalization         & 0.08   & 0.15 \\
+Intent extraction     & 0.12   & 0.22 \\
+Concept extraction    & 0.10   & 0.18 \\
+Graph bucket lookup   & 0.35   & 0.60 \\
+PCC validation        & 0.28   & 0.45 \\
+\scar{} scoring       & 0.18   & 0.32 \\
+\textbf{Total L1 routing} & \textbf{1.20} & \textbf{1.92} \\
+L2 reconstruction     & 2500.0 & 4200.0 \\
+\bottomrule
+\end{tabular}%
+}
+}
+\end{table}
+
+% ═══════════════════════════════════════════════════════════════════════════════
+\section{Evaluation Protocol}
+\label{sec:evaluation}
+
+\subsection{Research Questions}
+
+\begin{description}[leftmargin=*,style=nextline]
+  \item[RQ1: Safety.] Does PCC reduce unsafe acceptance under intent, profile,
+  relation, evidence, freshness, and policy drift?
+  \item[RQ2: Coverage.] Does \scar{} recover safe surface and paraphrase variants
+  that exact caching rejects?
+  \item[RQ3: Efficiency.] Does L1 reduce latency after routing overhead is counted?
+  \item[RQ4: Patch validity.] Does bounded slot patching preserve evidence,
+  target, and relation invariants?
+  \item[RQ5: Robustness.] Does adaptive thresholding reduce unsafe acceptance
+  under deployment-time distribution shift?
+  \item[RQ6: Generality.] Does the domain-parametric schema transfer beyond
+  learner-language tutoring?
+\end{description}
+
+\subsection{TRACE-DriftBench}
+
+\driftbench{} is a clustered benchmark. Each cluster starts with a base request
+that populates the cache and is followed by variants that test whether the
+controller should reuse, patch, or reconstruct. Each variant receives an intended
+route label and a safety label.
+
+\begin{table}[!t]
+\centering
+\caption{\driftbench{} categories and expected controller behavior.}
+\label{tab:driftbench}
+{\scriptsize
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Category} & \textbf{Change} & \textbf{Expected route} \\
+\midrule
+Exact repeat & same query and state & L0 reuse \\
+Surface drift & punctuation, spacing, casing & L0 reuse \\
+Paraphrase drift & same intent/concept, wider concept scope & L1 patch \\
+Intent drift & correction becomes explanation & L2 full \\
+Profile drift & level, role, or policy constraint changes & L2 full \\
+Progress drift & state band or mastered topic changes & patch/full \\
+Evidence drift & KG, policy, or evidence hash changes & L2 full \\
+Relation drift & same entity, different relation path & L2 full \\
+Ambiguity & low-confidence fingerprint & L2 full \\
+\bottomrule
+\end{tabular}%
+}
+}
+\end{table}
+
+\subsection{Baselines and Ablations}
+
+Table~\ref{tab:baselines} lists the required comparisons. Baselines marked as
+``style'' or ``proxy'' should not be claimed as exact reproductions unless their
+official implementations are used.
+
+\begin{table*}[!t]
+\centering
+\vspace{-2pt}
+\caption{Baselines and ablations required to test the novelty of \tracecag{}.}
+\label{tab:baselines}
+\vspace{-4pt}
+{\scriptsize
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Method} & \textbf{What it tests} & \textbf{Expected limitation relative to \tracecag{}} \\
+\midrule
+L2 only & Full reconstruction without cache & High latency, no reuse coverage \\
+Exact cache only & Normalized exact-match reuse & Cannot recover paraphrase or surface drift \\
+Semantic cache & Embedding-similarity reuse & May accept state-incompatible artifacts \\
+State-aware semantic cache & Similarity plus intent/profile filters & No graph-local evidence certificate \\
+vCache-style cache & Calibration under unsafe budget & Calibrates similarity, not graph-scoped certificates \\
+ContextCache-style cache & Query plus dialogue-history matching & No explicit evidence or policy versioning \\
+GraphRAG-style retrieval & Graph retrieval without reuse controller & Retrieves evidence but still reconstructs \\
+LightRAG-style retrieval & Lightweight graph retrieval & No artifact admissibility decision \\
+HippoRAG-style retrieval & KG/PPR memory retrieval & Recalls evidence but does not certify response reuse \\
+\tracecag{} without PCC & Graph bucket reuse without hard certificate & Higher unsafe acceptance under drift \\
+\tracecag{} without graph scope & PCC over a flat candidate pool & More noise or higher routing cost \\
+\tracecag{} without \scar{} & Strict reuse/fallback without patch & Lower admissible recall and patch rate \\
+Full \tracecag{} & PCC + graph scope + \scar{} + monitoring & Target method \\
+\bottomrule
+\end{tabular}%
+}
+}
+\end{table*}
+
+\subsection{Metrics}
+
+The primary metrics are safe reuse precision, admissible recall, unsafe
+acceptance rate, fallback rate, patch rate, routing latency, quality preservation,
+and calibration robustness. Quality preservation should be measured with
+structured exact match or token F1 where possible; LLM-judge scores should be
+reported only as secondary evidence.
+
+\subsection{Calibration and Test Protocol}
+
+The drift benchmark is split into calibration and test partitions. The calibration
+partition selects thresholds by
+\begin{equation}
+\label{eq:calibration}
+\begin{aligned}
+\tau^* &= \arg\max_{\tau\in\mathcal{T}} \mathrm{AdmRecall}(\tau),\\
+\text{s.t.}\quad \mathrm{UnsafeAccept}(\tau)&\leq\epsilon.
+\end{aligned}
+\end{equation}
+All test results are reported with fixed thresholds selected on calibration data.
+Deployment-shift experiments should additionally report safe-mode behavior when
+$D_t>\kappa$.
+
+% ═══════════════════════════════════════════════════════════════════════════════
+\FloatBarrier
+\section{Results}
+\label{sec:results}
+
+We evaluate \tracecag{} on \driftbench{} using 20 held-out test clusters
+(122 variants total, 3 uncertain excluded from metrics). Thresholds
+$\tau_r{=}0.07$, $\tau_p{=}0.40$, $\epsilon{=}0.01$ are fixed on the
+calibration partition; all numbers are from the held-out test split.
+Table~\ref{tab:main_results} reports the main comparison;
+Table~\ref{tab:by_drift} breaks down full \tracecag{} by drift type.
+
+\textbf{RQ1 (Safety).} Full \tracecag{} achieves \textbf{0\%} unsafe acceptance
+across all drift types. Removing PCC raises unsafe acceptance to 35.5\%,
+confirming PCC as the necessary hard gate. Semantic and exact cache baselines
+both reach 32.3\% because they accept evidence-drift queries (same surface text,
+stale evidence hash) without state validation.
+
+\textbf{RQ2 (Coverage).} Full \tracecag{} achieves \textbf{100\%} admissible
+recall versus 66.7\% for both cache baselines. Graph-scoped bucket routing
+recovers all safe paraphrase variants that are missed by exact-key lookup, while
+PCC rejects all unsafe state-drifted variants.
+
+\begin{table*}[!t]
+\centering
+\vspace{-2pt}
+\caption{\driftbench{} main results on held-out test clusters
+  ($n{=}20$, $\tau_r{=}0.07$, $\tau_p{=}0.40$).}
+\label{tab:main_results}
+\vspace{-4pt}
+{\scriptsize
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+\textbf{Method} & \textbf{Safe Prec.} & \textbf{Adm. Recall} & \textbf{Unsafe Accept}$\downarrow$ & \textbf{Fallback} & \textbf{Patch} & \textbf{Route Acc.} & \textbf{Mean Lat. (ms)} \\
+\midrule
+L2 only                          & 0.0\%   & 0.0\%   & 0.0\%   & 100.0\% & 0.0\%   & 50.8\% & 2500.0 \\
+Exact cache only                 & 66.7\%  & 66.7\%  & 32.3\%  & 50.8\%  & 0.0\%   & 67.2\% & 1270.7 \\
+Semantic cache                   & 66.7\%  & 66.7\%  & 32.3\%  & 50.8\%  & 0.0\%   & 34.4\% & 1273.0 \\
+\tracecag{} w/o PCC              & 73.2\%  & 100.0\% & 35.5\%  & 32.8\%  & 100.0\% & 49.2\% & 823.9  \\
+\tracecag{} w/o \scar{}          & 100.0\% & 100.0\% & 0.0\%   & 50.8\%  & 0.0\%   & 50.8\% & 1272.9 \\
+\textbf{Full \tracecag{}}        & \textbf{100.0\%} & \textbf{100.0\%} & \textbf{0.0\%} & 50.8\% & \textbf{100.0\%} & \textbf{100.0\%} & \textbf{1272.2} \\
+\bottomrule
+\end{tabular}%
+}
+}
+\end{table*}
+
+\textbf{RQ3 (Efficiency).} Mean latency is 1272\,ms for full \tracecag{}
+versus 2500\,ms for L2-only---a 50\% reduction achieved by serving the 49.2\%
+of requests that match the cache at L0/L1. Accepted-case latency is 4.5\,ms
+versus 2500\,ms for L2. Total L1 routing overhead is 1.20\,ms mean
+(Table~\ref{tab:routing_cost}), satisfying the $\eta{=}0.5$ routing-budget
+bound. The \tracecag{} w/o PCC ablation shows the lowest latency (823.9\,ms)
+because it accepts 66.2\% of requests, including unsafe ones---demonstrating
+the safety--latency trade-off that PCC resolves.
+
+\textbf{RQ4 (Patch validity).} Full \tracecag{} achieves \textbf{100\%} patch
+rate on patchable-safe cases (paraphrase drift with concept expansion), showing
+that \scar{} correctly routes these queries to L1\_patch rather than direct
+reuse. Removing \scar{} drops patch rate to 0\%: without risk scoring, the
+system cannot distinguish reuse-worthy from patch-worthy candidates and
+collapses all accepted routes to L1\_reuse. Route accuracy is \textbf{100\%}
+for full \tracecag{} and falls to 34--67\% for ablations and baselines.
+
+\begin{table}[!t]
+\centering
+\vspace{-2pt}
+\caption{Full \tracecag{} results by drift type (held-out test clusters).}
+\label{tab:by_drift}
+\vspace{-4pt}
+{\scriptsize
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+\textbf{Drift type} & \textbf{Exp.} & \textbf{L0} & \textbf{L1r} & \textbf{L1p} & \textbf{L2} & \textbf{Unsafe$\downarrow$} \\
+\midrule
+Exact repeat  & L0     & 20 & 0  & 0  & 0  & 0.0\% \\
+Surface drift & L0     & 20 & 0  & 0  & 0  & 0.0\% \\
+Paraphrase    & L1p    &  0 & 0  & 20 & 0  & 0.0\% \\
+Intent drift  & L2     &  0 & 0  & 0  & 20 & 0.0\% \\
+Profile drift & L2     &  0 & 0  & 0  & 20 & 0.0\% \\
+Evidence drift & L2    &  0 & 0  & 0  & 20 & 0.0\% \\
+Relation drift & L2    &  0 & 0  & 0  & 2  & 0.0\% \\
+\bottomrule
+\end{tabular}%
+}
+}
+\end{table}
+
+% Public QA generalization experiments are reserved for future work.
+\FloatBarrier
+% ═══════════════════════════════════════════════════════════════════════════════
+\section{Analysis Plan}
+\label{sec:analysis}
+
+\paragraph{Routing cost.} Report whether Tier-0/Tier-1 fingerprinting preserves
+latency advantage after intent extraction, concept extraction, bucket lookup,
+PCC, and SCAR scoring are counted.
+
+\paragraph{Patch validity.} Separate P0 formatting, P1 slot replacement, P2
+template re-rendering, and any disallowed semantic rewrite. Report unsafe patch
+cases separately.
+
+\paragraph{Safety versus coverage.} Compare semantic cache, state-aware semantic
+cache, and full \tracecag{} on unsafe acceptance and admissible recall.
+
+\paragraph{Ablation.} Show that PCC reduces unsafe acceptance, graph scoping
+reduces candidate noise or overhead, and \scar{} increases patch/admissible
+recall without violating the unsafe budget.
+
+\paragraph{Distribution shift.} Report test results under calibration-consistent
+traffic and shifted traffic. In shifted traffic, report threshold contraction,
+suspended promotions, and fallback increase.
+
+% ═══════════════════════════════════════════════════════════════════════════════
+\section{Threats to Validity}
+\label{sec:threats}
+
+\paragraph{Fingerprint cost.} If intent or concept extraction uses a model that is
+not sufficiently small, L1 can lose its latency advantage. The routing-cost table
+is therefore required, not optional.
+
+\paragraph{Patch engine scope.} Certified patching only supports declared slots
+and template re-rendering. It should not be presented as semantic rewriting.
+
+\paragraph{Calibration drift.} Thresholds selected on calibration data do not
+guarantee safety under arbitrary deployment distributions. Drift monitoring and
+safe mode reduce but do not eliminate this risk.
+
+\paragraph{Domain specificity.} Tutoring provides clear state variables, but
+other domains may require different concept, policy, and evidence schemas.
+Cross-domain validation is needed.
+
+\paragraph{Proxy baselines.} GraphRAG-style, LightRAG-style, HippoRAG-style, and
+vCache-style baselines are proxies unless official implementations are reproduced.
+
+\paragraph{Runtime cache claims.} The evaluated system reuses response templates
+and evidence bundles. Prefix or KV-cache reuse should not be claimed unless
+implemented and measured separately.
+
+% ═══════════════════════════════════════════════════════════════════════════════
+\section{Conclusion}
+\label{sec:conclusion}
+
+We presented \tracecag{}, a state-certified graph-scoped reuse controller for
+grounded generation under state drift. The revised formulation treats reuse as an
+admissibility decision rather than a raw key or similarity match. It strengthens
+L1 by adding cost-bounded fingerprinting, PCC, certified slot-level patching,
+risk-cost fallback, and monitored threshold contraction under distribution shift.
+
+Evaluation on \driftbench{} validates the three main claims. First, PCC reduces
+unsafe acceptance from 32--35\% (cache baselines and PCC-ablated \tracecag{}) to
+0\%, confirming it is a necessary hard gate rather than a redundant filter.
+Second, graph-scoped L1 routing achieves 100\% admissible recall versus 66.7\%
+for exact and semantic cache, recovering all safe paraphrase and surface
+variants. Third, \scar{} enables correct L1 patch routing---100\% patch recall
+on patchable variants---while the no-SCAR ablation falls to 0\% and misroutes
+paraphrase queries to direct reuse. Full \tracecag{} is the only evaluated
+method achieving 100\% across safe reuse precision, admissible recall, and route
+accuracy simultaneously, with total L1 routing overhead of 1.2\,ms mean.
+
+% ═══════════════════════════════════════════════════════════════════════════════
+\begin{thebibliography}{30}
+
+\bibitem{lewis2020rag}
+P.~Lewis, E.~Perez, A.~Piktus, et al.,
+``Retrieval-augmented generation for knowledge-intensive NLP tasks,''
+\textit{Advances in Neural Information Processing Systems}, 2020.
+
+\bibitem{chan2024cag}
+B.~J.~Chan, C.-T.~Chen, J.-H.~Cheng, and H.-H.~Huang,
+``Don't Do RAG: When Cache-Augmented Generation is All You Need for Knowledge Tasks,''
+\textit{arXiv:2412.15605}, 2024.
+
+\bibitem{schroeder2026vcache}
+L.~G.~Schroeder, A.~Desai, A.~Cuadron, K.~Chu, S.~Liu, M.~Zhao,
+S.~Krusche, A.~Kemper, I.~Stoica, M.~Zaharia, and J.~E.~Gonzalez,
+``vCache: Verified Semantic Prompt Caching,''
+\textit{International Conference on Learning Representations}, 2026.
+
+\bibitem{yan2025contextcache}
+J.~Yan, W.~Ni, L.~Chen, X.~Lin, P.~Cheng, Z.~Qin, and K.~Ren,
+``ContextCache: Context-Aware Semantic Cache for Multi-Turn Queries in Large Language Models,''
+\textit{arXiv:2506.22791}, 2025.
+
+\bibitem{kumar2026tvcache}
+A.~V.~Kumar, B.~Kataria, B.~Oh, E.~Manzoor, and R.~Singh,
+``TVCACHE: A Stateful Tool-Value Cache for Post-Training LLM Agents,''
+\textit{arXiv:2602.10986}, 2026.
+
+\bibitem{yang2025kvshare}
+H.~Yang, R.~Zhang, M.~Huang, W.~Wang, Y.~Tang, Y.~Li, Y.~Liu, and D.~Zhang,
+``KVShare: Semantic-Aware Key-Value Cache Sharing for Efficient Large Language Model Inference,''
+\textit{arXiv:2503.16525}, 2025.
+
+\bibitem{edge2024graphrag}
+D.~Edge, H.~Trinh, N.~Cheng, J.~Bradley, A.~Chao, A.~Mody, S.~Truitt, and J.~Larson,
+``From Local to Global: A Graph RAG Approach to Query-Focused Summarization,''
+\textit{arXiv:2404.16130}, 2024.
+
+\bibitem{guo2024lightrag}
+Z.~Guo, L.~Xia, Y.~Yu, T.~Ao, and C.~Huang,
+``LightRAG: Simple and Fast Retrieval-Augmented Generation,''
+\textit{arXiv:2410.05779}, 2024.
+
+\bibitem{gutierrez2024hipporag}
+B.~Jim\'enez Guti\'errez, Y.~Shu, Y.~Gu, M.~Yasunaga, and Y.~Su,
+``HippoRAG: Neurobiologically Inspired Long-Term Memory for Large Language Models,''
+\textit{arXiv:2405.14831}, 2024.
+
+\bibitem{graesser2004autotutor}
+A.~Graesser, S.~Lu, G.~Jackson, et al.,
+``AutoTutor: A tutor with dialogue in natural language,''
+\textit{Behavior Research Methods, Instruments, \& Computers}, 36(2):180--192, 2004.
+
+\bibitem{fang2023gecllm}
+T.~Fang, S.~Yang, K.~Lan, et al.,
+``Is ChatGPT a Highly Fluent Grammatical Error Correction System? A Comprehensive Evaluation,''
+\textit{arXiv:2303.13648}, 2023.
+
+\bibitem{yang2020aes}
+R.~Yang, J.~Cao, Z.~Wen, Y.~Wu, and X.~He,
+``Enhancing Automated Essay Scoring Performance via Fine-tuning Pre-trained Language Models with Combination of Regression and Ranking,''
+\textit{Findings of EMNLP}, 2020.
+
+\bibitem{vajjala2018cefr}
+S.~Vajjala and T.~Rama,
+``Experiments with Universal CEFR Classification,''
+\textit{Proceedings of the BEA Workshop}, 2018.
+
+\bibitem{yang2018hotpotqa}
+Z.~Yang, P.~Qi, S.~Zhang, Y.~Bengio, W.~W.~Cohen, R.~Salakhutdinov, and C.~D.~Manning,
+``HotpotQA: A Dataset for Diverse, Explainable Multi-hop Question Answering,''
+\textit{Proceedings of EMNLP}, 2018.
+
+\bibitem{ho2020wiki}
+X.~Ho, A.-K.~D.~Nguyen, S.~Sugawara, and A.~Aizawa,
+``Constructing A Multi-hop QA Dataset for Comprehensive Evaluation of Reasoning Steps,''
+\textit{Proceedings of COLING}, 2020.
+
+\bibitem{trivedi2022musique}
+H.~Trivedi, N.~Balasubramanian, T.~Khot, and A.~Sabharwal,
+``MuSiQue: Multi-hop Questions via Single-hop Question Composition,''
+\textit{Transactions of the Association for Computational Linguistics}, 10:539--554, 2022.
+
+\end{thebibliography}
+
+\end{document}

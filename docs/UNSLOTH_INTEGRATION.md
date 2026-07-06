@@ -67,7 +67,7 @@ model = FastLanguageModel.get_peft_model(
 
 ### Performance Expectations
 
-**Qwen2.5-1.5B on Kaggle P100 (16GB):**
+**Qwen3-1.7B on Kaggle P100 (16GB):**
 
 | Config | Standard | Unsloth | Improvement |
 |--------|----------|---------|-------------|

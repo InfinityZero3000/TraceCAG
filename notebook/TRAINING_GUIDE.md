@@ -28,7 +28,7 @@ Cả hai đều cùng model, cùng thông số training, chỉ khác phần lưu
 | Optimizer | paged_adamw_8bit |
 | Save / eval steps | 150 |
 | Early stopping patience | 5 (dừng sau 750 steps không cải thiện) |
-| Precision | fp16 (T4/V100) hoặc bf16 (A100) |
+| Precision | fp16 (T4/V100/P100), bf16 (A100/H100) |
 
 ---
 
@@ -70,38 +70,40 @@ Run All (Ctrl+F9) hoặc chạy từng cell từ trên xuống.
 Quy trình:
 1. Cell 2: cài packages + unsloth (3-5 phút)
 2. Cell 3: mount Google Drive - cấp quyền khi được hỏi
-3. Cell 11: kiểm tra output dir đã tới Drive chưa
-4. Cell 13: load model Qwen3-1.7B từ HuggingFace (~3 phút)
-5. Cell 15: load và format dataset
-6. Cell 17: bắt đầu training + auto-resume nếu có checkpoint
+3. Cell config: kiểm tra output dir đã tới Drive chưa
+4. Cell model load: tải Qwen3-1.7B từ HuggingFace (~3 phút)
+5. Cell data: load và format dataset
+6. Cell training: bắt đầu training + auto-resume nếu có checkpoint
 
 ### Bước 5 - Resume sau khi disconnect
 
 Khi Colab bị mất kết nối hoặc hết quota, chỉ cần:
 
 1. Mở lại notebook
-2. Mount Drive lại (cell 3)
-3. Chạy từ cell 4 trở đi
-4. Cell 17 sẽ tự động phát hiện checkpoint mới nhất và tiếp tục
+2. Mount Drive lại
+3. Chạy lại theo thứ tự từ phần setup đến phần training
+4. Cell training sẽ tự động phát hiện checkpoint mới nhất và tiếp tục
 
 ### Checkpoint
 
 Lưu vào Drive tại:
 
 ```
-MyDrive/LexiLingo/unified_model_optimized/
+MyDrive/LexiLingo/unified_lora_adapter/
   checkpoint-150/
   checkpoint-300/
   training_state.json
-  unified_lora_adapter/    (sau khi train xong)
+  unified_lora_adapter/    (artifact adapter sau khi train xong)
 ```
 
 ### Ước tính thời gian
 
-| GPU | ~27k samples, 5 epochs |
-|-----|------------------------|
-| T4 (free) | 12 - 14 giờ |
-| A100 (Pro+) | 3 - 4 giờ |
+Ước tính phụ thuộc trực tiếp vào số mẫu train thực tế. Notebook hiện có estimator nội bộ.
+
+| GPU | ~18.4k samples, 5 epochs | ~27k samples, 5 epochs |
+|-----|--------------------------|------------------------|
+| T4 (free) | ~9 - 10 giờ | ~13 - 14 giờ |
+| A100 (Pro+) | ~2 - 3 giờ | ~3 - 4 giờ |
 
 ---
 
@@ -161,10 +163,10 @@ Run All.
 Quy trình:
 1. Cell 2: cài packages + unsloth
 2. Cell 3: phát hiện Kaggle paths + thông tin GPU
-3. Cell 11: config OUTPUT_DIR = `/kaggle/working/model/outputs/unified`
-4. Cell 13: load Qwen3-1.7B
-5. Cell 15: load `/kaggle/input/lexilingo-datasets/train.jsonl`
-6. Cell 17: training
+3. Cell config: OUTPUT_DIR = `/kaggle/working/model/outputs/unified_lora_adapter`
+4. Cell model: load Qwen3-1.7B
+5. Cell data: load `/kaggle/input/lexilingo-datasets/train.jsonl`
+6. Cell training: chạy train + in metric eval theo task
 
 ### Bước 7 - Lưu kết quả
 
@@ -178,7 +180,7 @@ Session > Save Version > Save & Run All > sau đó tải output từ version his
 
 **Cách 2 - Download trực tiếp:**
 
-Output panel (cột phải) > tìm `model/outputs/unified/` > Download.
+Output panel (cột phải) > tìm `model/outputs/unified_lora_adapter/` > Download.
 
 **Cách 3 - Upload lên HuggingFace Hub:**
 
@@ -186,7 +188,7 @@ Output panel (cột phải) > tìm `model/outputs/unified/` > Download.
 from huggingface_hub import HfApi
 api = HfApi()
 api.upload_folder(
-    folder_path="/kaggle/working/model/outputs/unified/unified_lora_adapter",
+  folder_path="/kaggle/working/model/outputs/unified_lora_adapter/unified_lora_adapter",
     repo_id="your-username/lexilingo-lora",
     repo_type="model",
 )
@@ -200,7 +202,7 @@ Checkpoint lưu tại:
 /kaggle/working/
   model/
     outputs/
-      unified/
+      unified_lora_adapter/
         checkpoint-150/
         checkpoint-300/
         training_state.json
@@ -211,11 +213,11 @@ Lưu ý: checkpoint chỉ resume được trong cùng session. Nếu session k�
 
 ### Ước tính thời gian
 
-| GPU | ~27k samples, 5 epochs |
-|-----|------------------------|
-| T4 x2 | 5 - 6 giờ |
-| P100 | 7 - 8 giờ |
-| T4 x1 | 10 - 12 giờ |
+| GPU | ~18.4k samples, 5 epochs | ~27k samples, 5 epochs |
+|-----|--------------------------|------------------------|
+| T4 x2 | ~4 - 6 giờ | ~5 - 8 giờ |
+| P100 | ~6 - 8 giờ | ~7 - 10 giờ |
+| T4 x1 | ~9 - 10 giờ | ~13 - 14 giờ |
 
 ---
 
@@ -226,7 +228,7 @@ Lưu ý: checkpoint chỉ resume được trong cùng session. Nếu session k�
 | GPU miễn phí | T4 (12h/session) | T4 x2 hoặc P100 (30h/tuần) |
 | Lưu trữ persistent | Google Drive (15 GB free) | Phải download trước khi hết session |
 | Resume sau disconnect | Tự động qua Drive | Chỉ resume trong cùng session |
-| Tốc độ | T4: ~12-14h | T4 x2: ~5-6h |
+| Tốc độ (27k samples) | T4: ~13-14h | T4 x2: ~5-8h |
 | Internet | Luôn có | Phải bật thủ công |
 | Secrets | Không có built-in | Có Kaggle Secrets |
 | Data upload | Upload lên Drive | Tạo Kaggle Dataset |
@@ -251,10 +253,18 @@ Sau khi dừng, model tốt nhất (theo eval_loss) được load lại tự đ�
 
 Adapter được lưu tại:
 
-- Colab: `MyDrive/LexiLingo/unified_model_optimized/unified_lora_adapter/`
-- Kaggle: `/kaggle/working/model/outputs/unified/unified_lora_adapter/`
+- Colab: `MyDrive/LexiLingo/unified_lora_adapter/unified_lora_adapter/`
+- Kaggle: `/kaggle/working/model/outputs/unified_lora_adapter/unified_lora_adapter/`
 
 Kích thước adapter: ~80 MB (không phải full model).
+
+Trong lúc train, notebook sẽ in trực tiếp các chỉ số quan trọng:
+
+- `eval_loss`
+- `eval_token_accuracy`
+- `eval_task_<task_name>_token_acc` (theo từng task)
+
+Điều này giúp theo dõi rõ task nào đang tăng/đứng tại mỗi mốc `eval_steps`.
 
 Để chạy inference:
 

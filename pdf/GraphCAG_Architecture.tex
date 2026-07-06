@@ -1,0 +1,1398 @@
+% ============================================
+% GraphCAG Reference Architecture Document
+% Version: 3.0
+% Author: Nguyen Huu Thang
+% Date: January 2026
+% Based on: GraphCAG_Paper.tex
+% ============================================
+
+\documentclass[12pt,a4paper]{article}
+
+% ============ PACKAGES ============
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[vietnamese,english]{babel}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{shapes,arrows,positioning,fit,calc,decorations.pathreplacing}
+\usepackage{listings}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{fancyhdr}
+\usepackage{geometry}
+\usepackage{tcolorbox}
+\usepackage{float}
+\usepackage{enumitem}
+\usepackage{multicol}
+\usepackage{pifont}
+\usepackage{tabularx}
+\usepackage{multirow}
+
+\geometry{margin=2.5cm}
+
+% ============ COLORS ============
+\definecolor{primaryblue}{RGB}{41, 98, 168}
+\definecolor{secondarygreen}{RGB}{76, 175, 80}
+\definecolor{accentorange}{RGB}{255, 152, 0}
+\definecolor{lightgray}{RGB}{245, 245, 245}
+\definecolor{codebg}{RGB}{248, 248, 248}
+
+% ============ FANCY HEADERS ============
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\textcolor{primaryblue}{\textbf{GraphCAG Architecture}}}
+\fancyhead[R]{\small\textcolor{gray}{v3.0 -- Reference Architecture}}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\footrulewidth}{0.4pt}
+
+% ============ CODE LISTING ============
+\lstset{
+    basicstyle=\ttfamily\small,
+    backgroundcolor=\color{codebg},
+    keywordstyle=\color{primaryblue}\bfseries,
+    commentstyle=\color{secondarygreen},
+    stringstyle=\color{accentorange},
+    breaklines=true,
+    frame=single,
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    captionpos=b,
+}
+
+% ============ TCOLORBOX STYLES ============
+\tcbuselibrary{skins,breakable}
+
+\newtcolorbox{definitionbox}[1][]{
+    colback=primaryblue!5,
+    colframe=primaryblue!80,
+    fonttitle=\bfseries,
+    title={#1},
+    breakable,
+    enhanced,
+    attach boxed title to top left={yshift=-2mm,xshift=5mm},
+    boxed title style={colback=primaryblue!80, colframe=primaryblue}
+}
+
+\newtcolorbox{theorembox}[1][]{
+    colback=secondarygreen!5,
+    colframe=secondarygreen!80,
+    fonttitle=\bfseries,
+    title={#1},
+    breakable,
+    enhanced,
+    attach boxed title to top left={yshift=-2mm,xshift=5mm},
+    boxed title style={colback=secondarygreen!80, colframe=secondarygreen}
+}
+
+\newtcolorbox{examplebox}[1][]{
+    colback=accentorange!5,
+    colframe=accentorange!80,
+    fonttitle=\bfseries,
+    title={#1},
+    breakable,
+    enhanced,
+    attach boxed title to top left={yshift=-2mm,xshift=5mm},
+    boxed title style={colback=accentorange!80, colframe=accentorange}
+}
+
+% ============ CUSTOM COMMANDS ============
+\newcommand{\graphcag}{\textsc{GraphCAG}}
+\newcommand{\rapid}{\textsc{RAPID-GraphCAG}}
+\newcommand{\bigO}{\mathcal{O}}
+
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=primaryblue,
+    citecolor=primaryblue,
+    urlcolor=primaryblue
+}
+
+\begin{document}
+
+% ============ TITLE PAGE ============
+\begin{titlepage}
+\centering
+\vspace*{2cm}
+
+{\Huge\bfseries\textcolor{primaryblue}{\graphcag{}}}\\[0.3cm]
+{\LARGE\textcolor{gray}{Graph-Organized Cache-Augmented Generation}}\\[0.2cm]
+{\LARGE\textcolor{gray}{under State Drift}}\\[0.5cm]
+{\Large\textcolor{primaryblue}{Reference Architecture Document}}\\[1.5cm]
+
+\begin{tikzpicture}[scale=1.2]
+    % Triangle
+    \draw[thick, primaryblue] (0,0) -- (4,0) -- (2,3.5) -- cycle;
+    
+    % Nodes
+    \fill[primaryblue] (0,0) circle (0.15);
+    \fill[secondarygreen] (4,0) circle (0.15);
+    \fill[accentorange] (2,3.5) circle (0.15);
+    
+    % Labels
+    \node[below left, font=\large\bfseries] at (0,0) {\textcolor{primaryblue}{KG}};
+    \node[below right, font=\large\bfseries] at (4,0) {\textcolor{secondarygreen}{CAG}};
+    \node[above, font=\large\bfseries] at (2,3.5) {\textcolor{accentorange}{LLM}};
+    
+    % Edge labels
+    \node[below, font=\small] at (2,0) {Graph Structure};
+    \node[left, font=\small, rotate=60] at (0.8,1.8) {Knowledge};
+    \node[right, font=\small, rotate=-60] at (3.2,1.8) {Generation};
+    
+    % Center
+    \node[font=\small\bfseries] at (2,1.2) {\graphcag{}};
+\end{tikzpicture}
+
+\vspace{1.5cm}
+
+{\large Nguyen Huu Thang}\\[0.2cm]
+{\normalsize Ho Chi Minh City University of Industry and Trade (HUIT)}\\[0.1cm]
+{\small\href{https://orcid.org/0009-0006-6243-3153}{ORCID: 0009-0006-6243-3153}}\\[0.1cm]
+{\small\href{https://github.com/InfinityZero3000}{github.com/InfinityZero3000}}\\[1cm]
+
+{\large Version 3.0 --- January 2026}\\[0.5cm]
+{\small\textit{Technical Companion to the GraphCAG Paper}}
+
+\end{titlepage}
+
+% ============ TABLE OF CONTENTS ============
+\tableofcontents
+\newpage
+
+% ============ ABSTRACT ============
+\begin{abstract}
+This document presents the \textbf{reference architecture} for \graphcag{} (\textbf{Graph}-Enhanced \textbf{C}ache-\textbf{A}ugmented \textbf{G}eneration), a framework that treats graph structure as a memory organization layer for cache-augmented generation rather than only as a retrieval index. The setting is \emph{grounded generation under changing user or task state}, where the system must decide whether an existing inference artifact remains reusable or whether it must rebuild context from structured evidence.
+
+\graphcag{} formulates this as a \textbf{hierarchical reuse problem under state drift} and separates three execution levels:
+\begin{itemize}
+    \item \textbf{L0 exact cache}: for repeated requests with identical normalized keys.
+    \item \textbf{L1 graph-aware near-hit cache}: keyed by cheap concept-state fingerprints and graph neighborhoods, governed by Profile Cache Correctness (PCC).
+    \item \textbf{L2 graph-grounded reconstruction}: the full pipeline for requests that cannot be reused safely.
+\end{itemize}
+
+Reuse safety is defined by PCC, an admissibility relation based on intent consistency, concept consistency, level safety, progress safety, and freshness. The \rapid{} controller chooses among L0, L1, and L2. Under this formulation, vanilla CAG is recovered as the L0-only special case of \graphcag{}, while \graphcag{} is strictly richer whenever exact reuse is insufficient under drift.
+
+The architecture is instantiated on a learner-language assistant workload, but the framework generalizes to policy-conditioned assistants, iterative editing systems, and any grounded generation setting where a system must decide whether prior inference artifacts remain reusable.
+\end{abstract}
+
+\newpage
+
+% =====================================================================
+% 1. INTRODUCTION
+% =====================================================================
+\section{Introduction}
+
+\subsection{Motivation}
+
+\begin{definitionbox}[Definition: The Reuse Problem Under State Drift]
+Given a request-state tuple $x = (q, p, s)$, where $q$ is the current request, $p$ is the active profile or policy state, and $s$ is the session state, the controller must choose an action $a(x) \in \{\text{L0}, \text{L1}, \text{L2}\}$ to minimize inference cost:
+\begin{equation}
+\min \; \mathbb{E}[\mathrm{cost}(a(x), x)] \quad \text{subject to} \quad \Pr(\mathrm{unsafe\ reuse}) \leq \epsilon
+\end{equation}
+\end{definitionbox}
+
+Adaptive generation systems face three coupled challenges:
+
+\begin{enumerate}
+    \item \textbf{Repeated reconstruction cost}: Interactive applications rebuild evidence bundles and prompts from scratch even when the underlying reasoning pattern is largely unchanged.
+    \item \textbf{Memory organization}: Practical deployments mix retrieval, local models, caches, and optional auxiliary models under fixed hardware budgets, so reusable inference artifacts must be stored and selected systematically.
+    \item \textbf{Safe grounding under drift}: Responses must remain compatible with the active profile or task state rather than reusing stale outputs after intent, level, or progress have changed.
+\end{enumerate}
+
+\subsection{Novelty and Positioning}
+
+\begin{theorembox}[Proposition 1: Vanilla CAG as Special Case]
+If admissibility is restricted to exact-key equality, graph-neighborhood candidate expansion is disabled, and all non-exact cases are forced to reconstruction, then \graphcag{} reduces to vanilla CAG. Equivalently, when L1 is disabled and PCC collapses to exact-match reuse, the \graphcag{} controller implements the same decision structure as an exact CAG fast path followed by miss reconstruction.
+\end{theorembox}
+
+\begin{theorembox}[Proposition 2: Strict Extension Under Drift]
+There exist drift-conditioned request pairs for which exact reuse is insufficient to characterize the correct decision, but a graph-aware admissibility controller can still select a safe reusable artifact or correctly reject reuse. \graphcag{} is therefore strictly richer than vanilla CAG whenever safe reuse depends on intent, concept neighborhood, level, progress, or freshness rather than on exact lexical identity alone.
+\end{theorembox}
+
+Existing paradigms address the above challenges only partially:
+\begin{itemize}
+    \item \textbf{CAG} shows repeated retrieval can be bypassed by reusing precomputed model state, but assumes a stable knowledge scope and does not organize reusable units under drift.
+    \item \textbf{GraphRAG} and \textbf{LightRAG} make graph structure central to retrieval, but their goal remains finding better evidence for the current query rather than defining a graph-organized cache policy for reuse.
+    \item \textbf{HippoRAG} treats the graph as memory infrastructure for recall, but focuses on \emph{memory retrieval} rather than \emph{hierarchical memory reuse}.
+\end{itemize}
+
+\subsection{Relation to Provider-Side Prompt Caching}
+
+Provider-side prompt caching operates at the model-serving layer: if the prompt prefix is identical across requests, the backend can reuse input-side computation. \graphcag{} operates at the application memory-controller layer: before prompt assembly, it decides whether to reuse an exact response (L0), attempt graph-local near-hit reuse under PCC (L1), or reconstruct grounded context (L2). A deployment may benefit from both mechanisms simultaneously.
+
+\subsection{Contributions}
+
+This architecture document provides:
+
+\begin{enumerate}
+    \item A \textbf{problem formulation} for reuse under state drift, expressed as minimizing inference cost while keeping unsafe reuse below a prescribed tolerance.
+    \item A \textbf{theory of admissible reuse} based on PCC, turning cache eligibility into an explicit grounding relation.
+    \item A \textbf{reduction claim} showing vanilla CAG is recovered as the L0 exact-reuse special case.
+    \item A \textbf{hierarchical decision algorithm} (\rapid{}) separating L0, L1, and L2 with graph-aware near-hit reuse.
+    \item A \textbf{three-layer reference architecture} separating orchestration, GraphCAG control logic, and model/tool backends.
+    \item \textbf{Staged empirical validation}: Stage-1 microbenchmarks for the exact-reuse fast path and Stage-1.5 drift probes validating L1 graph-aware near-hit reuse.
+\end{enumerate}
+
+\newpage
+
+% =====================================================================
+% 2. GRAPHCAG ARCHITECTURE
+% =====================================================================
+\section{\graphcag{} Architecture}
+
+\subsection{System Overview}
+
+\graphcag{} is built on a \textbf{LangGraph StateGraph}, a directed acyclic graph (DAG) where nodes represent processing stages and edges define transitions. At the systems level, this workflow graph makes the reuse decision explicit. At the knowledge level, the domain graph organizes reusable units by concept and relation so that memory lookup can occur before full retrieval.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    scale=0.65, transform shape,
+    node distance=0.3cm and 0.25cm,
+    box/.style={rectangle, rounded corners, draw=black, thick, align=center, minimum width=2.6cm, minimum height=0.72cm, fill=gray!8, font=\small},
+    arrow/.style={->, thick, >=stealth}
+]
+    % Offline row
+    \node[box] (offline1) {Offline KG\\construction};
+    \node[box, right=of offline1] (offline2) {Graph-local\\memory cells};
+    \node[box, right=of offline2] (offline3) {PCC metadata\\/ buckets};
+
+    % Online row
+    \node[box, below=0.9cm of offline1] (online1) {Request\\normalization};
+    \node[box, right=of online1] (online2) {Cheap concept-\\state fingerprint};
+    \node[box, right=of online2] (online3) {L0 exact\\reuse};
+    \node[box, right=of online3] (online4) {L1 graph-aware\\reuse};
+    \node[box, right=of online4] (online5) {L2 grounded\\reconstruction};
+
+    \draw[arrow] (offline1) -- (offline2);
+    \draw[arrow] (offline2) -- (offline3);
+    \draw[arrow] (online1) -- (online2);
+    \draw[arrow] (online2) -- (online3);
+    \draw[arrow] (online3) -- (online4);
+    \draw[arrow] (online4) -- (online5);
+    \draw[arrow] (offline3) -- (online4);
+    \draw[arrow] (online5.north) to[out=105,in=-15] ($(offline2.south east)+(0.1,-0.02)$);
+\end{tikzpicture}
+\caption{CAG-centered pipeline view. Offline graph compilation prepares reusable graph-local artifacts; online routing decides between L0, L1, and L2.}
+\label{fig:pipeline_view}
+\end{figure}
+
+\subsection{Three-Layer Design}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    layer/.style={rectangle, draw, rounded corners, minimum width=13cm, minimum height=2.8cm, line width=1pt},
+    component/.style={rectangle, draw, fill=white, rounded corners, minimum width=2.4cm, minimum height=0.9cm, font=\small}
+]
+    % Layer 1: Orchestration
+    \node[layer, fill=primaryblue!15] (l1) at (0,8) {};
+    \node[above=0.15cm, font=\bfseries\small] at (l1.north) {Layer 1: LangGraph (Orchestration)};
+    \node[component] at (-4.5,8) {StateGraph};
+    \node[component] at (-1.5,8) {Observer};
+    \node[component] at (1.5,8) {Checkpoint};
+    \node[component] at (4.5,8) {Async Jobs};
+    
+    % Layer 2: GraphCAG Core
+    \node[layer, fill=secondarygreen!15] (l2) at (0,4) {};
+    \node[above=0.15cm, font=\bfseries\small] at (l2.north) {Layer 2: GraphCAG (Core Control Logic)};
+    \node[component, fill=primaryblue!30] at (-4.5,4) {Graph Store};
+    \node[component, fill=secondarygreen!30] at (-1.5,4) {Cache Backend};
+    \node[component, fill=accentorange!30] at (1.5,4) {Rules Engine};
+    \node[component] at (4.5,4) {PCC Controller};
+    
+    % Layer 3: AI Models
+    \node[layer, fill=accentorange!15] (l3) at (0,0) {};
+    \node[above=0.15cm, font=\bfseries\small] at (l3.north) {Layer 3: AI Models \& Tools};
+    \node[component] at (-4.5,0) {Primary LM};
+    \node[component] at (-1.5,0) {Adapter LM};
+    \node[component] at (1.5,0) {Speech Model};
+    \node[component] at (4.5,0) {TTS Model};
+    
+    % Arrows between layers
+    \draw[->, thick, primaryblue] (l1.south) -- (l2.north);
+    \draw[->, thick, secondarygreen] (l2.south) -- (l3.north);
+\end{tikzpicture}
+\caption{\graphcag{} Three-Layer Architecture}
+\label{fig:three_layer}
+\end{figure}
+
+\subsection{Execution Paths}
+
+\graphcag{} defines a \textbf{hierarchical execution policy}. The intended operating mode is \emph{memory-first}: stop at the lowest-cost safe level, and only pay the cost of deeper processing when necessary.
+
+\subsubsection{L0: Exact Reuse}
+
+L0 handles exact or near-exact repeats through a cheap normalized query-level key. This layer is deliberately narrow but extremely fast.
+
+\subsubsection{L1: Graph-Aware Near-Hit Reuse}
+
+When L0 misses, the system computes a cheap concept-state fingerprint and probes a graph-organized bucket associated with the predicted concept neighborhood. This is the \textbf{main architectural novelty} of \graphcag{}: graph structure enters the reuse decision directly, narrowing the set of reusable artifacts before full reconstruction.
+
+\subsubsection{L2: Graph-Grounded Reconstruction}
+
+If no safe reusable artifact is found, the full pipeline executes: knowledge graph expansion, diagnosis, hybrid retrieval, and grounded generation. In the current deterministic benchmark, L2 latency ranges from roughly \textbf{110ms to 183ms mean} depending on workload.
+
+\subsubsection{Optional Background Jobs}
+
+After responding, optional background jobs can update the knowledge graph, generate supplemental artifacts, or update profile summaries. These are \emph{non-blocking} and do not affect response latency.
+
+\subsection{StateGraph Topology}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    node distance=0.9cm and 0.6cm,
+    block/.style={rectangle, draw, rounded corners, minimum width=1.9cm, minimum height=0.65cm, font=\scriptsize, align=center, fill=primaryblue!8},
+    decision/.style={diamond, draw, minimum width=1.4cm, minimum height=0.8cm, font=\scriptsize, align=center, fill=secondarygreen!15, aspect=1.8},
+    cache/.style={rectangle, draw, rounded corners, minimum width=1.9cm, minimum height=0.65cm, font=\scriptsize, align=center, fill=secondarygreen!20},
+    arr/.style={->, thick, >=stealth},
+    arrfast/.style={->, thick, >=stealth, dashed},
+]
+    \node[block] (input) {Input};
+    \node[decision, below=of input] (cgate) {Cache Gate};
+    \node[cache, left=1.2cm of cgate] (chit) {Cache Hit};
+    \node[block, below=of cgate] (kg) {KG Expand};
+    \node[block, below=of kg] (diag) {Diagnose};
+    \node[decision, below=of diag] (route) {Route};
+    \node[block, below left=0.6cm and 0.8cm of route] (viet) {Adapter};
+    \node[block, below=of route] (retr) {Retrieve};
+    \node[block, below right=0.6cm and 0.8cm of route] (clarify) {Clarify};
+    \node[block, below=of retr] (gen) {Generate};
+    \node[block, below=of gen] (end) {\textbf{END}};
+    
+    \draw[arr] (input) -- (cgate);
+    \draw[arrfast] (cgate) -- node[above, font=\tiny] {cache hit} (chit);
+    \draw[arrfast] (chit) |- (end);
+    \draw[arr] (cgate) -- node[right, font=\tiny] {cache miss} (kg);
+    \draw[arr] (kg) -- (diag);
+    \draw[arr] (diag) -- (route);
+    \draw[arr] (route) -- (viet);
+    \draw[arr] (route) -- (retr);
+    \draw[arr] (route) -- (clarify);
+    \draw[arr] (viet) |- (retr);
+    \draw[arr] (clarify) |- (end);
+    \draw[arr] (retr) -- (gen);
+    \draw[arr] (gen) -- (end);
+\end{tikzpicture}
+\caption{\graphcag{} StateGraph topology. The cache gate internally decides L0/L1/L2.}
+\label{fig:topology}
+\end{figure}
+
+\subsection{State Schema}
+
+The pipeline state $\mathcal{S}$ is a typed dictionary with the following field groups:
+
+\begin{equation}
+\mathcal{S} = \langle \mathcal{S}_\text{input}, \mathcal{S}_\text{profile}, \mathcal{S}_\text{kg}, \mathcal{S}_\text{diag}, \mathcal{S}_\text{retr}, \mathcal{S}_\text{gen}, \mathcal{S}_\text{meta} \rangle
+\end{equation}
+
+\begin{table}[H]
+\centering
+\caption{State Schema Field Groups}
+\begin{tabular}{@{}ll@{}}
+\toprule
+\textbf{Field} & \textbf{Contents} \\
+\midrule
+$\mathcal{S}_\text{input}$ & User text, session ID, input type (text/voice) \\
+$\mathcal{S}_\text{profile}$ & Active profile, policy tier, recent state summary \\
+$\mathcal{S}_\text{kg}$ & Seed concepts, expanded nodes, traversal paths \\
+$\mathcal{S}_\text{diag}$ & Detected issues, intent/task analysis, confidence \\
+$\mathcal{S}_\text{retr}$ & Vector hits, KG context, evidence bundle \\
+$\mathcal{S}_\text{gen}$ & Final response, execution strategy, scores \\
+$\mathcal{S}_\text{meta}$ & \texttt{models\_used} (accumulator), latency, cache status \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The \texttt{models\_used} field uses an \emph{accumulator pattern}: each node appends its model identifiers to the list, enabling end-to-end traceability without node coupling.
+
+\newpage
+
+% =====================================================================
+% 3. CORE ALGORITHMS
+% =====================================================================
+\section{Core Algorithms}
+
+\subsection{Profile Cache Correctness (PCC)}
+
+\begin{definitionbox}[Definition: PCC Admissibility]
+For a reusable artifact $m \in \mathcal{M}$ and current request-state $x = (q, p, s)$:
+\begin{equation}
+m \models_{\mathrm{PCC}} x
+\end{equation}
+when $m$ remains admissible for $x$ under Profile Cache Correctness. Instead of asking whether two requests look similar, \graphcag{} asks whether the older artifact is still valid for the current state.
+\end{definitionbox}
+
+A cached entry $\langle F, P_c, R, \mathcal{B}, \sigma, t_c \rangle$ (fingerprint, profile context at creation, response, evidence bundle, execution plan, timestamp) is \emph{PCC-valid} for a new query-profile pair $(q, P)$ if all five constraints hold:
+
+\begin{enumerate}
+    \item \textbf{Intent-consistent}: $I(q, P)$ matches cached intent $I_c$.
+    \item \textbf{Concept-consistent}: root-cause concept set drift is small: $\Delta_C = 1 - \text{Jaccard}(C, C_c) \leq \epsilon_C$.
+    \item \textbf{Level-safe}: $|\ell - \ell_c| \leq 1$ (or a stricter policy).
+    \item \textbf{Progress-safe}: profile progress drift $\Delta_{\text{prog}}$ is below a threshold.
+    \item \textbf{Fresh}: staleness $s = (\text{now} - t_c)/\text{TTL}$ is acceptable.
+\end{enumerate}
+
+\subsubsection{Reuse Risk}
+
+These factors combine into a scalar reuse risk $\rho \in [0,1]$:
+
+\begin{equation}
+\rho = \text{clip}_{[0,1]}\Big( w_1\,\Delta_I + w_2\,\Delta_C + w_3\,\Delta_\ell + w_4\,\Delta_{\text{prog}} + w_5\,s \Big)
+\end{equation}
+
+where $\Delta_I$ is intent mismatch (0/1), $\Delta_\ell$ is normalized level drift, and $w_i$ are tunable weights. Reuse is allowed only when $\rho < \tau_0$ and PCC checks are satisfied.
+
+\subsubsection{Cheap Concept-State Fingerprint}
+
+To avoid paying full L2 cost before routing, \graphcag{} uses a lightweight pre-routing summary:
+
+\begin{equation}
+F_{\text{cheap}}(q, P, S) = \langle I, \ell, C_{\text{seed}}, G_{\text{nbr}}, s_{\text{profile}} \rangle
+\end{equation}
+
+\begin{table}[H]
+\centering
+\caption{Fingerprint Components}
+\begin{tabular}{@{}ll@{}}
+\toprule
+\textbf{Component} & \textbf{Implementation} \\
+\midrule
+$I$ (intent estimate) & Lightweight classifier over \texttt{correct}/\texttt{explain}/\texttt{practice}/\texttt{ask} \\
+$\ell$ (active level) & Directly read from active profile \\
+$C_{\text{seed}}$ (seed concepts) & Keyword rules, regex triggers, or lightweight tagger \\
+$G_{\text{nbr}}$ (graph neighborhood) & Community or neighborhood ID from $C_{\text{seed}}$ mapping \\
+$s_{\text{profile}}$ (state summary) & Recent error family, progress band, or lesson stage \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Algorithm 1: \rapid{} Hierarchical Cache Gate}
+
+The cache gate is the first decision point after cheap feature extraction. It determines whether the request can stop at L0, escalate to L1, or enter full L2 reconstruction.
+
+\begin{algorithm}[H]
+\caption{\rapid{} Hierarchical GraphCAG Gate}
+\label{alg:cache_gate}
+\begin{algorithmic}[1]
+\Require Query $q$, Profile State $P$, Session Summary $S$, Cache Store $\mathcal{C}$
+\Ensure Decision $d \in \{\text{L0}, \text{L1}, \text{L2}\}$, Output $R$
+\State $k_0 \gets \text{ExactKey}(q, P)$ \Comment{normalized text + level}
+\State $e_0 \gets \mathcal{C}_{L0}.\text{get}(k_0)$
+\If{$e_0 \neq \text{null}$ \textbf{and} $\text{PCCValidExact}(q, P, S, e_0)$}
+    \State \Return $(\text{L0}, e_0.R)$
+\EndIf
+\State $F_{\text{cheap}} \gets \text{CheapFingerprint}(q, P, S)$
+\State $b \gets \text{GraphBucket}(F_{\text{cheap}})$ \Comment{intent + level + concept neighborhood}
+\State $E_1 \gets \mathcal{C}_{L1}.\text{get}(b)$
+\State $e^* \gets \arg\min_{e \in E_1 \cap \text{PCCValid}(F_{\text{cheap}}, \cdot)} \text{ReuseRisk}(F_{\text{cheap}}, e)$
+\If{$e^* \neq \text{null}$ \textbf{and} $\text{ReuseRisk}(F_{\text{cheap}}, e^*) \leq \tau_1$}
+    \State \Return $(\text{L1}, \text{AssembleOrReuse}(e^*))$
+\Else
+    \State \Return $(\text{L2}, \text{null})$
+\EndIf
+\end{algorithmic}
+\end{algorithm}
+
+\begin{examplebox}[Operational Interpretation]
+\rapid{} answers three questions in order:
+\begin{enumerate}
+    \item Is there a safe \textbf{exact hit}? $\rightarrow$ L0 (latency $\sim$4ms)
+    \item Is there a safe \textbf{nearby hit} in the relevant graph neighborhood? $\rightarrow$ L1 (latency $\sim$5ms)
+    \item If neither, pay for \textbf{full reconstruction}. $\rightarrow$ L2 (latency $\sim$70--183ms)
+\end{enumerate}
+Steps 1--3 recover the vanilla CAG fast path; steps 4--7 add the intermediate \graphcag{} layer.
+\end{examplebox}
+
+\subsubsection{Candidate Ranking Inside L1}
+
+A bucket may contain several reusable candidates. Valid candidates are ranked:
+
+\begin{equation}
+\text{rank}(e) = -\lambda_1\rho(e) + \lambda_2\,\text{overlap}(C_{\text{seed}}, C_e) + \lambda_3\,\text{recency}(e)
+\end{equation}
+
+\subsubsection{L1 Write-Back Policy}
+
+After a successful L2 reconstruction, the system optionally writes a reusable artifact into L1:
+
+\begin{equation}
+\text{WriteL1}(x) \iff \text{PCCStable}(x) \wedge \text{Confident}(x) \wedge \neg \text{HighlySpecific}(x)
+\end{equation}
+
+\subsection{Algorithm 2: Level-Aware Best-First Graph Expansion}
+
+\begin{algorithm}[H]
+\caption{Level-Aware Best-First Graph Expansion}
+\label{alg:bfs}
+\begin{algorithmic}[1]
+\Require Seeds $C_\text{seed}$, KG $\mathcal{G}$, profile tier $\ell$, max hops $h$, max nodes $n$
+\Ensure Expanded nodes $E$, Paths $\Pi$
+\State $Q \gets \text{PriorityQueue}(C_\text{seed})$ \Comment{best-first frontier}
+\State $E \gets \emptyset$; $\Pi \gets \emptyset$; $V \gets C_\text{seed}$
+\While{$Q \neq \emptyset$ \textbf{and} $|E| < n$}
+    \State $(c, d) \gets Q.\text{dequeue}()$
+    \If{$d > h$} \textbf{continue} \EndIf
+    \For{\textbf{each} $(c, c', r) \in \mathcal{G}.\text{edges}(c)$}
+        \If{$c' \notin V$}
+            \State $w \gets \text{PedWeight}(r, \ell)$
+            \State $Q.\text{push}((c', d{+}1), \text{priority}{=}w)$
+            \State $V \gets V \cup \{c'\}$
+            \State $E \gets E \cup \{(c', r, c'.\text{props})\}$
+            \State $\Pi \gets \Pi \cup \{(c \rightarrow c', r, d{+}1)\}$
+        \EndIf
+    \EndFor
+\EndWhile
+\State \Return $(E, \Pi)$
+\end{algorithmic}
+\end{algorithm}
+
+The profile-aware weight function prioritizes concepts relevant to the active tier:
+
+\begin{equation}
+w(r, \ell) = \begin{cases}
+    1.0 & \text{if } r.\text{level} = \ell \\
+    0.7 & \text{if } |r.\text{level} - \ell| = 1 \\
+    0.3 & \text{otherwise}
+\end{cases}
+\end{equation}
+
+where $\ell$ is the active profile tier mapped to an ordered scale (e.g., CEFR levels A1=1 through C2=6).
+
+\subsection{Algorithm 3: Budgeted Hybrid Retrieval}
+
+\begin{algorithm}[H]
+\caption{Budgeted Hybrid Retrieval (Anytime)}
+\label{alg:hybrid}
+\begin{algorithmic}[1]
+\Require Diagnosis $\mathcal{D}$, KG nodes $E$, User text $t$, Embedding model $\phi$, Budget $B$
+\Ensure Evidence bundle $\mathcal{B}$
+\State \Comment{--- Stage 1: Graph-local evidence (cheap) ---}
+\State $\mathcal{B} \gets \emptyset$
+\State $\mathcal{B} \gets \mathcal{B} \cup \text{BestFirst}(\mathcal{G}, \mathcal{D}.\text{root\_causes} \cup E, h{=}2, n{=}10, \text{budget}{=}B)$
+\If{$\text{Sufficient}(\mathcal{B})$ \textbf{or} $\text{BudgetExhausted}(B)$}
+    \State \Return $\mathcal{B}$
+\EndIf
+\State \Comment{--- Stage 2: Optional vector evidence (budgeted) ---}
+\State $\mathbf{v} \gets \phi(t)$
+\State $E_\text{vec} \gets \text{ANNIndex}.\text{search}(\mathbf{v}, k{=}5)$ \Comment{e.g., FAISS/HNSW}
+\State $\mathcal{B} \gets \mathcal{B} \cup E_\text{vec}$
+\State \Return $\text{Top}_k(\mathcal{B}, k{=}5)$
+\end{algorithmic}
+\end{algorithm}
+
+\subsubsection{Evidence Fusion Scoring}
+
+When both graph and vector candidates are available, evidence is ranked using a lightweight fusion function:
+
+\begin{equation}
+\text{score}(e) = \alpha \cdot s_\text{kg}(e) + \beta \cdot s_\text{vec}(e) + \gamma \cdot s_\text{rec}(e)
+\end{equation}
+
+\begin{table}[H]
+\centering
+\caption{Fusion Score Components}
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Component} & \textbf{Formula} & \textbf{Weight} \\
+\midrule
+$s_\text{kg}(e)$ (KG relevance) & $\frac{1}{1 + d(e)}$ (inverse hop distance) & $\alpha = 0.5$ \\
+$s_\text{vec}(e)$ (vector similarity) & $\cos(\mathbf{v}_q, \mathbf{v}_e)$ & $\beta = 0.3$ \\
+$s_\text{rec}(e)$ (recency bonus) & $\exp(-\lambda \cdot \Delta t)$, $\lambda = 0.01$ & $\gamma = 0.2$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Task Diagnosis and Intent Analysis}
+
+The diagnosis node performs task-level analysis:
+
+\begin{equation}
+\mathcal{D}(t, \ell) = f_\text{LLM}\big(\text{prompt}_\text{diag}(t, \ell)\big) \rightarrow \langle E, I, s_g, s_f, c \rangle
+\end{equation}
+
+where $E$ is detected issues, $I$ is detected intent, $s_g$ and $s_f$ are task-specific quality signals, and $c$ is confidence. A \textbf{rule-based fallback} activates when $c < 0.5$:
+
+\begin{equation}
+\mathcal{D}_\text{fallback}(t) = \{(m, \tau, c_\tau, e_\tau) \mid \exists r \in \mathcal{R}: r.\text{regex} \sim t\}
+\end{equation}
+
+\subsection{Conditional Routing}
+
+After diagnosis, the pipeline routes based on confidence and profile tier:
+
+\begin{equation}
+\text{Route}(\mathcal{S}) = \begin{cases}
+    \text{ask\_clarify} & \text{if } c < 0.5 \\
+    \text{adapter} \to \text{retrieve} & \text{if NeedsAdapter}(\mathcal{S}) \\
+    \text{retrieve} & \text{otherwise}
+\end{cases}
+\end{equation}
+
+\subsection{Grounded Generation}
+
+The generation node constructs a context-enriched prompt from the evidence bundle:
+
+\begin{equation}
+R = f_\text{LLM}\big(\text{persona} \;\|\; \mathcal{B}_\text{evidence} \;\|\; \text{history} \;\|\; q\big)
+\end{equation}
+
+The execution strategy is chosen by an ordered rule set:
+
+\begin{equation}
+\sigma = \begin{cases}
+    \text{SOCRATIC} & \text{if } I = \text{explain} \wedge s_f > 0.7 \\
+    \text{PRAISE} & \text{if } |E| = 0 \\
+    \text{FEEDBACK} & \text{if } 1 \leq |E| \leq 2 \\
+    \text{SCAFFOLD} & \text{if } |E| > 2
+\end{cases}
+\end{equation}
+
+\newpage
+
+% =====================================================================
+% 4. HIERARCHICAL CACHE MEMORY
+% =====================================================================
+\section{Hierarchical Graph-Organized Cache Memory}
+
+\graphcag{} treats caching as a hierarchy rather than a single lookup table. Reusable artifacts are organized across three levels.
+
+\subsection{Reusable Units}
+
+\begin{table}[H]
+\centering
+\caption{Reusable Unit Types}
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Level} & \textbf{Unit Type} & \textbf{Description} \\
+\midrule
+L0 & Response units & Previously generated outputs for exact repeats \\
+L1 & Graph-local units & Evidence bundles, prompt prefixes, or responses attached to concept neighborhoods \\
+L1/L2 & Decoder-state units & Optional cached KV or prefix state for graph-local context \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{L0 Exact Cache}
+
+\begin{definitionbox}[L0 Reference Key (Implemented)]
+\begin{equation}
+k_{\text{ref}} = \text{MD5}\big(\text{clean}(q) \;\|\|\; \ell\big)
+\end{equation}
+where $\ell$ is the active profile tier. The cached entry stores:
+\begin{equation}
+\mathcal{C}_\text{resp}[k_{\text{ref}}] = \langle R, \text{corrections}, \text{scores}, \text{strategy}, t_\text{created} \rangle
+\end{equation}
+This key is intentionally conservative: when reuse is uncertain, requests fall through to the Slow Path.
+\end{definitionbox}
+
+\subsection{L1 Graph-Aware Near-Hit Cache}
+
+L1 organizes candidate reusable artifacts by a cheap concept-state bucket rather than hashing the raw query:
+
+\begin{equation}
+b = H\big(v \;\|\|\; I \;\|\|\; \ell \;\|\|\; G_{\text{nbr}} \;\|\|\; s_{\text{profile}}\big)
+\end{equation}
+
+\subsubsection{Bucket Schema}
+
+Each L1 bucket stores a small bounded candidate set:
+
+\begin{equation}
+\mathcal{C}_{L1}[b] = \{\langle F_e, R_e, \mathcal{B}_e, \sigma_e, t_e, m_e \rangle\}_{e=1}^{K}
+\end{equation}
+
+where $F_e$ is the stored fingerprint, $R_e$ is the reusable response, $\mathcal{B}_e$ is the graph-local evidence bundle, $\sigma_e$ is the execution strategy, $t_e$ is creation time, and $m_e$ is metadata such as safe-hit count. A bounded $K$ keeps lookup cheap.
+
+\subsubsection{Graph-Local Memory Cell}
+
+\begin{definitionbox}[Definition: Graph-Local Memory Cell]
+The smallest reusable object that \graphcag{} may promote above plain response caching:
+\begin{equation}
+M_g = \langle g, F, E, P, K, \Pi, \nu, \tau, \rho \rangle
+\end{equation}
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}ll@{}}
+\toprule
+\textbf{Field} & \textbf{Meaning} \\
+\midrule
+$g$ & Graph-neighborhood identifier \\
+$F$ & Canonical concept-state fingerprint \\
+$E$ & Supporting evidence bundle \\
+$P$ & Reusable prompt prefix or response package \\
+$K$ & Optional decoder-state snapshot or KV segment \\
+$\Pi$ & PCC applicability scope (level, intent, neighborhood, freshness) \\
+$\nu$ & Schema or graph version \\
+$\tau$ & Freshness metadata \\
+$\rho$ & Compact reliability record (safe-hit/failure count) \\
+\bottomrule
+\end{tabular}
+\end{table}
+The graph does not merely point to documents; it indexes a reusable state-bearing unit together with conditions under which reuse remains valid.
+\end{definitionbox}
+
+\subsubsection{KV-Ready Unit Promotion Path}
+
+The intended promotion path is incremental:
+\begin{enumerate}
+    \item \textbf{Response package first} (current)
+    \item \textbf{Reusable prompt prefix second}
+    \item \textbf{Optional decoder-state segment third} (future)
+\end{enumerate}
+
+A cell becomes \emph{KV-ready} when the runtime can materialize and reload $K$ for the prefix represented by $P$ and PCC confirms the request remains inside the admissible scope $\Pi$.
+
+\subsubsection{Operational Constraints}
+
+A deployable L1 satisfies three constraints:
+\begin{itemize}
+    \item \textbf{Cheap routing}: bucket selection much cheaper than L2.
+    \item \textbf{Small candidate sets}: bounded number of candidates per graph bucket.
+    \item \textbf{Asymmetric safety}: false negatives preferred over false positives; uncertain near hits fall through to L2.
+\end{itemize}
+
+\subsection{L2 Reconstruction Path}
+
+L2 is the full graph-grounded path when neither L0 nor L1 can serve the request safely. \graphcag{} is not a retrieval-free claim; it is a CAG-first hierarchy with grounded reconstruction as the final safety net.
+
+\subsection{Reference Cache Schema}
+
+\begin{table}[H]
+\centering
+\caption{Reference Cache Schema (Illustrative)}
+\label{tab:cache_schema}
+\begin{tabular}{@{}llll@{}}
+\toprule
+\textbf{Key Pattern} & \textbf{Value Type} & \textbf{TTL} & \textbf{Purpose} \\
+\midrule
+\texttt{v\{V\}:resp:\{hash\}} & JSON & 7 days & L0 reusable response artifact \\
+\texttt{v\{V\}:graph:\{bucket\}} & JSON & 7 days & L1 graph-local candidate bucket \\
+\texttt{profile:\{id\}:state} & JSON & 30 days & Active profile or task state \\
+\texttt{profile:\{id\}:history} & List & 30 days & Recent events or issue history \\
+\texttt{session:\{id\}:history} & List & 24 hours & Conversation or workflow state \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Cache Versioning}
+
+Keys include a version prefix. On schema changes, incrementing the version effectively invalidates all stale entries without explicit deletion:
+
+\begin{equation}
+\text{CACHE\_VERSION} = 1 \quad \rightarrow \quad \texttt{v\{VERSION\}:resp:\{hash\}}
+\end{equation}
+
+\begin{examplebox}[Example: Reference L0 Flow]
+\textbf{User Input:} ``I goed to the store yesterday''
+
+\textbf{Step 1 -- Normalize:} \texttt{clean(q) = "go store yesterday"}, $\ell = \text{A2}$
+
+\textbf{Step 2 -- Compute key:} $k_{\text{ref}} = \text{MD5}(\text{"go store yesterday"} \| \text{"A2"})$
+
+\textbf{Step 3 -- Lookup ($<$5ms):}
+\begin{verbatim}
+cached_response = {
+    "correction": "I went to the store yesterday",
+    "error_type": "past_tense_irregular",
+    "explanation": "The past tense of 'go' is 'went'"
+}
+\end{verbatim}
+
+\textbf{Total Latency:} $\sim$4ms (vs $\sim$180ms for L2 reconstruction)
+\end{examplebox}
+
+\newpage
+
+% =====================================================================
+% 5. MEMORY-AWARE MODEL MANAGEMENT
+% =====================================================================
+\section{Memory-Aware Model Management}
+
+A practical deployment combines hierarchical reuse, graph retrieval, local generation, and optional auxiliary models under a fixed hardware budget.
+
+Let $\mathcal{M}$ be the set of registered models, each with memory footprint $\text{mem}(m)$, priority class $\text{pri}(m) \in \{\text{CRITICAL}, \text{HIGH}, \text{NORMAL}, \text{LOW}\}$, idle time $\text{idle}(m)$, and timeout $\tau(m)$. The runtime enforces:
+
+\begin{equation}
+\sum_{m \in \mathcal{M}_\text{loaded}} \text{mem}(m) \leq M_\text{max}
+\end{equation}
+
+\subsection{Algorithm 4: Memory-Aware Model Loading}
+
+\begin{algorithm}[H]
+\caption{Memory-Aware Model Loading}
+\label{alg:memory}
+\begin{algorithmic}[1]
+\Require Model $m_j$ to load, Budget $M_\text{max}$
+\Ensure $m_j$ is loaded and ready
+\State $M_\text{avail} \gets M_\text{max} - \sum_{m_i \in \mathcal{M}_\text{loaded}} \text{mem}(m_i)$
+\If{$\text{mem}(m_j) \leq M_\text{avail}$}
+    \State $\text{Load}(m_j)$
+\Else
+    \State $\mathcal{E} \gets \text{sort}(\mathcal{M}_\text{loaded}, \text{key}{=}(\text{PriRank} \downarrow, \text{idle} \downarrow))$
+    \While{$M_\text{avail} < \text{mem}(m_j)$ \textbf{and} $\mathcal{E} \neq \emptyset$}
+        \State $m_e \gets \mathcal{E}.\text{pop}()$
+        \If{$\text{pri}(m_e) \neq \text{CRITICAL}$}
+            \State $\text{Unload}(m_e)$; $M_\text{avail} \gets M_\text{avail} + \text{mem}(m_e)$
+        \EndIf
+    \EndWhile
+    \If{$M_\text{avail} \geq \text{mem}(m_j)$}
+        \State $\text{Load}(m_j)$
+    \Else
+        \State \textbf{raise} MemoryError
+    \EndIf
+\EndIf
+\end{algorithmic}
+\end{algorithm}
+
+Auto-unload rule:
+\begin{equation}
+\text{Evict}(m) \iff \text{idle}(m) > \tau(m) \wedge \text{pri}(m) \neq \text{CRITICAL}
+\end{equation}
+
+\subsection{Memory Footprint}
+
+\begin{table}[H]
+\centering
+\caption{Memory Usage by Mode}
+\label{tab:memory}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+\textbf{Mode} & \textbf{RAM (Baseline)} & \textbf{RAM (Peak)} & \textbf{GPU VRAM} \\
+\midrule
+Text-only & 1.6GB & 2.0GB & 2GB \\
+Voice + Text & 2.5GB & 3.5GB & 4GB \\
+Full (with adapter) & 3.0GB & 4.5GB & 6GB \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\newpage
+
+% =====================================================================
+% 6. REFERENCE IMPLEMENTATION
+% =====================================================================
+\section{Reference Implementation}
+
+\subsection{Technology Stack}
+
+\begin{table}[H]
+\centering
+\caption{Reference Technology Stack}
+\label{tab:tech_stack}
+\begin{tabular}{@{}lllr@{}}
+\toprule
+\textbf{Component} & \textbf{Technology} & \textbf{Size} & \textbf{Latency} \\
+\midrule
+\multicolumn{4}{l}{\textbf{Orchestration Layer}} \\
+State Machine & LangGraph StateGraph & -- & $<$5ms \\
+Logging & MongoDB & -- & $<$10ms \\
+\midrule
+\multicolumn{4}{l}{\textbf{GraphCAG Core}} \\
+Knowledge Graph & KuzuDB (embedded graph DB) & $<$50MB & $<$5ms \\
+Cache Layer & Redis or in-process TTL cache & -- & $<$5ms \\
+Rules Engine & Python/spaCy & -- & $<$10ms \\
+Embedding & MiniLM (sentence-transformers) & -- & $<$10ms \\
+\midrule
+\multicolumn{4}{l}{\textbf{AI Models}} \\
+Primary text model & Qwen3-1.7B + LoRA (example) & 1.7GB & 100--150ms \\
+Adapter model & LLaMA3-3B (example) & 4GB & 200--500ms \\
+Pronunciation & HuBERT-large (optional) & 2GB & 100--200ms \\
+TTS & Piper VITS (optional) & 60MB & 100--300ms \\
+STT & Faster-Whisper (optional) & 244MB & 50--100ms \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{LangGraph StateGraph Construction}
+
+\begin{lstlisting}[language=Python, caption={StateGraph construction in Python}]
+graph = StateGraph(GraphCAGState)
+
+# Nodes
+graph.add_node("input_node", input_node)
+graph.add_node("cache_gate_node", cache_gate_node)
+graph.add_node("kg_expand_node", kg_expand_node)
+graph.add_node("diagnose_node", diagnose_node)
+graph.add_node("retrieve_node", retrieve_node)
+graph.add_node("generate_node", generate_node)
+graph.add_node("adapter_node", adapter_node)            # optional
+graph.add_node("ask_clarify_node", ask_clarify_node)    # optional
+graph.add_node("tts_node", tts_node)                    # optional
+
+# Entry + Cache Gate
+graph.set_entry_point("input_node")
+graph.add_edge("input_node", "cache_gate_node")
+graph.add_conditional_edges(
+  "cache_gate_node", check_cache_hit,
+  {"cache_hit": END, "process": "kg_expand_node"})
+
+# Sequential slow path
+graph.add_edge("kg_expand_node", "diagnose_node")
+
+# Conditional: diagnose -> retrieve | adapter | ask_clarify
+graph.add_conditional_edges(
+  "diagnose_node", route_after_diagnosis,
+  {"retrieve_node": "retrieve_node",
+   "adapter_node": "adapter_node",
+   "ask_clarify_node": "ask_clarify_node"})
+
+# Adapter -> retrieve
+graph.add_edge("adapter_node", "retrieve_node")
+
+# Route + Generate
+graph.add_edge("retrieve_node", "generate_node")
+graph.add_edge("ask_clarify_node", END)
+
+# Optional: generate -> tts -> end
+graph.add_conditional_edges(
+  "generate_node", should_generate_tts,
+  {"tts_node": "tts_node", "end": END})
+graph.add_edge("tts_node", END)
+\end{lstlisting}
+
+The \texttt{cache\_gate\_node} internally executes two substeps: \texttt{check\_l0\_exact()} followed by \texttt{check\_l1\_graph\_bucket()}. The first performs the current exact lookup; the second computes $F_{\text{cheap}}$, retrieves the corresponding bucket, filters candidates with PCC, and either reuses the best near hit or forwards the request to L2.
+
+\subsection{Lazy Loading Strategy}
+
+\begin{lstlisting}[language=Python, caption={Lazy Model Loading}]
+class ModelManager:
+    def __init__(self):
+        self._models = {}
+        self._qwen = None    # Always loaded (CRITICAL)
+        self._adapter = None # Lazy loaded (NORMAL)
+        self._hubert = None  # Lazy loaded (LOW)
+    
+    async def get_adapter_model(self):
+        """Load adapter only when the route requires it"""
+        if self._adapter is None:
+            self._adapter = await self._load_llama3_quantized()
+        return self._adapter
+    
+    async def get_pronunciation_model(self):
+        """Load HuBERT only for voice input"""
+        if self._hubert is None:
+            self._hubert = await self._load_hubert()
+        return self._hubert
+\end{lstlisting}
+
+\subsection{Staged Implementation Path}
+
+\begin{table}[H]
+\centering
+\caption{Staged Path from Prototype to Full \rapid{}}
+\begin{tabular}{@{}clp{8cm}@{}}
+\toprule
+\textbf{Stage} & \textbf{Status} & \textbf{Description} \\
+\midrule
+1 & \ding{51} & L0 + L2 executable branch. Response reuse keyed by normalized query text + profile tier. \\
+1.5 & \ding{51} & L1 validated via controlled drift probes. Cheap concept-state fingerprints, graph buckets, PCC candidate selection, delta-patching. \\
+2 & Planned & L1 large-scale coverage benchmark. Paraphrase-rich workloads, reuse selectivity + answer quality. \\
+3 & Planned & Graph-local artifact expansion. Cache evidence bundles, prompt prefixes, templated responses inside L1. \\
+4 & Planned & Decoder-state reuse. Attach reusable KV/prefix state to graph-local memory units with calibrated routing. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\newpage
+
+% =====================================================================
+% 7. EXPERIMENTAL RESULTS
+% =====================================================================
+\section{Experimental Results}
+
+\subsection{Experimental Setup}
+
+\begin{table}[H]
+\centering
+\caption{Experimental Configuration}
+\label{tab:exp_setup}
+\begin{tabular}{@{}ll@{}}
+\toprule
+\textbf{Parameter} & \textbf{Value} \\
+\midrule
+Hardware & M1 MacBook Pro, 16GB RAM \\
+GPU & Apple Silicon (MPS) \\
+Profile Tier & B1 (fixed across all runs) \\
+Diagnosis Policy & \texttt{rules} (deterministic rule-based) \\
+Generation Policy & \texttt{template} (deterministic template) \\
+Protocol & 20 unique samples $\times$ 2 repeats = 40 runs per workload \\
+Cache Backend & In-process TTL cache (Redis unavailable) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Stage--1: L0 Exact Reuse Microbenchmarks}
+
+\begin{table}[H]
+\centering
+\caption{Stage-1 Microbenchmark: Wi+Locness A.dev (40 runs, B1)}
+\label{tab:microbench}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+\textbf{Mode} & \textbf{HitRate} & \textbf{Mean (ms)} & \textbf{P50 (ms)} & \textbf{P95 (ms)} & \textbf{HitMean (ms)} \\
+\midrule
+No-cache full pipeline & 0.0\% & 177.3 & 170.0 & 278.5 & -- \\
+\rapid{} (L0+L2) & 50.0\% & 100.1 & 74.5 & 219.6 & 16.7 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{theorembox}[Stage-1 Result Summary]
+Mean pipeline overhead reduced by \textbf{43.5\%} (177.3ms $\rightarrow$ 100.1ms) on Wi+Locness-derived corrections. The gain comes from actual fast-path reuse rather than an artificially weakened Slow Path (183.5ms mean miss latency in the run log).
+\end{theorembox}
+
+\subsection{Cross-Workload Efficiency}
+
+\begin{table}[H]
+\centering
+\caption{Cross-workload efficiency benchmark (40 runs per workload)}
+\label{tab:multibench}
+\begin{tabular}{@{}llrrrrr@{}}
+\toprule
+\textbf{Workload} & \textbf{Mode} & \textbf{HitRate} & \textbf{Mean} & \textbf{P50} & \textbf{P95} & \textbf{Gain} \\
+\midrule
+Wi+Locness A.dev & No-cache & 0.0\% & 177.3 & 170.0 & 278.5 & -- \\
+Wi+Locness A.dev & \rapid{} & 50.0\% & 100.1 & 74.5 & 219.6 & $-43.5$\% \\
+Grammar subset & No-cache & 0.0\% & 116.1 & 111.5 & 162.1 & -- \\
+Grammar subset & \rapid{} & 50.0\% & 61.3 & 45.5 & 132.3 & $-47.2$\% \\
+Dialogue subset & No-cache & 0.0\% & 134.1 & 131.5 & 177.7 & -- \\
+Dialogue subset & \rapid{} & 50.0\% & 77.7 & 65.0 & 165.2 & $-42.1$\% \\
+Fluency subset & No-cache & 0.0\% & 131.0 & 128.0 & 161.3 & -- \\
+Fluency subset & \rapid{} & 50.0\% & 74.3 & 67.5 & 159.2 & $-43.3$\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Stage--1.5: L1 Drift Probe Validation}
+
+Controlled drift probes validate that the L1 layer works as specified by the \rapid{} framework.
+
+\begin{table}[H]
+\centering
+\caption{Controlled drift probe results showing L0/L1/L2 routing}
+\label{tab:l1_probes}
+\begin{tabular}{@{}llcccrr@{}}
+\toprule
+\textbf{Probe} & \textbf{Category} & \textbf{Layer} & \textbf{Decision} & $\boldsymbol{\rho}$ & \textbf{Lat (ms)} \\
+\midrule
+Exact repeat & safe repeat & L0 & reuse & 0.25 & 4 \\
+Case + trim variant & benign surface & L0 & reuse & 0.25 & 4 \\
+Internal whitespace variant & benign surface & L1 & patch & 0.25 & 5 \\
+Punctuation variant & benign surface & L1 & patch & 0.25 & 5 \\
+Polite wrapper variant & wrapper surface & none & full & 1.00 & 71 \\
+Intent explain variant & intent shift & none & full & 1.00 & 69 \\
+Intent practice variant & intent shift & none & full & 1.00 & 68 \\
+Cross-level variant & profile shift & none & full & 1.00 & 71 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{examplebox}[Key L1 Probe Findings]
+\begin{itemize}
+    \item \textbf{L0 exact reuse} correctly fires on exact repeats and case/trim variants ($\sim$4ms).
+    \item \textbf{L1 graph-aware near-hit reuse} correctly fires on whitespace and punctuation variants ($\sim$5ms). The cheap concept-state fingerprint maps them to the same graph bucket, and PCC confirms safety. Delta-patching cost is negligible ($\sim$1ms above L0).
+    \item \textbf{PCC-based rejection} correctly rejects all unsafe variants: intent shifts ($\rho = 1.0$), cross-level shifts, and polite wrappers that change effective intent. These fall through to L2 ($\sim$70ms).
+\end{itemize}
+\end{examplebox}
+
+\newpage
+
+% =====================================================================
+% 8. ANALYSIS
+% =====================================================================
+\section{Analysis}
+
+\subsection{Latency Analysis}
+
+\begin{table}[H]
+\centering
+\caption{Latency summary: measured microbenchmark values and indicative deployment targets}
+\label{tab:latency}
+\begin{tabular}{@{}lrrp{5.5cm}@{}}
+\toprule
+\textbf{Configuration} & \textbf{P50} & \textbf{P95} & \textbf{Notes} \\
+\midrule
+\graphcag{} Aggregate (Wi+Locness) & 74.5ms & 219.6ms & \rapid{} with 50\% hit rate \\
+No-cache baseline (Wi+Locness) & 170.0ms & 278.5ms & Full retrieval every request \\
+\graphcag{} Slow Path (LLM-backed) & 0.3--1.2s & 0.8--2.5s & Deployment-dependent target \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The weighted average depends on the safe cache hit rate under PCC constraints:
+
+\begin{equation}
+\bar{L} = p_\text{safe-hit} \cdot L_\text{fast} + (1 - p_\text{safe-hit}) \cdot L_\text{slow}
+\end{equation}
+
+\subsection{Token and Cost Analysis}
+
+When the serving backend exposes usage fields, \graphcag{} can be analyzed with a second efficiency view. The cached-token ratio:
+
+\begin{equation}
+r_{\text{cache}} = \frac{T_{\text{cached}}}{\max(T_p, 1)}
+\end{equation}
+
+Effective billed-prompt proxy (e.g., using the cached-token discount model):
+
+\begin{equation}
+T_{\text{eff}} = T_p - 0.5 \cdot T_{\text{cached}}
+\end{equation}
+
+\subsection{Complexity Analysis}
+
+\begin{table}[H]
+\centering
+\caption{Computational Complexity}
+\begin{tabular}{@{}ll@{}}
+\toprule
+\textbf{Component} & \textbf{Complexity} \\
+\midrule
+Cache lookup & $\bigO(1)$ (Redis GET or in-process dict) \\
+Reuse gating & $\bigO(1)$ (rule-based controller after fingerprint) \\
+KG expansion & $\bigO(|V| + |E|)$ bounded by $\text{max\_nodes}$ \\
+Vector search & Sublinear in practice (HNSW/IVF in FAISS) \\
+Fusion scoring & $\bigO(k)$ where $k$ = number of candidates \\
+LLM inference & $\bigO(n \cdot d^2)$ where $n$ = sequence length, $d$ = model dim \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Comparison with Related Systems}
+
+\begin{table}[H]
+\centering
+\caption{Problem-focus comparison with related systems}
+\label{tab:comparison}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+\textbf{Focus} & \textbf{CAG} & \textbf{GraphRAG} & \textbf{LightRAG} & \textbf{HippoRAG} & \textbf{\graphcag{}} \\
+\midrule
+Primary optimization & Context reuse & Graph retrieval & Light graph retrieval & Graph memory recall & Hierarchical reuse \\
+Graph as reuse organizer & \ding{55} & \ding{55} & \ding{55} & \ding{55} & \ding{51} \\
+Graph-structured retrieval & \ding{55} & \ding{51} & \ding{51} & \ding{51} & \ding{51} \\
+Explicit L1 near-hit layer & \ding{55} & \ding{55} & \ding{55} & \ding{55} & \ding{51} \\
+State-aware reuse criterion & \ding{55} & \ding{55} & \ding{55} & \ding{55} & \ding{51} \\
+Evaluated L0 fast path & \ding{55} & \ding{55} & \ding{55} & \ding{55} & \ding{51} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Limitations and Open Problems}
+
+\begin{enumerate}
+    \item \textbf{Cold start}: First requests have no cache, resulting in full Slow Path latency. Mitigation: pre-warm cache with common query classes at startup.
+    \item \textbf{Cache staleness}: Profile evolution may invalidate cached responses. Mitigation: incorporate progress rate or state drift into TTL calculation.
+    \item \textbf{KG coverage}: The knowledge graph may not cover all relevant domain concepts. Mitigation: background LLM-driven KG expansion.
+    \item \textbf{L0 brittleness}: The exact-match fast path is sensitive to surface-form perturbations.
+    \item \textbf{Limited L1 coverage}: Controlled probes validate mechanism correctness; large-scale paraphrase-workload coverage is pending.
+    \item \textbf{Deployment variance}: Latency depends on graph backend, cache locality, model stack, and hardware.
+\end{enumerate}
+
+\newpage
+
+% =====================================================================
+% 9. CONCLUSION
+% =====================================================================
+\section{Conclusion}
+
+This document presented \textbf{\graphcag{}} as a reference architecture for state-conditioned grounded generation under drift. The key takeaways are:
+
+\begin{enumerate}
+    \item A \textbf{three-layer reference architecture} separating orchestration, GraphCAG control logic, and model or tool backends.
+    
+    \item A \textbf{memory-first execution policy} in which exact reuse (L0), graph-aware near-hit reuse (L1), and grounded reconstruction (L2) occupy distinct levels governed by PCC.
+    
+    \item \textbf{Graph-organized reusable units} (graph-local memory cells) that attach applicability scope to reusable artifacts instead of treating cache hits as purely string-level events.
+    
+    \item A \textbf{reduction claim}: vanilla CAG is the L0 exact-reuse special case of \graphcag{}. The extension to L1 and L2 is strictly richer under drift.
+    
+    \item \textbf{Composable deployment choices}: concrete backends such as Redis, KuzuDB, or local models instantiate the same framework without defining it.
+    
+    \item \textbf{Staged empirical evidence}: Stage-1 microbenchmarks show 43--47\% overhead reduction across four workloads; Stage-1.5 drift probes confirm L1 correctly accepts benign variants ($\sim$5ms) and rejects unsafe variants ($\rho = 1.0$).
+\end{enumerate}
+
+\vspace{0.5cm}
+
+\begin{definitionbox}[Reference Instantiation Summary]
+\begin{center}
+\begin{tabular}{@{}lp{8cm}@{}}
+\textbf{Aspect} & \textbf{Interpretation} \\
+\midrule
+Core controller & L0 exact, L1 graph-aware (PCC + bucket lookup), L2 reconstruction \\
+Admissibility & PCC: intent, concept, level, progress, freshness constraints \\
+Graph store & Replaceable backend; KuzuDB is illustrative \\
+Cache backend & Redis or in-process TTL cache \\
+Model layer & Local, remote, or mixed backends (lazy-loaded, priority-evicted) \\
+Evaluation link & Stage-1 validated (L0+L2), Stage-1.5 validated (L1 probes) \\
+Next targets & Large-scale L1 coverage, decoder-state reuse, end-to-end CAG comparison \\
+\end{tabular}
+\end{center}
+\end{definitionbox}
+
+\graphcag{} should be understood as a \textbf{framework-first design} with a concrete reference instantiation. The learner-language assistant remains a useful running example, but the underlying architecture generalizes to any grounded system that must decide whether previous inference artifacts remain safe to reuse under drift.
+
+\newpage
+
+% =====================================================================
+% APPENDIX
+% =====================================================================
+\appendix
+
+\section{System Architecture Diagram}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[scale=0.7, transform shape,
+    node distance=0.8cm,
+    box/.style={rectangle, draw, rounded corners, minimum width=2cm, minimum height=0.8cm, font=\small},
+    bigbox/.style={rectangle, draw, rounded corners, minimum width=10cm, minimum height=2cm},
+    arrow/.style={->, thick}
+]
+    % User Layer
+    \node[box, fill=primaryblue!20] (user) at (0,11) {User Input};
+    
+    % STT
+    \node[box, fill=lightgray] (stt) at (0,9.5) {STT (Whisper)};
+    
+    % Context Manager
+    \node[bigbox, fill=secondarygreen!10] (ctx) at (0,7.2) {};
+    \node[above=0.3cm, font=\bfseries\small] at (ctx.north) {Context Manager (L0/L1 Gate)};
+    \node[box, fill=white] at (-3,7.2) {MiniLM};
+    \node[box, fill=white] at (0,7.2) {Cache};
+    \node[box, fill=white] at (3,7.2) {History};
+    
+    % GraphCAG
+    \node[bigbox, fill=accentorange!10] (gcag) at (0,4) {};
+    \node[above=0.3cm, font=\bfseries\small] at (gcag.north) {GraphCAG Pipeline (L2 Path)};
+    \node[box, fill=primaryblue!30] at (-3,4) {Graph Store};
+    \node[box, fill=secondarygreen!30] at (0,4) {Rules / PCC};
+    \node[box, fill=accentorange!30] at (3,4) {Primary LM};
+    
+    % Output
+    \node[box, fill=lightgray] (tts) at (0,1.8) {TTS (Piper)};
+    \node[box, fill=primaryblue!20] (output) at (0,0.5) {Response};
+    
+    % Arrows
+    \draw[arrow] (user) -- (stt);
+    \draw[arrow] (stt) -- (ctx);
+    \draw[arrow] (ctx) -- (gcag);
+    \draw[arrow] (gcag) -- (tts);
+    \draw[arrow] (tts) -- (output);
+\end{tikzpicture}
+\caption{Complete System Architecture}
+\label{fig:full_arch}
+\end{figure}
+
+\section{Benchmark Skeletons}
+
+The following skeletons define the target metrics for future end-to-end evaluation:
+
+\begin{table}[H]
+\centering
+\caption{Comparative public-QA benchmark skeleton (to be filled after end-to-end runs)}
+{\small
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+\textbf{Mode} & \textbf{EM} & \textbf{F1} & \textbf{ROUGE-L} & \textbf{R@5} & \textbf{Mean (ms)} & \textbf{P95} \\
+\midrule
+Vanilla CAG & -- & -- & -- & -- & -- & -- \\
+HippoRAG proxy & -- & -- & -- & -- & -- & -- \\
+\graphcag{} & -- & -- & -- & -- & -- & -- \\
+\bottomrule
+\end{tabular}
+}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{State-drift benchmark skeleton (PCC-specific metrics)}
+{\small
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+\textbf{Mode} & \textbf{PCC Prec.} & \textbf{PCC Rec.} & \textbf{Level Iso.} & \textbf{Drift Acc.} & \textbf{Incorr. Reuse} \\
+\midrule
+Vanilla CAG & -- & -- & -- & -- & -- \\
+HippoRAG proxy & -- & -- & -- & -- & -- \\
+\graphcag{} & -- & -- & -- & -- & -- \\
+\bottomrule
+\end{tabular}
+}
+\end{table}
+
+\section{API Endpoints}
+
+\begin{lstlisting}[language=Python, caption={GraphCAG API Endpoints}]
+# Main conversation endpoint
+POST /api/v1/chat/message
+{
+    "session_id": "uuid",
+    "message": "I goed to school",
+    "voice_input": false
+}
+
+# Response
+{
+    "response": "Good try! The correct form is ...",
+    "analysis": {
+        "errors": [{"type": "past_tense",
+                     "word": "goed",
+                     "correction": "went"}],
+        "fluency_score": 0.85,
+        "grammar_score": 0.7
+    },
+    "cache_hit": true,
+    "cache_layer": "L0",
+    "reuse_risk": 0.25,
+    "latency_ms": 4
+}
+\end{lstlisting}
+
+% =====================================================================
+% REFERENCES
+% =====================================================================
+\newpage
+\section*{References}
+\addcontentsline{toc}{section}{References}
+
+\begin{enumerate}
+    \item Lewis, P., et al. (2020). ``Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks.'' \textit{NeurIPS 2020}.
+    
+    \item Chan, D., Ghosal, S., Ou, W., and Qi, J. (2024). ``Don't Do RAG: When Cache-Augmented Generation is All You Need for Knowledge Tasks.'' \textit{arXiv:2412.15605}.
+    
+    \item Edge, D., Trinh, H., Cheng, N., et al. (2024). ``From Local to Global: A Graph RAG Approach to Query-Focused Summarization.'' \textit{arXiv:2404.16130}, Microsoft Research.
+    
+    \item Guo, Z., Liang, L., Long, Y., et al. (2024). ``LightRAG: Simple and Fast Retrieval-Augmented Generation.'' \textit{arXiv:2410.05779}, HKUDS.
+    
+    \item Guti\'errez, B.J., Shu, Y., Gu, Y., Yasunaga, M., and Su, Y. (2024). ``HippoRAG: Neurobiologically Inspired Long-Term Memory for Large Language Models.'' \textit{arXiv:2405.14831}.
+    
+    \item LangChain. (2024). ``LangGraph: Build Resilient Language Agents as Graphs.'' \url{https://github.com/langchain-ai/langgraph}.
+    
+    \item Graesser, A., Lu, S., Jackson, G., et al. (2004). ``AutoTutor: A Tutor with Dialogue in Natural Language.'' \textit{Behavior Research Methods}, 36(2):180--192.
+    
+    \item Fang, T., Yang, S., Lan, K., et al. (2023). ``Is ChatGPT a Highly Fluent Grammatical Error Correction System?'' \textit{arXiv:2303.13648}.
+    
+    \item Traag, V., Waltman, L., and van Eck, N. (2019). ``From Louvain to Leiden: Guaranteeing Well-Connected Communities.'' \textit{Scientific Reports}, 9(1):5233.
+    
+    \item Bryant, C., Felice, M., Andersen, O., and Briscoe, T. (2019). ``The BEA-2019 Shared Task on Grammatical Error Correction.'' \textit{BEA Workshop}.
+    
+    \item Johnson, J., Douze, M., and J\'egou, H. (2021). ``Billion-Scale Similarity Search with GPUs.'' \textit{IEEE Trans. Big Data}, 7(3):535--547.
+    
+    \item Malkov, Y. and Yashunin, D. (2020). ``Efficient and Robust Approximate Nearest Neighbor Search Using HNSW Graphs.'' \textit{IEEE TPAMI}, 42(4):824--836.
+    
+    \item Groq. (2025). ``Prompt Caching.'' Groq Documentation. \url{https://console.groq.com/docs/prompt-caching}.
+    
+    \item Hu, E., et al. (2022). ``LoRA: Low-Rank Adaptation of Large Language Models.'' \textit{ICLR 2022}.
+    
+    \item Radford, A., et al. (2022). ``Robust Speech Recognition via Large-Scale Weak Supervision.'' OpenAI Technical Report.
+\end{enumerate}
+
+\end{document}

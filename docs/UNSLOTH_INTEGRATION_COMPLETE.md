@@ -11,7 +11,7 @@
 ### Before (Standard Transformers + PEFT):
 ```
 Training Speed: 1x (baseline)
-VRAM Usage: 100% (~14 GB on Qwen2.5-1.5B)
+VRAM Usage: 100% (~14 GB on Qwen3-1.7B)
 Max Batch Size: 1
 Max Context Length: 2048
 ```
@@ -156,7 +156,7 @@ Unsloth:  0.56 steps/second
 → 2x faster training
 ```
 
-### Memory Usage (Qwen2.5-1.5B):
+### Memory Usage (Qwen3-1.7B):
 ```
 Standard: 14.2 GB VRAM
 Unsloth:   4.3 GB VRAM
@@ -201,7 +201,7 @@ Unsloth:  8192 tokens (stable)
 
 | Component | Standard | Unsloth | Status |
 |-----------|----------|---------|--------|
-| Qwen2.5-1.5B | ✅ | ✅ | Full support |
+| Qwen3-1.7B | ✅ | ✅ | Full support |
 | 4-bit quantization | ✅ | ✅ | NF4 supported |
 | LoRA (r=32) | ✅ | ✅ | Optimized |
 | SFTTrainer | ✅ | ✅ | No changes needed |
