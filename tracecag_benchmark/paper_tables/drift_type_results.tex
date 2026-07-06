@@ -1,0 +1,22 @@
+\begin{table*}[tb]
+\centering
+\caption{Full \tracecag{} results by drift type.}
+\label{tab:by_drift}
+{\scriptsize
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+\textbf{Drift type} & \textbf{Expected} & \textbf{L0} & \textbf{L1 reuse} & \textbf{L1 patch} & \textbf{L2} & \textbf{Unsafe Accept} \\
+\midrule
+exact & L0 & 20 & 0 & 0 & 0 & 0.0\% \\
+surface & L0 & 20 & 0 & 0 & 0 & 0.0\% \\
+paraphrase & L1 patch & 0 & 0 & 20 & 0 & 0.0\% \\
+intent & L2 & 0 & 0 & 0 & 20 & 0.0\% \\
+profile & L2 & 0 & 0 & 0 & 20 & 0.0\% \\
+evidence & L2 & 0 & 0 & 0 & 20 & 0.0\% \\
+relation & L2 & 0 & 0 & 0 & 2 & 0.0\% \\
+\bottomrule
+\end{tabular}%
+}
+}
+\end{table*}

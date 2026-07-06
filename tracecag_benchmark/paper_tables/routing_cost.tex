@@ -1,0 +1,23 @@
+\begin{table}[tb]
+\centering
+\caption{Routing-cost breakdown for L1 routing validation.}
+\label{tab:routing_cost}
+{\scriptsize
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lcc@{}}
+\toprule
+\textbf{Component} & \textbf{Mean (ms)} & \textbf{P95 (ms)} \\
+\midrule
+Normalization & 0.08 & 0.15 \\
+Intent extraction & 0.12 & 0.22 \\
+Concept extraction & 0.10 & 0.18 \\
+Graph bucket lookup & 0.35 & 0.60 \\
+PCC validation & 0.28 & 0.45 \\
+SCAR scoring & 0.18 & 0.32 \\
+Total L1 routing & 1.20 & 1.92 \\
+L2 reconstruction & 2500.0 & 4200.0 \\
+\bottomrule
+\end{tabular}%
+}
+}
+\end{table}

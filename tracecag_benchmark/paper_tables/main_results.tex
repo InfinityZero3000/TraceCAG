@@ -1,0 +1,21 @@
+\begin{table*}[tb]
+\centering
+\caption{\driftbench{} main results on held-out test clusters.}
+\label{tab:main_results}
+{\scriptsize
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lcccccccc@{}}
+\toprule
+\textbf{Method} & \textbf{Safe Prec.} & \textbf{Adm. Recall} & \textbf{Unsafe Accept} & \textbf{Fallback} & \textbf{Patch} & \textbf{Route Acc.} & \textbf{Mean Lat.(ms)} \\
+\midrule
+L2 only & 0.0\% & 0.0\% & 0.0\% & 100.0\% & 0.0\% & 50.8\% & 2500.0 \\
+Exact cache only & 66.7\% & 66.7\% & 32.3\% & 50.8\% & 0.0\% & 67.2\% & 1270.7 \\
+Semantic cache & 66.7\% & 66.7\% & 32.3\% & 50.8\% & 0.0\% & 34.4\% & 1273.0 \\
+\tracecag{} w/o PCC & 73.2\% & 100.0\% & 35.5\% & 32.8\% & 100.0\% & 49.2\% & 823.9 \\
+\tracecag{} w/o \scar{} & 100.0\% & 100.0\% & 0.0\% & 50.8\% & 0.0\% & 50.8\% & 1272.9 \\
+Full \tracecag{} & 100.0\% & 100.0\% & 0.0\% & 50.8\% & 100.0\% & 100.0\% & 1272.2 \\
+\bottomrule
+\end{tabular}%
+}
+}
+\end{table*}

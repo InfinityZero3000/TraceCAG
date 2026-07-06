@@ -222,3 +222,7 @@ def _single_process_lock():
         except BlockingIOError as exc:
             raise SystemExit("Another TRACE-CAG benchmark process is already running") from exc
         yield
+
+
+if __name__ == "__main__":
+    main()

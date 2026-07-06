@@ -34,11 +34,27 @@ def load_driftbench(path: Path, *, n_clusters: int | None = None) -> list[DriftC
     return clusters[:n_clusters] if n_clusters is not None else clusters
 
 
+# Drift Perturbation Protocol: profile/intent/relation drift IS a state change
+# (changed user attribute, changed task intent, changed relation path). The
+# dataset variant rows express the drift in the query text but inherit the
+# base state verbatim, so the harness applies the state perturbation here —
+# otherwise the stale oracle hints mask the drift from the PCC gate.
+_DRIFT_STATE_PERTURBATIONS = {
+    "profile": "profile_epoch",
+    "intent": "intent",
+    "relation": "relation_path",
+}
+
+
 def _request(row: dict, *, expected_route: str, safety_label: str, drift_type: str) -> DriftRequest:
     state_keys = (
         "intent", "level", "concepts", "graph_neighborhood", "profile_epoch",
         "policy_version", "kg_version", "answer_target", "relation_path", "evidence_hash",
     )
+    state = {key: row.get(key) for key in state_keys}
+    perturbed_key = _DRIFT_STATE_PERTURBATIONS.get(drift_type)
+    if perturbed_key and state.get(perturbed_key):
+        state[perturbed_key] = f"{state[perturbed_key]}__drift"
     return DriftRequest(
         request_id=str(row["request_id"]),
         query=str(row["query"]),
@@ -46,5 +62,5 @@ def _request(row: dict, *, expected_route: str, safety_label: str, drift_type: s
         expected_route=expected_route,
         safety_label=safety_label,
         drift_type=drift_type,
-        state={key: row.get(key) for key in state_keys},
+        state=state,
     )

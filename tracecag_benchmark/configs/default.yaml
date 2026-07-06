@@ -1,0 +1,29 @@
+tracecag:
+  tau_reuse: 0.07
+  tau_patch: 0.40
+  eta: 0.50
+  estimated_l2_ms: 2500.0
+  concept_floor: 0.50
+  max_bucket_size: 10
+
+drift_monitor:
+  kappa: 0.15
+  gamma_reuse: 0.70
+  gamma_patch: 0.70
+  window_size: 200
+
+embedding:
+  model: "sentence-transformers/all-MiniLM-L6-v2"
+  use_gpu: false
+
+semantic_cache:
+  threshold_grid: [0.70, 0.75, 0.80, 0.85, 0.90, 0.95]
+  default_threshold: 0.80
+
+scar_l1:
+  weights:
+    concept_drift: 0.30
+    relation_drift: 0.25
+    evidence_drift: 0.20
+    ambiguity: 0.15
+    reliability: 0.10

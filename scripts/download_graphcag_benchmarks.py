@@ -19,7 +19,7 @@ def _ensure_list(value: Any) -> list[Any]:
     return []
 
 
-def _join_context(record: dict[str, Any], *, max_docs: int = 6, max_sentences_per_doc: int = 4) -> str:
+def _join_context(record: dict[str, Any], *, max_docs: int = 10, max_sentences_per_doc: int = 10) -> str:
     context = record.get("context") or {}
     titles = _ensure_list(context.get("title"))
     sentences = _ensure_list(context.get("sentences"))
@@ -32,7 +32,7 @@ def _join_context(record: dict[str, Any], *, max_docs: int = 6, max_sentences_pe
     return "\n".join(sections)
 
 
-def _extract_context_docs(record: dict[str, Any], *, max_docs: int = 6, max_sentences_per_doc: int = 4) -> list[dict[str, str]]:
+def _extract_context_docs(record: dict[str, Any], *, max_docs: int = 10, max_sentences_per_doc: int = 10) -> list[dict[str, str]]:
     context = record.get("context") or {}
     titles = _ensure_list(context.get("title"))
     sentences = _ensure_list(context.get("sentences"))

@@ -48,8 +48,11 @@ DEFAULT_DATASET = MODEL_DEV_ROOT / "datasets" / "wi+locness" / "json" / "A.dev.j
 DATASET_PRESETS: dict[str, Path] = {
     "wi_locness": DEFAULT_DATASET,
     "graphcag_drift_probes": MODEL_DEV_ROOT / "datasets" / "benchmarks" / "graphcag_drift_probes" / "validation.jsonl",
+    "tracecag_drift_probes": MODEL_DEV_ROOT / "datasets" / "benchmarks" / "graphcag_drift_probes" / "validation.jsonl",
     "hotpotqa": MODEL_DEV_ROOT / "datasets" / "benchmarks" / "hotpotqa" / "validation.jsonl",
     "2wikimultihopqa": MODEL_DEV_ROOT / "datasets" / "benchmarks" / "2wikimultihopqa" / "validation.jsonl",
+    "musique": MODEL_DEV_ROOT / "datasets" / "benchmarks" / "musique" / "validation.jsonl",
+    "query_clusters": MODEL_DEV_ROOT / "datasets" / "benchmarks" / "query_clusters" / "validation.jsonl",
 }
 
 
@@ -250,13 +253,13 @@ async def _build_pipeline(*, use_gemini_fallback: bool) -> Any:
 
     # KuzuDB writes a WAL file; default path lives under ai-service/, which may be
     # read-only in some sandboxed runs. Point it to a writable location.
-    os.environ.setdefault("KUZU_DB_PATH", str(Path("/tmp") / "graphcag_kuzu"))
+    os.environ.setdefault("KUZU_DB_PATH", str(Path("/tmp") / "tracecag_kuzu"))
 
     ai_service_root = REPO_ROOT / "ai-service"
     if str(ai_service_root) not in sys.path:
         sys.path.insert(0, str(ai_service_root))
 
-    get_graph_cag = importlib.import_module("api.services.graph_cag.graph").get_graph_cag
+    get_pipeline = importlib.import_module("api.services.trace_cag.graph").get_trace_cag
 
     try:
         setup_gateway = importlib.import_module("api.services.gateway_setup").setup_gateway
@@ -269,7 +272,7 @@ async def _build_pipeline(*, use_gemini_fallback: bool) -> Any:
     except Exception:
         pass
 
-    return await get_graph_cag()
+    return await get_pipeline()
 
 
 async def _invoke_pipeline(

@@ -1,0 +1,32 @@
+benchmark:
+  seed: 42
+  n_clusters: 50
+  variants_per_cluster: 6
+  split:
+    train: 0.20
+    cal: 0.40
+    test: 0.40
+
+calibration:
+  epsilon_strict: 0.00
+  epsilon_practical: 0.01
+  epsilon_aggressive: 0.05
+
+methods:
+  - l2_only
+  - exact_cache
+  - semantic_cache
+  - state_semantic_cache
+  - trace_no_pcc
+  - trace_no_graph_scope
+  - trace_no_scar
+  - full_tracecag
+
+paper_checklist:
+  - has_driftbench_split: false
+  - has_calibration_threshold: false
+  - has_full_tracecag: false
+  - has_ablation: false
+  - has_routing_cost_table: false
+  - has_drift_type_breakdown: false
+  - has_error_analysis: false

@@ -94,6 +94,7 @@ class BenchmarkConfig:
         if self.provider == "groq":
             os.environ["GROQ_MODEL"] = self.model
         os.environ["TRACECAG_ENABLE_GEMINI_FALLBACK"] = "true" if self.allow_fallback else "false"
+        os.environ.setdefault("BENCHMARK_REDIS_DISABLED", "true")
         os.environ.setdefault("BENCHMARK_REDIS_FAIL_FAST", "true")
         os.environ.setdefault("TRACECAG_ENABLE_JIT_MINIGRAPH", "false")
         os.environ.setdefault("TRACECAG_KG_SKIP_SYNC", "true")
