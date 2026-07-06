@@ -89,7 +89,7 @@ class LexiLingoServerClient:
     
     def start_server(self):
         """Khởi động llama.cpp server"""
-        print(f"🚀 Starting llama.cpp server on {self.host}:{self.port}...")
+        print(f" Starting llama.cpp server on {self.host}:{self.port}...")
         
         cmd = [
             self.llama_server,
@@ -112,7 +112,7 @@ class LexiLingoServerClient:
             try:
                 response = requests.get(f"{self.base_url}/health", timeout=1)
                 if response.status_code == 200:
-                    print("✅ Server started successfully")
+                    print(" Server started successfully")
                     return
             except:
                 time.sleep(0.5)
@@ -124,7 +124,7 @@ class LexiLingoServerClient:
         if self.server_process:
             self.server_process.terminate()
             self.server_process.wait(timeout=5)
-            print("✅ Server stopped")
+            print(" Server stopped")
     
     def query(self, 
               prompt: str,
@@ -556,17 +556,17 @@ if __name__ == "__main__":
         # example_batch_processing()
         
     except FileNotFoundError as e:
-        print(f"\n❌ Error: {e}")
+        print(f"\n Error: {e}")
         print("\nMake sure:")
         print("  1. llama.cpp is installed at ~/Projects/llama.cpp")
         print("  2. Model file exists at specified path")
         print("  3. Run 'make' in llama.cpp directory")
     
     except Exception as e:
-        print(f"\n❌ Error: {e}")
+        print(f"\n Error: {e}")
         import traceback
         traceback.print_exc()
     
     print("\n" + "="*70)
-    print("✅ Examples completed")
+    print(" Examples completed")
     print("="*70)

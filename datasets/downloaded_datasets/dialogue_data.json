@@ -5697,13 +5697,13 @@
     "task": "dialogue",
     "input": "Write a tweet that is positive. | fluency:0.95 | level:B1 | errors:None",
     "output": {
-      "response": "🌞💫 Good morning beautiful souls! 🌈✨ Today, let's unite in gratitude and embrace the endless possibilities that this day has to offer. Let's lift each other up by spreading love, joy, and positivity wherever we go, for giving and receiving kindness is a gift that knows no bounds. ❤️😊 Cherish the small moments that bring us warmth and happiness, and remember that our individual actions create a ripple effect in this wondrous world. 🌍🌱 Here's to building a brighter tomorrow, one heartfelt smile at a time. Keep shining, friends! 🌟🦋 #SpreadLove #BeKind #PositivityMagnet #GratitudeIsTheAttitude"
+      "response": "🌞💫 Good morning beautiful souls! 🌈✨ Today, let's unite in gratitude and embrace the endless possibilities that this day has to offer. Let's lift each other up by spreading love, joy, and positivity wherever we go, for giving and receiving kindness is a gift that knows no bounds. ❤️😊 Cherish the small moments that bring us warmth and happiness, and remember that our individual actions create a ripple effect in this wondrous world. 🌍🌱 Here's to building a brighter tomorrow, one heartfelt smile at a time. Keep shining, friends! 🦋 #SpreadLove #BeKind #PositivityMagnet #GratitudeIsTheAttitude"
     },
     "metadata": {
       "source": "OpenOrca",
       "index": 613,
       "raw_text": "Write a tweet that is positive.",
-      "raw_response": "🌞💫 Good morning beautiful souls! 🌈✨ Today, let's unite in gratitude and embrace the endless possibilities that this day has to offer. Let's lift each other up by spreading love, joy, and positivity wherever we go, for giving and receiving kindness is a gift that knows no bounds. ❤️😊 Cherish the small moments that bring us warmth and happiness, and remember that our individual actions create a ripple effect in this wondrous world. 🌍🌱 Here's to building a brighter tomorrow, one heartfelt smile at a time. Keep shining, friends! 🌟🦋 #SpreadLove #BeKind #PositivityMagnet #GratitudeIsTheAttitude"
+      "raw_response": "🌞💫 Good morning beautiful souls! 🌈✨ Today, let's unite in gratitude and embrace the endless possibilities that this day has to offer. Let's lift each other up by spreading love, joy, and positivity wherever we go, for giving and receiving kindness is a gift that knows no bounds. ❤️😊 Cherish the small moments that bring us warmth and happiness, and remember that our individual actions create a ripple effect in this wondrous world. 🌍🌱 Here's to building a brighter tomorrow, one heartfelt smile at a time. Keep shining, friends! 🦋 #SpreadLove #BeKind #PositivityMagnet #GratitudeIsTheAttitude"
     }
   },
   {

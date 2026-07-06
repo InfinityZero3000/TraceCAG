@@ -5697,13 +5697,13 @@
     "task": "dialogue",
     "input": "Write a tweet that is positive. | fluency:0.85 | level:B1 | errors:Vocabulary issue",
     "output": {
-      "response": "🌞💫 Good morning beautiful souls! 🌈✨ Today, let's unite in gratitude and embrace the endless possibilities that this day has to offer. Let's lift each other up by spreading love, joy, and positivity wherever we go, for giving and receiving kindness is a gift that knows no bounds. ❤️😊 Cherish the small moments that bring us warmth and happiness, and remember that our individual actions create a ripple effect in this wondrous world. 🌍🌱 Here's to building a brighter tomorrow, one heartfelt smile at a time. Keep shining, friends! 🌟🦋 #SpreadLove #BeKind #PositivityMagnet #GratitudeIsTheAttitude"
+      "response": "🌞💫 Good morning beautiful souls! 🌈✨ Today, let's unite in gratitude and embrace the endless possibilities that this day has to offer. Let's lift each other up by spreading love, joy, and positivity wherever we go, for giving and receiving kindness is a gift that knows no bounds. ❤️😊 Cherish the small moments that bring us warmth and happiness, and remember that our individual actions create a ripple effect in this wondrous world. 🌍🌱 Here's to building a brighter tomorrow, one heartfelt smile at a time. Keep shining, friends! 🦋 #SpreadLove #BeKind #PositivityMagnet #GratitudeIsTheAttitude"
     },
     "metadata": {
       "source": "OpenOrca",
       "index": 613,
       "raw_text": "Write a tweet that is positive.",
-      "raw_response": "🌞💫 Good morning beautiful souls! 🌈✨ Today, let's unite in gratitude and embrace the endless possibilities that this day has to offer. Let's lift each other up by spreading love, joy, and positivity wherever we go, for giving and receiving kindness is a gift that knows no bounds. ❤️😊 Cherish the small moments that bring us warmth and happiness, and remember that our individual actions create a ripple effect in this wondrous world. 🌍🌱 Here's to building a brighter tomorrow, one heartfelt smile at a time. Keep shining, friends! 🌟🦋 #SpreadLove #BeKind #PositivityMagnet #GratitudeIsTheAttitude"
+      "raw_response": "🌞💫 Good morning beautiful souls! 🌈✨ Today, let's unite in gratitude and embrace the endless possibilities that this day has to offer. Let's lift each other up by spreading love, joy, and positivity wherever we go, for giving and receiving kindness is a gift that knows no bounds. ❤️😊 Cherish the small moments that bring us warmth and happiness, and remember that our individual actions create a ripple effect in this wondrous world. 🌍🌱 Here's to building a brighter tomorrow, one heartfelt smile at a time. Keep shining, friends! 🦋 #SpreadLove #BeKind #PositivityMagnet #GratitudeIsTheAttitude"
     }
   },
   {
@@ -6743,7 +6743,7 @@
       "source": "OpenOrca",
       "index": 725,
       "raw_text": "Sentiment possibilities Available choices:\n - negative.\n - positive.. Generate a tweet that has the following sentiment: positive ",
-      "raw_response": "Step 1: Identify elements that convey positivity:\nUsing words and phrases that reflect positive emotions, such as happiness, gratitude, and optimism, is crucial when crafting a positive tweet.\n\nStep 2: Choose a topic/theme for the tweet:\nSelect a topic or theme that generally evokes positive feelings or is seen as uplifting, such as sharing a personal achievement, an inspiring quote, or expressing gratitude.\n\nStep 3: Keep the language concise and clear:\nGiven Twitter's character limit, it's important to convey the positive sentiment in a concise and clear manner.\n\nStep 4: Add relevant hashtags or mentions:\nInclude hashtags or mentions that can help connect the tweet to a larger positive topic or conversation, making it more likely to be seen and appreciated by others.\n\nStep 5: Proofread and revise:\nMake sure the tweet is free of grammatical errors and reads smoothly before sending it out.\n\nFinal tweet:\n\n\"Grateful for the love and support of friends and family in achieving my goals! 🌟 Keep chasing your dreams, too! #ThankfulThursday #achievements #positivity\""
+      "raw_response": "Step 1: Identify elements that convey positivity:\nUsing words and phrases that reflect positive emotions, such as happiness, gratitude, and optimism, is crucial when crafting a positive tweet.\n\nStep 2: Choose a topic/theme for the tweet:\nSelect a topic or theme that generally evokes positive feelings or is seen as uplifting, such as sharing a personal achievement, an inspiring quote, or expressing gratitude.\n\nStep 3: Keep the language concise and clear:\nGiven Twitter's character limit, it's important to convey the positive sentiment in a concise and clear manner.\n\nStep 4: Add relevant hashtags or mentions:\nInclude hashtags or mentions that can help connect the tweet to a larger positive topic or conversation, making it more likely to be seen and appreciated by others.\n\nStep 5: Proofread and revise:\nMake sure the tweet is free of grammatical errors and reads smoothly before sending it out.\n\nFinal tweet:\n\n\"Grateful for the love and support of friends and family in achieving my goals!  Keep chasing your dreams, too! #ThankfulThursday #achievements #positivity\""
     }
   },
   {
@@ -12379,13 +12379,13 @@
     "task": "dialogue",
     "input": "Sentiment possibilities Select from the following. (A). negative (B). positive. Generate a tweet that has the following sentiment: (B).  | fluency:0.64 | level:B1 | errors:Grammar error",
     "output": {
-      "response": "Alright little buddy, let's break it down! A sentiment is like a feeling you have when you read something. There are two types:\n\nA) Negative: When something makes you feel sad or unhappy.\nB) Positive: When something makes you feel good and happy.\n\nNow, since we need to write a tweet with a positive sentiment (Option B), here's a simple and happy tweet for you:\n\n\"🌟✨ Had the most amazing day playing at the park with my best friends and enjoying yummy ice cream! 🍦😄💖\""
+      "response": "Alright little buddy, let's break it down! A sentiment is like a feeling you have when you read something. There are two types:\n\nA) Negative: When something makes you feel sad or unhappy.\nB) Positive: When something makes you feel good and happy.\n\nNow, since we need to write a tweet with a positive sentiment (Option B), here's a simple and happy tweet for you:\n\n\"✨ Had the most amazing day playing at the park with my best friends and enjoying yummy ice cream! 🍦😄💖\""
     },
     "metadata": {
       "source": "OpenOrca",
       "index": 1359,
       "raw_text": "Sentiment possibilities Select from the following. (A). negative (B). positive. Generate a tweet that has the following sentiment: (B). ",
-      "raw_response": "Alright little buddy, let's break it down! A sentiment is like a feeling you have when you read something. There are two types:\n\nA) Negative: When something makes you feel sad or unhappy.\nB) Positive: When something makes you feel good and happy.\n\nNow, since we need to write a tweet with a positive sentiment (Option B), here's a simple and happy tweet for you:\n\n\"🌟✨ Had the most amazing day playing at the park with my best friends and enjoying yummy ice cream! 🍦😄💖\""
+      "raw_response": "Alright little buddy, let's break it down! A sentiment is like a feeling you have when you read something. There are two types:\n\nA) Negative: When something makes you feel sad or unhappy.\nB) Positive: When something makes you feel good and happy.\n\nNow, since we need to write a tweet with a positive sentiment (Option B), here's a simple and happy tweet for you:\n\n\"✨ Had the most amazing day playing at the park with my best friends and enjoying yummy ice cream! 🍦😄💖\""
     }
   },
   {
@@ -17735,13 +17735,13 @@
     "task": "dialogue",
     "input": "Write a positive tweet. | fluency:0.68 | level:B1 | errors:None",
     "output": {
-      "response": "🌟Radiate Positivity🌟: Every day is a new opportunity to embark on a journey filled with love, hope, and gratitude. Today, let nothing dim the light that shines within you. Embrace challenges, grow, and make a difference in the world. Let's uplift one another with kindness and keep smiling! 😊🌈☀️ #SpreadJoy #PositivityMatters"
+      "response": "Radiate Positivity: Every day is a new opportunity to embark on a journey filled with love, hope, and gratitude. Today, let nothing dim the light that shines within you. Embrace challenges, grow, and make a difference in the world. Let's uplift one another with kindness and keep smiling! 😊🌈☀️ #SpreadJoy #PositivityMatters"
     },
     "metadata": {
       "source": "OpenOrca",
       "index": 1937,
       "raw_text": "Write a positive tweet.",
-      "raw_response": "🌟Radiate Positivity🌟: Every day is a new opportunity to embark on a journey filled with love, hope, and gratitude. Today, let nothing dim the light that shines within you. Embrace challenges, grow, and make a difference in the world. Let's uplift one another with kindness and keep smiling! 😊🌈☀️ #SpreadJoy #PositivityMatters"
+      "raw_response": "Radiate Positivity: Every day is a new opportunity to embark on a journey filled with love, hope, and gratitude. Today, let nothing dim the light that shines within you. Embrace challenges, grow, and make a difference in the world. Let's uplift one another with kindness and keep smiling! 😊🌈☀️ #SpreadJoy #PositivityMatters"
     }
   },
   {
@@ -20419,7 +20419,7 @@
       "source": "OpenOrca",
       "index": 2217,
       "raw_text": "What is an example of a tweet?",
-      "raw_response": "Step 1: Choose a topic for the tweet. As a popular topic, I will choose a motivational message.\n\nStep 2: Keep in mind the 280-characters limit for a tweet on Twitter, and create a concise and engaging text.\n\nStep 3: Consider incorporating relevant hashtags and mentions to engage a wider audience and address specific users if applicable.\n\nStep 4: Make sure the tweet's tone matches the intended audience (e.g., inspiration for those facing challenges).\n\nStep 5: Review and edit the tweet to make sure it is clear and free of any major grammatical or spelling errors.\n\nStep 6: Construct the tweet. \n\nExample tweet: \"Don't be afraid to take a chance, even when facing obstacles 🌟 Remember, the harder the struggle, the more rewarding the outcome! Keep pushing forward and trust your journey. #MotivationMonday #BelieveInYourself @InspirationalQuotes\""
+      "raw_response": "Step 1: Choose a topic for the tweet. As a popular topic, I will choose a motivational message.\n\nStep 2: Keep in mind the 280-characters limit for a tweet on Twitter, and create a concise and engaging text.\n\nStep 3: Consider incorporating relevant hashtags and mentions to engage a wider audience and address specific users if applicable.\n\nStep 4: Make sure the tweet's tone matches the intended audience (e.g., inspiration for those facing challenges).\n\nStep 5: Review and edit the tweet to make sure it is clear and free of any major grammatical or spelling errors.\n\nStep 6: Construct the tweet. \n\nExample tweet: \"Don't be afraid to take a chance, even when facing obstacles  Remember, the harder the struggle, the more rewarding the outcome! Keep pushing forward and trust your journey. #MotivationMonday #BelieveInYourself @InspirationalQuotes\""
     }
   },
   {

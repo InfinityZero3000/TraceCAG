@@ -202,7 +202,7 @@ def export_to_coreml(
     
     output_file = output_dir / f"{model_name}.mlpackage"
     
-    print(f"\n🍎 Exporting to Core ML format...")
+    print(f"\n Exporting to Core ML format...")
     print(f"   Model: {model_path}")
     print(f"   Compute Units: {compute_units}")
     print(f"   Output: {output_file}")
@@ -305,7 +305,7 @@ def export_to_onnx(
     
     output_file = output_dir / f"{model_name}.onnx"
     
-    print(f"\n🔷 Exporting to ONNX format...")
+    print(f"\n Exporting to ONNX format...")
     print(f"   Model: {model_path}")
     print(f"   Opset: {opset_version}")
     print(f"   Output: {output_file}")
@@ -376,7 +376,7 @@ def export_whisper_to_coreml(
     output_dir = Path(output_path)
     output_dir.mkdir(parents=True, exist_ok=True)
     
-    print(f"\n🎤 Exporting Whisper to Core ML...")
+    print(f"\n Exporting Whisper to Core ML...")
     print(f"   Model: {model_path}")
     
     try:
@@ -465,7 +465,7 @@ def export_all_models(config: ExportConfig):
     # 3. Export Whisper STT Model
     whisper_path = Path(config.model_path) / "whisper-english"
     if whisper_path.exists():
-        print("\n🎤 Exporting Whisper STT Model...")
+        print("\n Exporting Whisper STT Model...")
         
         # Core ML for iOS
         coreml_result = export_whisper_to_coreml(
