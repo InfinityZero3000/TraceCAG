@@ -1209,6 +1209,9 @@ The larger HotpotQA audit suggests that improving retrieval recall is necessary 
 
 This observation aligns with prior work. Self-RAG and CRAG add explicit retrieval judgment and correction rather than trusting every retrieved passage \cite{asai2023selfrag,yan2024crag}. IRCoT interleaves retrieval and reasoning because later hops depend on earlier partial conclusions \cite{trivedi2022ircot}. The ``lost in the middle'' effect further warns that relevant evidence can be ignored when placed inside longer contexts \cite{liu2023lostmiddle}. For \tracecag{}, the implication is direct: after retrieval, the system should verify hop coverage, answer-type compatibility, freshness, and contradictions before generation.
 
+\paragraph{Tail evidence shaping.}
+A lightweight follow-up implementation takes the same lesson in a cheaper direction: it preserves the top two ranked passages verbatim, then compresses only lower-ranked tail evidence to a first sentence plus the sentence with the strongest question/anchor match. This does not change candidate ranking, introduce a new model call, or add another controller stage; it only reduces distractor pressure in the context handed to the reader. A small HotpotQA smoke run with Groq \texttt{qwen/qwen3-32b} ($n{=}4$) passed validation with 50.0\% EM, 70.0\% F1, 75.0\% R@5, and no runtime errors, while a query-cluster extractive smoke preserved the repaired 100.0\% R@5. We treat this as a safe packing trial rather than a headline benchmark result: the next full run should compare unshaped versus shaped contexts across HotpotQA, 2WikiMultihopQA, MuSiQue, and clustered-query L1 probes.
+
 \begin{table}[h]
 \centering
 \caption{Ablation path for Selective IRCoT-Prover and the fuller TraceCAG-Prover extension.}
