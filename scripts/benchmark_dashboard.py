@@ -1706,6 +1706,11 @@ HTML = r"""<!doctype html>
     }
     .figure-grid { align-items: start; }
     .figure-grid > .figure:only-child { grid-column: 1 / -1; }
+    .figure-grid--paired-primary { align-items: stretch; }
+    .figure-grid--paired-primary > .figure-card--primary {
+      grid-column: auto;
+      height: 100%;
+    }
     .figure {
       overflow: hidden;
       margin: 0 0 var(--spacing-4);
@@ -2172,8 +2177,10 @@ HTML = r"""<!doctype html>
           <div><h1>DriftBench routing and safety</h1><p class="muted">Uses ${esc(state.driftbench.path)}. Metrics mirror the paper table formulas.</p></div>
           <select id="driftSelect">${methods.map(m => `<option value="${esc(m.id)}" ${m.id === selectedDrift ? "selected" : ""}>${esc(m.label)}</option>`).join("")}</select>
         </div>
-        ${pythonFigure("drift_route_accuracy", "Route accuracy by method")}
-        ${pythonFigure("drift_unsafe_acceptance", "Unsafe acceptance by method")}
+        <div class="figure-grid figure-grid--paired-primary">
+          ${pythonFigure("drift_route_accuracy", "Route accuracy by method")}
+          ${pythonFigure("drift_unsafe_acceptance", "Unsafe acceptance by method")}
+        </div>
         ${pythonFigure("drift_type_heatmap", "Unsafe acceptance heatmap by drift type")}
         ${pythonFigure("route_confusion_matrix", "Expected versus actual route matrix")}
         <table>
