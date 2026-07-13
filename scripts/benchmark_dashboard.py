@@ -1711,6 +1711,11 @@ HTML = r"""<!doctype html>
       grid-column: auto;
       height: 100%;
     }
+    .figure-grid--overview { align-items: stretch; }
+    .figure-grid--overview > .figure {
+      grid-column: auto;
+      height: 100%;
+    }
     .figure {
       overflow: hidden;
       margin: 0 0 var(--spacing-4);
@@ -2071,8 +2076,10 @@ HTML = r"""<!doctype html>
           ${kpi("Runner", state.runner.active ? (state.runner.active.running ? "Running" : "Done") : "Idle", state.runner.active ? state.runner.active.label : "Ready")}
           ${kpi("Live API tokens", liveTokens ? fmtNum(liveTokens) : "-", latestLog?.tokens?.usage_sources?.join(", ") || "No live token samples")}
         </div>
-        ${pythonFigure("drift_route_accuracy", "DriftBench route accuracy")}
-        ${pythonFigure("quality_cost_scatter", "Public QA F1 vs token cost")}
+        <div class="figure-grid figure-grid--overview">
+          ${pythonFigure("drift_route_accuracy", "DriftBench route accuracy")}
+          ${pythonFigure("quality_cost_scatter", "Public QA F1 vs token cost")}
+        </div>
       `;
     }
 
