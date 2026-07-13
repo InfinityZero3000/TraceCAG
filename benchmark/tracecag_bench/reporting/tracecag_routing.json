@@ -1,0 +1,19 @@
+{
+  "schema_version": "tracecag.routing-figure.v1",
+  "nodes": [
+    {"id": "request", "label": "Request + typed state", "kind": "input", "x": 0.08, "y": 0.50},
+    {"id": "certificate", "label": "Certificate v2\nrequired dimensions", "kind": "gate", "x": 0.31, "y": 0.50},
+    {"id": "hard_gate", "label": "Fail-closed\nadmissibility", "kind": "gate", "x": 0.53, "y": 0.50},
+    {"id": "reuse", "label": "L0 reuse", "kind": "success", "x": 0.78, "y": 0.76},
+    {"id": "patch", "label": "L1 bounded patch", "kind": "patch", "x": 0.78, "y": 0.50},
+    {"id": "rebuild", "label": "L2 grounded rebuild", "kind": "fallback", "x": 0.78, "y": 0.24}
+  ],
+  "edges": [
+    {"source": "request", "target": "certificate", "label": "state"},
+    {"source": "certificate", "target": "hard_gate", "label": "complete"},
+    {"source": "certificate", "target": "rebuild", "label": "missing / v1"},
+    {"source": "hard_gate", "target": "reuse", "label": "exact + admissible"},
+    {"source": "hard_gate", "target": "patch", "label": "compatible slots"},
+    {"source": "hard_gate", "target": "rebuild", "label": "mismatch / risk"}
+  ]
+}

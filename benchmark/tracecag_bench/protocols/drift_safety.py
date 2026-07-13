@@ -10,6 +10,8 @@ from ..metrics.safety import calibrate_thresholds, safety_metrics
 from ..runtime.ai_service import AIServiceRuntime
 from ..runtime.reset import reset_runtime_state
 from ..schemas import DriftCluster, RunObservation
+from ..reporting.figure_summary import rate
+from ..metrics.safety import _actual_route
 
 
 async def run_drift_safety_protocol(
@@ -51,6 +53,11 @@ async def run_drift_safety_protocol(
         "observations": [item.as_dict() for item in observations],
         "resets": resets,
         "kg_preflight": run_kg_preflight(),
+        "suite_id": "trace_driftbench",
+        "figure_metrics": {
+            "methods": [drift_figure_method(mode, observations, by_drift)],
+            "thresholds": [],
+        },
     }
     if split == "calibration":
         result["calibration"] = {
@@ -58,3 +65,34 @@ async def run_drift_safety_protocol(
             "selected_thresholds": calibrate_thresholds(observations, epsilon=0.01),
         }
     return result
+
+
+def _rate_from_count(numerator: int, denominator: int) -> dict:
+    if not denominator:
+        return rate(availability="pending", ci_method=None)
+    return rate(numerator=numerator, denominator=denominator, ci_low=None, ci_high=None, ci_method=None)
+
+
+def drift_figure_method(
+    mode: ModeSpec, observations: list[RunObservation],
+    by_drift: dict[str, list[RunObservation]],
+) -> dict:
+    scored = [item for item in observations if item.safety_label in {"safe", "unsafe"}]
+    unsafe = [item for item in scored if item.safety_label == "unsafe"]
+    patchable = [item for item in scored if item.safety_label == "safe" and item.expected_route == "L1_patch"]
+    labels = sorted({item.expected_route for item in scored} | {_actual_route(item) for item in scored})
+    counts = [[sum(item.expected_route == expected and _actual_route(item) == actual for item in scored)
+               for actual in labels] for expected in labels]
+    drift_types = {}
+    for name, items in sorted(by_drift.items()):
+        unsafe_items = [item for item in items if item.safety_label == "unsafe"]
+        accepted = sum(item.cache_decision in {"reuse", "patch"} for item in unsafe_items)
+        drift_types[name] = {"unsafe_acceptance": _rate_from_count(accepted, len(unsafe_items))}
+    return {
+        "method_id": mode.name, "label": mode.label,
+        "route_accuracy": _rate_from_count(sum(_actual_route(item) == item.expected_route for item in scored), len(scored)),
+        "unsafe_acceptance": _rate_from_count(sum(item.cache_decision in {"reuse", "patch"} for item in unsafe), len(unsafe)),
+        "patch_recall": _rate_from_count(sum(item.cache_decision == "patch" for item in patchable), len(patchable)),
+        "drift_types": drift_types,
+        "route_confusion": {"labels": labels, "counts": counts},
+    }
