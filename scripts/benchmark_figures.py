@@ -54,7 +54,7 @@ def _spec(fid: str, path: str, scope: str, size: tuple[float, float],
 
 
 FIGURE_REGISTRY: dict[str, FigureSpec] = {
-    "drift_route_accuracy": _spec("drift_route_accuracy", "metrics.methods[].route_accuracy", "driftbench", (7.2, 4.2), "partial_or_final", "rate_0_1", "Route accuracy by method with supplied 95% confidence intervals."),
+    "drift_route_accuracy": _spec("drift_route_accuracy", "metrics.methods[].route_accuracy", "driftbench", (9.6, 5.8), "partial_or_final", "rate_0_1", "Route accuracy by method with supplied 95% confidence intervals."),
     "drift_unsafe_acceptance": _spec("drift_unsafe_acceptance", "metrics.methods[].unsafe_acceptance", "driftbench", (7.2, 4.2), "partial_or_final", "rate_0_1", "Unsafe cache acceptance rate by method with supplied 95% confidence intervals."),
     "drift_type_heatmap": _spec("drift_type_heatmap", "metrics.methods[].drift_types.<drift_type>.unsafe_acceptance", "driftbench", (8.0, 4.8), "all_cells_partial_or_final", "rate_0_1", "Unsafe acceptance heatmap by method and drift type."),
     "route_confusion_matrix": _spec("route_confusion_matrix", "metrics.methods[].route_confusion.{labels,counts}", "driftbench", (7.2, 4.8), "final", "count_and_row_normalized", "Expected versus actual routing confusion matrices."),
@@ -194,6 +194,26 @@ def _rate_bars(ax: Any, summary: Mapping[str, Any], metric: str, title: str, xla
     return [str(r.get("ci_method")) for _, r in rows if r.get("ci_method")]
 
 
+def _vertical_rate_bars(ax: Any, summary: Mapping[str, Any], metric: str, title: str) -> list[str]:
+    rows = [(m, m.get(metric)) for m in _methods(summary)]
+    rows = sorted(((m, r) for m, r in rows if _ready(r)), key=lambda item: _value(item[1]), reverse=True)
+    if not rows:
+        _pending(ax); return []
+    values = [_value(rate) for _, rate in rows]
+    labels = [str(method.get("label", method.get("method_id", "method"))) for method, _ in rows]
+    low = [max(0.0, value - float(rate.get("ci_low", value) if rate.get("ci_low") is not None else value)) for value, (_, rate) in zip(values, rows)]
+    high = [max(0.0, float(rate.get("ci_high", value) if rate.get("ci_high") is not None else value) - value) for value, (_, rate) in zip(values, rows)]
+    bars = ax.bar(range(len(rows)), values, yerr=[low, high], capsize=5, width=.68)
+    ax.set(ylim=(0, 1), ylabel="Route accuracy", title=title, xticks=range(len(rows)), xticklabels=labels)
+    ax.yaxis.set_major_formatter(_plotting()[2].PercentFormatter(1.0))
+    ax.tick_params(axis="x", labelrotation=24, labelsize=9)
+    for label in ax.get_xticklabels():
+        label.set_horizontalalignment("right")
+    for bar, value in zip(bars, values):
+        ax.text(bar.get_x() + bar.get_width() / 2, min(.985, value + .025), f"{value:.1%}", ha="center", va="bottom", fontsize=8)
+    return [str(rate.get("ci_method")) for _, rate in rows if rate.get("ci_method")]
+
+
 def _heatmap(fig: Any, ax: Any, summary: Mapping[str, Any], sns: Any) -> list[str]:
     methods = _methods(summary)
     drift_types = sorted({d for m in methods for d in (m.get("drift_types") or {})})
@@ -329,7 +349,7 @@ def build_figure(figure_id: str, summary: Mapping[str, Any]):
     elif figure_id == "threshold_sensitivity": ci = _threshold(fig, summary, mtick); axes = fig.axes
     else:
         ax = fig.subplots(); axes = [ax]
-        if figure_id == "drift_route_accuracy": ci = _rate_bars(ax, summary, "route_accuracy", "Route accuracy", "Route accuracy")
+        if figure_id == "drift_route_accuracy": ci = _vertical_rate_bars(ax, summary, "route_accuracy", "DriftBench route accuracy")
         elif figure_id == "drift_unsafe_acceptance": ci = _rate_bars(ax, summary, "unsafe_acceptance", "Unsafe acceptance", "Unsafe acceptance rate")
         elif figure_id == "drift_type_heatmap": ci = _heatmap(fig, ax, summary, sns)
         elif figure_id == "patch_recall": ci = _rate_bars(ax, summary, "patch_recall", "Bounded patch recall", "Recall")

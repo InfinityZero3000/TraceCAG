@@ -2026,10 +2026,8 @@ HTML = r"""<!doctype html>
           ${kpi("Runner", state.runner.active ? (state.runner.active.running ? "Running" : "Done") : "Idle", state.runner.active ? state.runner.active.label : "Ready")}
           ${kpi("Live API tokens", liveTokens ? fmtNum(liveTokens) : "-", latestLog?.tokens?.usage_sources?.join(", ") || "No live token samples")}
         </div>
-        <div class="grid2">
-          ${pythonFigure("drift_route_accuracy", "DriftBench route accuracy")}
-          ${pythonFigure("quality_cost_scatter", "Public QA F1 vs token cost")}
-        </div>
+        ${pythonFigure("drift_route_accuracy", "DriftBench route accuracy")}
+        <div class="grid2">${pythonFigure("quality_cost_scatter", "Public QA F1 vs token cost")}</div>
       `;
     }
 
@@ -2134,10 +2132,8 @@ HTML = r"""<!doctype html>
           <div><h1>DriftBench routing and safety</h1><p class="muted">Uses ${esc(state.driftbench.path)}. Metrics mirror the paper table formulas.</p></div>
           <select id="driftSelect">${methods.map(m => `<option value="${esc(m.id)}" ${m.id === selectedDrift ? "selected" : ""}>${esc(m.label)}</option>`).join("")}</select>
         </div>
-        <div class="grid2">
-          ${pythonFigure("drift_route_accuracy", "Route accuracy by method")}
-          ${pythonFigure("drift_unsafe_acceptance", "Unsafe acceptance by method")}
-        </div>
+        ${pythonFigure("drift_route_accuracy", "Route accuracy by method")}
+        <div class="grid2">${pythonFigure("drift_unsafe_acceptance", "Unsafe acceptance by method")}</div>
         ${pythonFigure("drift_type_heatmap", "Unsafe acceptance heatmap by drift type")}
         ${pythonFigure("route_confusion_matrix", "Expected versus actual route matrix")}
         <table>
