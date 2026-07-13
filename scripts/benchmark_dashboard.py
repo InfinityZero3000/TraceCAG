@@ -1631,7 +1631,7 @@ HTML = r"""<!doctype html>
       border-left: 1px solid var(--color-border);
     }
     .content {
-      padding: var(--spacing-6);
+      padding: var(--spacing-4);
       overflow: auto;
     }
     .nav {
@@ -1644,6 +1644,8 @@ HTML = r"""<!doctype html>
     }
     .section {
       display: none;
+      width: min(100%, 1440px);
+      margin-inline: auto;
     }
     .section.active {
       display: block;
@@ -1696,26 +1698,34 @@ HTML = r"""<!doctype html>
       font-weight: 700;
       margin-top: var(--spacing-2);
     }
-    .grid2 {
+    .grid2, .figure-grid {
       display: grid;
       grid-template-columns: 1fr 1fr;
       gap: var(--spacing-4);
       margin-bottom: var(--spacing-5);
     }
+    .figure-grid { align-items: start; }
+    .figure-grid > .figure:only-child { grid-column: 1 / -1; }
     .figure {
       overflow: hidden;
-      margin-bottom: var(--spacing-5);
+      margin: 0 0 var(--spacing-4);
+      min-width: 0;
+      align-self: start;
     }
+    .figure-grid .figure { margin-bottom: 0; }
+    .figure-card--primary { grid-column: 1 / -1; }
     .figure-head {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: var(--spacing-3);
-      padding: var(--spacing-4);
+      min-height: 52px;
+      padding: var(--spacing-3) var(--spacing-4);
       border-bottom: 1px solid var(--color-border);
     }
+    .figure-head h2 { margin: 0; text-wrap: balance; }
     .figure-body {
-      padding: var(--spacing-4);
+      padding: var(--spacing-2);
       overflow-x: auto;
     }
     .figure-body img {
@@ -1724,7 +1734,32 @@ HTML = r"""<!doctype html>
       height: auto;
       background: var(--color-background-surface);
     }
-    figcaption { padding: 0 var(--spacing-4) var(--spacing-4); }
+    figcaption {
+      padding: var(--spacing-1) var(--spacing-4) var(--spacing-3);
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+      overflow-wrap: anywhere;
+    }
+    a.button {
+      display: inline-flex;
+      align-items: center;
+      min-height: 30px;
+      padding: 4px 9px;
+      border: 1px solid var(--color-border);
+      border-radius: 999px;
+      color: var(--color-accent);
+      background: var(--color-background-surface);
+      font-size: 12px;
+      font-weight: 700;
+      line-height: 1;
+      text-decoration: none;
+      touch-action: manipulation;
+    }
+    a.button:hover { border-color: var(--color-accent); background: var(--color-accent-muted); }
+    a.button:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible {
+      outline: 3px solid color-mix(in srgb, var(--color-accent) 35%, transparent);
+      outline-offset: 2px;
+    }
     table {
       width: 100%;
       border-collapse: collapse;
@@ -1841,7 +1876,7 @@ HTML = r"""<!doctype html>
       .frame { grid-template-columns: 210px minmax(0, 1fr); }
       .inspector { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--color-border); }
       .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .grid2 { grid-template-columns: 1fr; }
+      .grid2, .figure-grid { grid-template-columns: 1fr; }
       .runner-grid { grid-template-columns: 1fr 1fr; }
     }
     @media (max-width: 760px) {
@@ -1852,6 +1887,11 @@ HTML = r"""<!doctype html>
       .rail, .content, .inspector { border: 0; }
       .kpis { grid-template-columns: 1fr; }
       .runner-grid { grid-template-columns: 1fr; }
+      .content { padding: var(--spacing-3); }
+      .figure-head { align-items: flex-start; flex-direction: column; padding: var(--spacing-3); }
+      .figure-body { padding: var(--spacing-1); }
+      figcaption { padding: var(--spacing-1) var(--spacing-3) var(--spacing-3); }
+      a.button { min-height: 44px; padding-inline: var(--spacing-3); }
     }
   </style>
 </head>
@@ -2027,7 +2067,7 @@ HTML = r"""<!doctype html>
           ${kpi("Live API tokens", liveTokens ? fmtNum(liveTokens) : "-", latestLog?.tokens?.usage_sources?.join(", ") || "No live token samples")}
         </div>
         ${pythonFigure("drift_route_accuracy", "DriftBench route accuracy")}
-        <div class="grid2">${pythonFigure("quality_cost_scatter", "Public QA F1 vs token cost")}</div>
+        ${pythonFigure("quality_cost_scatter", "Public QA F1 vs token cost")}
       `;
     }
 
@@ -2133,7 +2173,7 @@ HTML = r"""<!doctype html>
           <select id="driftSelect">${methods.map(m => `<option value="${esc(m.id)}" ${m.id === selectedDrift ? "selected" : ""}>${esc(m.label)}</option>`).join("")}</select>
         </div>
         ${pythonFigure("drift_route_accuracy", "Route accuracy by method")}
-        <div class="grid2">${pythonFigure("drift_unsafe_acceptance", "Unsafe acceptance by method")}</div>
+        ${pythonFigure("drift_unsafe_acceptance", "Unsafe acceptance by method")}
         ${pythonFigure("drift_type_heatmap", "Unsafe acceptance heatmap by drift type")}
         ${pythonFigure("route_confusion_matrix", "Expected versus actual route matrix")}
         <table>
@@ -2184,15 +2224,15 @@ HTML = r"""<!doctype html>
             <button onclick="exportMarkdownTable()">Markdown</button>
           </div>
         </div>
-        <div class="grid2">
+        <div class="figure-grid">
           ${pythonFigure("publicqa_quality", "Quality: EM, F1 and R@5 by mode")}
           ${pythonFigure("quality_cost_scatter", "Quality-cost trade-off")}
         </div>
-        <div class="grid2">
+        <div class="figure-grid">
           ${pythonFigure("publicqa_latency", "Latency p95 by mode")}
           ${pythonFigure("publicqa_tokens", "Token breakdown by mode")}
         </div>
-        <div class="grid2">
+        <div class="figure-grid">
           ${pythonFigure("paired_delta_forest", "Paired statistical deltas")}
           ${pythonFigure("tracecag_routing", "TRACE-CAG routing contract")}
         </div>
@@ -2215,7 +2255,7 @@ HTML = r"""<!doctype html>
         const runId = slug(run.id || run.dataset);
         return `
           <h2 style="margin-top:20px">${esc(run.dataset)} paired deltas</h2>
-          <div class="grid2">
+          <div class="figure-grid">
             ${pythonFigure("paired_delta_forest", "Paired deltas: " + run.dataset)}
           </div>`;
       }).join("");
@@ -2235,10 +2275,8 @@ HTML = r"""<!doctype html>
             <button onclick="exportAssetFiles()">Write asset files</button>
           </div>
         </div>
-        <div class="grid2">
-          ${pythonFigure("paired_delta_forest", "Paired deltas with supplied 95% CI")}
-          ${pythonFigure("threshold_sensitivity", "Exploratory threshold sensitivity")}
-        </div>
+        ${pythonFigure("threshold_sensitivity", "Exploratory threshold sensitivity")}
+        ${pythonFigure("paired_delta_forest", "Paired deltas with supplied 95% CI")}
         ${publicFigures}
         <h2>DriftBench paired tests</h2>
         <table><thead><tr><th>Slice</th><th>Comparison</th><th>Metric</th><th>N</th><th>Mean delta</th><th>95% CI</th><th>W/T/L</th><th>p</th></tr></thead><tbody>${driftRows || "<tr><td colspan='8'>No paired DriftBench comparisons.</td></tr>"}</tbody></table>
@@ -2330,15 +2368,17 @@ HTML = r"""<!doctype html>
     }
 
     function pythonFigure(id, title) {
+      const primaryIds = new Set(["drift_route_accuracy", "drift_unsafe_acceptance", "route_confusion_matrix", "threshold_sensitivity"]);
+      const cardClass = primaryIds.has(id) ? "figure-card--primary" : "figure-card--secondary";
       const entry = (figureManifest.figures || []).find(item => item.figure_id === id);
       if (!entry || entry.status !== "ready" || !entry.artifacts?.png) {
-        return `<figure class="figure"><div class="figure-head"><h2>${esc(title)}</h2></div><div class="figure-body muted" role="status">${esc(entry?.caption || "Pending scheduled evaluation")}</div></figure>`;
+        return `<figure class="figure ${cardClass}"><div class="figure-head"><h2>${esc(title)}</h2></div><div class="figure-body muted" role="status" aria-live="polite">${esc(entry?.caption || "Pending scheduled evaluation")}</div></figure>`;
       }
       const png = entry.artifacts.png;
       const links = ["png", "svg", "pdf"].filter(fmt => entry.artifacts?.[fmt]).map(fmt => `<a class="button" href="/figures/${esc(entry.artifacts[fmt].filename)}?v=${esc(entry.artifact_version)}" download>${fmt.toUpperCase()}</a>`).join("");
       const width = Math.round(Number(entry.width_inches || 7.2) * Number(entry.dpi || 300));
       const height = Math.round(Number(entry.height_inches || 4.2) * Number(entry.dpi || 300));
-      return `<figure class="figure"><div class="figure-head"><h2>${esc(title)}</h2><div class="toolbar">${links}</div></div><div class="figure-body"><img src="/figures/${esc(png.filename)}?v=${esc(entry.artifact_version)}" width="${width}" height="${height}" alt="${esc(entry.alt_text)}" loading="lazy"></div><figcaption class="muted">${esc(entry.caption)}</figcaption></figure>`;
+      return `<figure class="figure ${cardClass}"><div class="figure-head"><h2>${esc(title)}</h2><div class="toolbar" role="group" aria-label="Download ${esc(title)} figure">${links}</div></div><div class="figure-body"><img src="/figures/${esc(png.filename)}?v=${esc(entry.artifact_version)}" width="${width}" height="${height}" alt="${esc(entry.alt_text)}" loading="lazy"></div><figcaption class="muted">${esc(entry.caption)}</figcaption></figure>`;
     }
 
     function tokenCards(log) {
@@ -2354,7 +2394,7 @@ HTML = r"""<!doctype html>
     }
 
     function timelineFigures(log) {
-      return `<div class="grid2">${pythonFigure("run_progress", "Live benchmark progress")}</div>`;
+      return pythonFigure("run_progress", "Live benchmark progress");
     }
 
     function emptySvg(text) {
