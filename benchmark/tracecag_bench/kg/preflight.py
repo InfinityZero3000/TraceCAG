@@ -1,10 +1,23 @@
 from __future__ import annotations
 
+import hashlib
 import os
 from pathlib import Path
 from typing import Iterable
 
 from ..config import REPO_ROOT
+
+
+def snapshot_sha256(root: Path) -> str:
+    digest = hashlib.sha256()
+    if root.is_file():
+        return hashlib.sha256(root.read_bytes()).hexdigest()
+    for path in sorted(item for item in root.rglob("*") if item.is_file()):
+        digest.update(path.relative_to(root).as_posix().encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(path.read_bytes())
+        digest.update(b"\0")
+    return digest.hexdigest()
 
 
 def run_kg_preflight(titles: Iterable[str] = ()) -> dict:
@@ -16,6 +29,8 @@ def run_kg_preflight(titles: Iterable[str] = ()) -> dict:
         "path": str(root.resolve()) if exists else str(root),
         "available": exists,
         "file_count": sum(1 for item in root.rglob("*") if item.is_file()) if exists and root.is_dir() else int(exists),
+        "sha256": snapshot_sha256(root) if exists else None,
+        "source_sha256": os.getenv("TRACECAG_KG_SOURCE_SHA256") or None,
         "requested_title_count": len(set(title_list)),
         "status": "ready" if exists else "missing",
     }

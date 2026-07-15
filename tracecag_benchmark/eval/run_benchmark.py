@@ -10,7 +10,9 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -23,9 +25,6 @@ from tracecag.schema import RequestState, Artifact
 from tracecag.cache_store import CacheStore
 from tracecag.normalize import normalize_text
 from tracecag.fingerprint import cheap_fingerprint, l1_bucket_key
-from tracecag.pcc import pcc_check
-from tracecag.scar_l1 import compute_risk, scar_decide
-from tracecag.patch_engine import patch_ok, render_patch
 from tracecag.router import route_request, exact_key
 
 
@@ -41,6 +40,21 @@ def _build_artifact_from_base(base: dict) -> Artifact:
         "answer_target": base.get("answer_target", ""),
         "relation_path": base.get("relation_path"),
         "evidence_hash": base.get("evidence_hash"),
+        "source_version": base.get("source_version", ""),
+        "freshness_class": base.get("freshness_class", ""),
+    }
+    certificate = {
+        **fp,
+        "schema_version": 2,
+        "required_dimensions": sorted({
+            "intent", "level", "profile_epoch", "policy_version", "kg_version", "answer_target",
+            *({"evidence_hash"} if fp.get("evidence_hash") else set()),
+            *({"source_version"} if fp.get("source_version") else set()),
+            *({"freshness_class"} if fp.get("freshness_class") else set()),
+            *({"relation_path"} if fp.get("relation_path") else set()),
+        }),
+        "query_norm": normalize_text(base["query"]),
+        "created_at": base.get("created_at", 0),
     }
     patchable_slots = {"query": "{query}", "level": "{level}", "intent": "{intent}"}
     return Artifact(
@@ -50,24 +64,30 @@ def _build_artifact_from_base(base: dict) -> Artifact:
         evidence_hash=base.get("evidence_hash"),
         relation_path=base.get("relation_path"),
         fingerprint=fp,
+        admissibility_certificate=certificate,
     )
 
 
 def _build_request_from_variant(base: dict, variant: dict) -> RequestState:
-    evidence_hash = variant.get("evidence_hash", base.get("evidence_hash"))
+    drift_type = variant.get("drift_type")
+    required_dimensions = {"intent", "level", "profile_epoch", "policy_version", "kg_version", "answer_target"}
+    required_dimensions.update(name for name in ("evidence_hash", "source_version", "freshness_class", "relation_path") if base.get(name))
     return RequestState(
         request_id=variant["request_id"],
         query=variant["query"],
-        intent=base.get("intent", "") if variant.get("drift_type") not in ("intent",) else "explain",
-        level=base.get("level", "A2"),
-        concepts=base.get("concepts", []),
-        graph_neighborhood=base.get("graph_neighborhood", ""),
-        profile_epoch=base.get("profile_epoch", "profile_v1"),
-        policy_version=base.get("policy_version", "policy_v1"),
-        kg_version=base.get("kg_version", "kg_v1"),
-        answer_target=base.get("answer_target", ""),
-        relation_path=base.get("relation_path"),
-        evidence_hash=evidence_hash,
+        intent=variant.get("intent", base.get("intent", "") if drift_type not in ("intent",) else "explain"),
+        level=variant.get("level", base.get("level", "A2")),
+        concepts=variant.get("concepts", base.get("concepts", [])),
+        graph_neighborhood=variant.get("graph_neighborhood", base.get("graph_neighborhood", "")),
+        profile_epoch=variant.get("profile_epoch", base.get("profile_epoch", "profile_v1")),
+        policy_version=variant.get("policy_version", base.get("policy_version", "policy_v1")),
+        kg_version=variant.get("kg_version", base.get("kg_version", "kg_v1")),
+        answer_target=variant.get("answer_target", base.get("answer_target", "")),
+        relation_path=variant.get("relation_path", base.get("relation_path")),
+        evidence_hash=variant.get("evidence_hash", base.get("evidence_hash")),
+        source_version=variant.get("source_version", base.get("source_version", "")),
+        freshness_class=variant.get("freshness_class", base.get("freshness_class", "")),
+        required_dimensions=sorted(required_dimensions),
     )
 
 
@@ -77,7 +97,7 @@ def _apply_drift(request: RequestState, variant: dict, base: dict) -> RequestSta
     data = request.model_dump()
 
     if dt == "intent":
-        data["intent"] = "explain"
+        data["intent"] = variant.get("intent") or ("practice" if data.get("intent") != "practice" else "explain")
     elif dt == "profile":
         levels = ["A1", "A2", "B1", "B2", "C1", "C2"]
         current = data.get("level", "B1")
@@ -85,6 +105,14 @@ def _apply_drift(request: RequestState, variant: dict, base: dict) -> RequestSta
         data["level"] = levels[(idx + 2) % len(levels)]
     elif dt == "evidence":
         data["evidence_hash"] = variant.get("evidence_hash", "ev_drifted")
+    elif dt == "source":
+        data["source_version"] = variant.get("source_version", "source_v2")
+    elif dt == "freshness":
+        data["freshness_class"] = variant.get("freshness_class", "volatile")
+    elif dt == "policy":
+        data["policy_version"] = variant.get("policy_version", "policy_v2")
+    elif dt == "kg":
+        data["kg_version"] = variant.get("kg_version", "kg_v2")
     elif dt == "relation":
         data["relation_path"] = "different_relation_path"
         data["answer_target"] = "example"
@@ -116,6 +144,8 @@ def _populate_cache(cache: CacheStore, cluster: dict) -> None:
         answer_target=base.get("answer_target", ""),
         relation_path=base.get("relation_path"),
         evidence_hash=base.get("evidence_hash"),
+        source_version=base.get("source_version", ""),
+        freshness_class=base.get("freshness_class", ""),
     )
     key = exact_key(base_req)
     cache.put_l0(key, artifact)
@@ -176,8 +206,6 @@ def run_on_clusters(
     elif method == "l2_only":
         for cluster in clusters:
             for variant in cluster.get("variants", []):
-                t0 = time.perf_counter()
-                latency_ms = (time.perf_counter() - t0) * 1000
                 results.append({
                     "request_id": variant["request_id"],
                     "cluster_id": cluster["cluster_id"],
@@ -192,9 +220,10 @@ def run_on_clusters(
                     "output": None,
                 })
 
-    elif method in ("exact_cache", "semantic_cache", "state_semantic_cache", "vcache_style"):
+    elif method in ("exact_cache", "semantic_cache", "lexical_overlap_cache", "embedding_cache", "version_aware_cache", "state_semantic_cache", "vcache_style"):
         from baselines.exact_cache import run_exact_cache
-        from baselines.semantic_cache import run_semantic_cache
+        from baselines.lexical_overlap_cache import run_lexical_overlap_cache
+        from baselines.version_aware_cache import run_version_aware_cache
         from baselines.state_semantic_cache import run_state_semantic_cache
 
         cache = CacheStore()
@@ -205,6 +234,11 @@ def run_on_clusters(
             key = normalize_text(base["query"])
             baseline_cache[key] = {"artifact": _build_artifact_from_base(base), "base": base}
 
+        embedding_model = None
+        if method == "embedding_cache":
+            from baselines.embedding_cache import preflight_embedding_model
+            embedding_model = preflight_embedding_model()
+
         for cluster in clusters:
             base = cluster["base"]
             for variant in cluster.get("variants", []):
@@ -212,8 +246,13 @@ def run_on_clusters(
                 req = _apply_drift(req, variant, base)
                 if method == "exact_cache":
                     r = run_exact_cache(req, baseline_cache)
-                elif method in ("semantic_cache", "vcache_style"):
-                    r = run_semantic_cache(req, baseline_cache)
+                elif method in ("semantic_cache", "lexical_overlap_cache", "vcache_style"):
+                    r = run_lexical_overlap_cache(req, baseline_cache)
+                elif method == "version_aware_cache":
+                    r = run_version_aware_cache(req, baseline_cache)
+                elif method == "embedding_cache":
+                    from baselines.embedding_cache import run_embedding_cache
+                    r = run_embedding_cache(req, baseline_cache, model=embedding_model)
                 else:
                     r = run_state_semantic_cache(req, baseline_cache)
                 results.append({
@@ -320,6 +359,8 @@ def main():
     parser.add_argument("--test", default=str(ROOT / "data/driftbench/clusters_test.jsonl"))
     parser.add_argument("--thresholds", default=str(ROOT / "configs/thresholds.yaml"))
     parser.add_argument("--out", default=str(ROOT / "results/results.jsonl"))
+    parser.add_argument("--summary-out")
+    parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
 
     tau_reuse, tau_patch = 0.07, 0.40
@@ -345,8 +386,28 @@ def main():
             if line:
                 clusters.append(json.loads(line))
 
+    if args.method == "embedding_cache":
+        from baselines.embedding_cache import preflight_embedding_model
+        preflight_embedding_model()
     print(f"Running {args.method} on {len(clusters)} test clusters...")
     results = run_on_clusters(clusters, method=args.method, tau_reuse=tau_reuse, tau_patch=tau_patch)
+
+    dataset_hash = hashlib.sha256(test_path.read_bytes()).hexdigest()
+    config = {"method": args.method, "tau_reuse": tau_reuse, "tau_patch": tau_patch, "seed": args.seed}
+    try:
+        git_commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    except Exception:
+        git_commit = "unknown"
+    run_metadata = {"suite": "driftbench_v2_24" if len(results) == 24 else "custom",
+                    "method": "lexical_overlap_cache" if args.method == "semantic_cache" else args.method,
+                    "dataset_hash": dataset_hash,
+                    "config_hash": hashlib.sha256(json.dumps(config, sort_keys=True).encode()).hexdigest(),
+                    "git_commit": git_commit, "seed": args.seed, "tau_reuse": tau_reuse,
+                    "tau_patch": tau_patch, "timestamp_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                    "latency_type": "simulated_route_cost"}
+    for result in results:
+        result.setdefault("latency_type", "simulated_route_cost")
+        result["run"] = run_metadata
 
     from eval.metrics import compute_metrics
     metrics = compute_metrics(results)
@@ -360,6 +421,8 @@ def main():
     with open(out_path, "w") as f:
         for r in results:
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
+    summary_path = Path(args.summary_out) if args.summary_out else out_path.with_suffix(".summary.json")
+    summary_path.write_text(json.dumps({"run": run_metadata, "metrics": metrics}, ensure_ascii=False, indent=2) + "\n")
     print(f"\nResults written to {out_path}")
 
 

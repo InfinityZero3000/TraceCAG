@@ -19,6 +19,7 @@ from .datasets.driftbench import load_driftbench
 from .datasets.public_qa import load_public_qa
 from .protocols.drift_safety import run_drift_safety_protocol
 from .protocols.public_qa import run_public_qa_protocol
+from .provider_preflight import ProviderPreflightError, require_primary_provider
 from .reporting.console import print_summary
 from .reporting.json_report import build_report, write_report
 
@@ -153,6 +154,12 @@ async def run_args(args: argparse.Namespace) -> int:
         return await _run_all(args)
     config = _config_from_args(args)
     config.apply_environment()
+    if config.require_primary_provider and config.generation_policy != "extractive":
+        try:
+            await require_primary_provider(config.provider, config.model)
+        except ProviderPreflightError as exc:
+            print(f"Provider preflight: FAIL ({exc})")
+            return 3
     if args.command == "public-qa":
         spec = get_dataset(args.dataset)
         samples = load_public_qa(spec.path, dataset=args.dataset, n=args.n, seed=args.seed)

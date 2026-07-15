@@ -3,14 +3,33 @@ from __future__ import annotations
 from datetime import datetime, timezone
 import hashlib
 import json
+import os
 from pathlib import Path
 
-from ..config import BenchmarkConfig
+from ..config import BenchmarkConfig, MODEL_DEV, REPO_ROOT
 from .figure_summary import build_figure_summary
 
 
 def dataset_sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def implementation_sha256() -> str:
+    """Hash executable TRACE-CAG and benchmark Python sources for provenance."""
+    sources = [
+        *list((REPO_ROOT / "api" / "services" / "trace_cag").rglob("*.py")),
+        REPO_ROOT / "api" / "services" / "kg_service_v3.py",
+        *list((MODEL_DEV / "benchmark" / "tracecag_bench").rglob("*.py")),
+        MODEL_DEV / "benchmark" / "benchmark.py",
+        MODEL_DEV / "benchmark" / "run_daily_benchmark.py",
+    ]
+    digest = hashlib.sha256()
+    for path in sorted({item.resolve() for item in sources if item.is_file()}):
+        digest.update(path.relative_to(REPO_ROOT.resolve()).as_posix().encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(path.read_bytes())
+        digest.update(b"\0")
+    return digest.hexdigest()
 
 
 def build_report(*, result: dict, config: BenchmarkConfig, dataset_path: Path, dataset_name: str) -> dict:
@@ -29,6 +48,10 @@ def build_report(*, result: dict, config: BenchmarkConfig, dataset_path: Path, d
         "modes": modes,
         "route_threshold": None,
         "patch_threshold": None,
+        "learned_ranker": os.getenv("TRACECAG_USE_LEARNED_RANKER", "").lower() == "true",
+        "fail_fast": os.getenv("TRACECAG_BENCHMARK_FAIL_FAST", "").lower() == "true",
+        "fail_on_provider_error": os.getenv("TRACECAG_BENCHMARK_FAIL_ON_PROVIDER_ERROR", "").lower() == "true",
+        "expected_kg_sha256": os.getenv("TRACECAG_EXPECTED_KG_SHA256", ""),
     }
     figure_summary = build_figure_summary(
         result=result, config=figure_config, dataset_path=dataset_path,
@@ -38,6 +61,8 @@ def build_report(*, result: dict, config: BenchmarkConfig, dataset_path: Path, d
         completed_count=result.get("completed_count"),
         target_count=result.get("target_count"),
     )
+    public_config = config.public_dict()
+    public_config["implementation_sha256"] = implementation_sha256()
     report = {
         "schema_version": 2,
         "run_timestamp": timestamp.isoformat(),
@@ -46,7 +71,7 @@ def build_report(*, result: dict, config: BenchmarkConfig, dataset_path: Path, d
             "path": str(dataset_path),
             "sha256": dataset_sha256(dataset_path),
         },
-        "configuration": config.public_dict(),
+        "configuration": public_config,
         "figure_summary": figure_summary,
         **result,
     }
@@ -67,6 +92,12 @@ def validate_run(report: dict, config: BenchmarkConfig) -> dict:
                     f"{item.get('observed_provider') or 'none'}"
                 )
     kg = report.get("kg_preflight") or {}
+    expected_kg_sha256 = os.getenv("TRACECAG_EXPECTED_KG_SHA256", "").strip()
+    observed_kg_source = kg.get("source_sha256") or kg.get("sha256")
+    if expected_kg_sha256 and observed_kg_source != expected_kg_sha256:
+        violations.append(
+            f"KG snapshot hash mismatch: expected {expected_kg_sha256}, observed {observed_kg_source or 'none'}"
+        )
     if config.evidence_mode == "kg_only" and not config.allow_degraded_kg and not kg.get("available"):
         violations.append("KG-only run requires an available Kuzu database")
     return {"passed": not violations, "violations": violations}

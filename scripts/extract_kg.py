@@ -982,7 +982,7 @@ if __name__ == "__main__":
     )
     parser.add_argument(
         "--groq-key",
-        default="gsk_REDACTED,gsk_REDACTED,gsk_REDACTED,gsk_REDACTED",
+        default=os.getenv("GROQ_API_KEYS") or os.getenv("GROQ_API_KEY", ""),
         help="Groq API Key (comma-separated list for rotation)"
     )
     parser.add_argument(

@@ -4,7 +4,7 @@ Filters require same intent, level, profile_epoch, answer_target, policy_version
 This approximates ContextCache-style matching but without graph scoping.
 """
 from typing import Dict
-from .semantic_cache import _token_overlap, THRESHOLD
+from .lexical_overlap_cache import token_overlap as _token_overlap, THRESHOLD
 
 
 def run_state_semantic_cache(req, cache: Dict, threshold: float = THRESHOLD) -> Dict:

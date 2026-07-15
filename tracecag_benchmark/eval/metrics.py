@@ -10,6 +10,7 @@ Formulas (Section 15 of benchmark guide):
 """
 from __future__ import annotations
 from typing import List, Dict
+import math
 
 
 ACCEPTED_ROUTES = {"L0", "L1_reuse", "L1_patch"}
@@ -50,6 +51,12 @@ def compute_metrics(results: List[Dict]) -> Dict:
         "fallback_rate": _div(len(fallback), len(all_cases)),
         "patch_rate": _div(len(patched_patchable), max(len(patchable_safe), 1)),
         "route_accuracy": _route_accuracy(all_cases),
+        "confidence_intervals_95": {
+            "safe_reuse_precision": wilson_interval(len(accepted_safe), len(accepted)),
+            "admissible_recall": wilson_interval(len(accepted_safe), len(safe)),
+            "unsafe_acceptance_rate": wilson_interval(len(accepted_unsafe), len(unsafe)),
+            "route_accuracy": wilson_interval(sum(r["route"] == r.get("expected_route") for r in all_cases), len(all_cases)),
+        },
     }
 
     latencies = [r.get("latency_ms", 0.0) for r in all_cases if r.get("latency_ms")]
@@ -127,6 +134,16 @@ def _route_dist(cases: List[Dict]) -> Dict:
 
 def _div(num: float, den: float) -> float:
     return round(num / den, 4) if den > 0 else 0.0
+
+
+def wilson_interval(successes: int, total: int, z: float = 1.959963984540054) -> Dict[str, float]:
+    if total <= 0:
+        return {"low": 0.0, "high": 0.0, "n": 0}
+    p = successes / total
+    denominator = 1 + z*z/total
+    center = (p + z*z/(2*total)) / denominator
+    margin = z * math.sqrt((p*(1-p) + z*z/(4*total))/total) / denominator
+    return {"low": round(max(0.0, center-margin), 4), "high": round(min(1.0, center+margin), 4), "n": total}
 
 
 def _token_f1(hyp: str, ref: str) -> float:

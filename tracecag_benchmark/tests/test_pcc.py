@@ -29,6 +29,8 @@ def _make_request(**overrides):
 
 def _make_artifact(**overrides):
     fp = dict(
+        schema_version=2,
+        required_dimensions=["intent", "level", "profile_epoch", "policy_version", "kg_version", "answer_target", "relation_path", "evidence_hash"],
         intent="correct",
         level="A2",
         concepts=["subject_verb_agreement", "present_simple"],
@@ -80,56 +82,56 @@ class TestPccCheck:
         art = _make_artifact()
         passed, reasons = pcc_check(req, art)
         assert passed is False
-        assert "intent_mismatch" in reasons
+        assert "mismatch:intent" in reasons
 
     def test_level_mismatch(self):
         req = _make_request(level="C1")
         art = _make_artifact()
         passed, reasons = pcc_check(req, art)
         assert passed is False
-        assert "level_mismatch" in reasons
+        assert "mismatch:level" in reasons
 
     def test_profile_epoch_mismatch(self):
         req = _make_request(profile_epoch="profile_v2")
         art = _make_artifact()
         passed, reasons = pcc_check(req, art)
         assert passed is False
-        assert "profile_epoch_mismatch" in reasons
+        assert "mismatch:profile_epoch" in reasons
 
     def test_policy_version_mismatch(self):
         req = _make_request(policy_version="policy_v2")
         art = _make_artifact()
         passed, reasons = pcc_check(req, art)
         assert passed is False
-        assert "policy_version_mismatch" in reasons
+        assert "mismatch:policy_version" in reasons
 
     def test_kg_version_mismatch(self):
         req = _make_request(kg_version="kg_v2")
         art = _make_artifact()
         passed, reasons = pcc_check(req, art)
         assert passed is False
-        assert "kg_version_mismatch" in reasons
+        assert "mismatch:kg_version" in reasons
 
     def test_answer_target_mismatch(self):
         req = _make_request(answer_target="explanation")
         art = _make_artifact()
         passed, reasons = pcc_check(req, art)
         assert passed is False
-        assert "answer_target_mismatch" in reasons
+        assert "mismatch:answer_target" in reasons
 
     def test_relation_path_mismatch(self):
         req = _make_request(relation_path="different_path")
         art = _make_artifact()
         passed, reasons = pcc_check(req, art)
         assert passed is False
-        assert "relation_path_mismatch" in reasons
+        assert "mismatch:relation_path" in reasons
 
     def test_evidence_hash_mismatch(self):
         req = _make_request(evidence_hash="ev_other")
         art = _make_artifact()
         passed, reasons = pcc_check(req, art)
         assert passed is False
-        assert "evidence_hash_mismatch" in reasons
+        assert "mismatch:evidence_hash" in reasons
 
     def test_concept_overlap_below_floor(self):
         req = _make_request(concepts=["completely_different_concept"])

@@ -14,7 +14,7 @@ from .pcc import jaccard
 
 
 def compute_risk(x: RequestState, artifact: Artifact) -> float:
-    fp = artifact.fingerprint
+    fp = artifact.admissibility_certificate or artifact.fingerprint
 
     concept_drift = 1.0 - jaccard(x.concepts, fp.get("concepts", []))
     relation_drift = 0.0 if x.relation_path == fp.get("relation_path") else 1.0

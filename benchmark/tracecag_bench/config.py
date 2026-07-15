@@ -98,6 +98,10 @@ class BenchmarkConfig:
         os.environ.setdefault("BENCHMARK_REDIS_FAIL_FAST", "true")
         os.environ.setdefault("TRACECAG_ENABLE_JIT_MINIGRAPH", "false")
         os.environ.setdefault("TRACECAG_KG_SKIP_SYNC", "true")
+        if self.require_primary_provider and self.generation_policy != "extractive":
+            os.environ["TRACECAG_USE_LEARNED_RANKER"] = "false"
+            os.environ["TRACECAG_BENCHMARK_FAIL_FAST"] = "true"
+            os.environ["TRACECAG_BENCHMARK_FAIL_ON_PROVIDER_ERROR"] = "true"
         default_kuzu = REPO_ROOT / "data" / "kuzu_db"
         if default_kuzu.exists():
             os.environ.setdefault("KUZU_DB_PATH", str(default_kuzu))
@@ -109,6 +113,12 @@ class BenchmarkConfig:
         data["credential_counts"] = {
             "groq": _count_keys(env.get("GROQ_API_KEYS") or env.get("GROQ_KEYS") or env.get("GROQ_API_KEY", "")),
             "gemini": _count_keys(env.get("GEMINI_KEYS") or env.get("GEMINI_API_KEY", "")),
+        }
+        data["fairness_policy"] = {
+            "learned_ranker": env_bool("TRACECAG_USE_LEARNED_RANKER", True),
+            "fail_fast": env_bool("TRACECAG_BENCHMARK_FAIL_FAST"),
+            "fail_on_provider_error": env_bool("TRACECAG_BENCHMARK_FAIL_ON_PROVIDER_ERROR"),
+            "expected_kg_sha256": env.get("TRACECAG_EXPECTED_KG_SHA256", ""),
         }
         return data
 

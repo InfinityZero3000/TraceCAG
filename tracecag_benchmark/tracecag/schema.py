@@ -23,6 +23,9 @@ class RequestState(BaseModel):
     answer_target: str = ""
     relation_path: Optional[str] = None
     evidence_hash: Optional[str] = None
+    source_version: str = ""
+    freshness_class: str = ""
+    required_dimensions: List[str] = Field(default_factory=list)
 
 
 class Artifact(BaseModel):
@@ -33,6 +36,7 @@ class Artifact(BaseModel):
     evidence_hash: Optional[str] = None
     relation_path: Optional[str] = None
     fingerprint: Dict = Field(default_factory=dict)
+    admissibility_certificate: Dict = Field(default_factory=dict)
     created_at: float = Field(default_factory=time.time)
     safe_hits: int = 0
     unsafe_hits: int = 0

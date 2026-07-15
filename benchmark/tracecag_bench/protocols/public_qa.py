@@ -36,13 +36,14 @@ async def run_public_qa_protocol(
     suite_id = os.getenv("TRACECAG_SUITE_ID", dataset)
     progress_started = time.monotonic()
     completed_count = 0
-    target_count = len(samples) * len(modes) * config.cache_repeats
+    target_count = len(samples) * sum(config.cache_repeats if mode.cache_policy != "off" else 1 for mode in modes)
     print(f"{time.strftime('%H:%M:%S')}  INFO     run start  dataset={dataset}  n={len(samples)}", flush=True)
     for mode in modes:
         mode_started = time.monotonic()
         resets.append({"scope": "mode", "mode": mode.name, "cleared": reset_runtime_state()})
         observations: list[RunObservation] = []
-        for repeat in range(config.cache_repeats):
+        repeats = config.cache_repeats if mode.cache_policy != "off" else 1
+        for repeat in range(repeats):
             for index, sample in enumerate(samples):
                 item = await runtime.run_public_qa(
                     sample, mode,
@@ -61,10 +62,14 @@ async def run_public_qa_protocol(
                     target_count=target_count,
                     elapsed_seconds=time.monotonic() - progress_started,
                 )), flush=True)
+                quality = (
+                    f"EM={exact_match(item.answer, item.gold_answers):.2f}  "
+                    f"F1={token_f1(item.answer, item.gold_answers):.2f}"
+                    if not item.is_warm else "EM=n/a  F1=n/a"
+                )
                 print(
                     f"{time.strftime('%H:%M:%S')}  DEBUG    sample[{index}]  mode={mode.name}  "
-                    f"EM={exact_match(item.answer, item.gold_answers):.2f}  "
-                    f"F1={token_f1(item.answer, item.gold_answers):.2f}  "
+                    f"phase={'warm_cache' if item.is_warm else 'cold_quality'}  {quality}  "
                     f"cache={item.cache_decision}  lat={int(item.latency_ms)}ms  "
                     f"pt={item.prompt_tokens}  ct={item.completion_tokens}  tok={item.total_tokens}  "
                     f"cached={item.cached_tokens}  usage={item.usage_source or 'estimated'}  "
@@ -97,19 +102,23 @@ async def run_public_qa_protocol(
 
 def summarize_public_qa(samples: list[PublicQASample], observations: list[RunObservation]) -> dict:
     sample_map = {sample.sample_id: sample for sample in samples}
-    em_values = [exact_match(item.answer, item.gold_answers) for item in observations]
-    f1_values = [token_f1(item.answer, item.gold_answers) for item in observations]
-    rouge_values = [rouge_l(item.answer, item.gold_answers) for item in observations]
+    cold = [item for item in observations if not item.is_warm]
+    quality_observations = cold or observations
+    em_values = [exact_match(item.answer, item.gold_answers) for item in quality_observations]
+    f1_values = [token_f1(item.answer, item.gold_answers) for item in quality_observations]
+    rouge_values = [rouge_l(item.answer, item.gold_answers) for item in quality_observations]
     retrieval = [
         retrieval_metrics(item.retrieval_trace, sample_map[item.sample_id].supporting_titles)
-        for item in observations if item.sample_id in sample_map
+        for item in quality_observations if item.sample_id in sample_map
     ]
     retrieval_summary = {
         key: statistics.mean(row[key] for row in retrieval) if retrieval else 0.0
         for key in ("recall_at_1", "recall_at_3", "recall_at_5", "precision_at_5", "mrr_at_5", "ndcg_at_5")
     }
     return {
-        "n_total": len(observations),
+        "n_total": len(quality_observations),
+        "n_observations": len(observations),
+        "quality_scope": "cold_only" if any(item.is_warm for item in observations) else "all",
         "exact_match": statistics.mean(em_values) if em_values else 0.0,
         "token_f1": statistics.mean(f1_values) if f1_values else 0.0,
         "rouge_l": statistics.mean(rouge_values) if rouge_values else 0.0,
@@ -117,8 +126,8 @@ def summarize_public_qa(samples: list[PublicQASample], observations: list[RunObs
         "cache": cache_metrics(observations),
         "latency": latency_metrics(observations),
         "provider": provider_summary(observations),
-        "tokens": token_summary(observations),
-        "ircot": ircot_summary(observations),
+        "tokens": token_summary(quality_observations),
+        "ircot": ircot_summary(quality_observations),
         "errors": sum(bool(item.error) for item in observations),
     }
 
@@ -202,7 +211,7 @@ def public_qa_figure_method(mode: ModeSpec, summary: dict) -> dict:
         "label": mode.label,
         "quality": {"exact_match": exact, "f1": f1, "recall_at_5": recall5},
         "latency": {
-            "p95_wall_clock_ms": scalar(float(latency["p95_ms"]), unit="ms") if n else scalar(unit="ms", availability="pending")
+            "p95_wall_clock_ms": scalar(float(latency["cold_p95_ms"]), unit="ms") if n else scalar(unit="ms", availability="pending")
         },
         "tokens": {
             "effective_prompt_per_sample": scalar(float(tokens["effective_prompt_tokens_total"]) / divisor, unit="tokens/sample") if n else scalar(unit="tokens/sample", availability="pending"),

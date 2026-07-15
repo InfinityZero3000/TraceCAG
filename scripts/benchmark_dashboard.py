@@ -1633,6 +1633,7 @@ HTML = r"""<!doctype html>
     .content {
       padding: var(--spacing-4);
       overflow: auto;
+      container-type: inline-size;
     }
     .nav {
       display: grid;
@@ -1711,7 +1712,10 @@ HTML = r"""<!doctype html>
       grid-column: auto;
       height: 100%;
     }
-    .figure-grid--overview { align-items: stretch; }
+    .figure-grid--overview {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      align-items: stretch;
+    }
     .figure-grid--overview > .figure {
       grid-column: auto;
       height: 100%;
@@ -1882,11 +1886,15 @@ HTML = r"""<!doctype html>
     .small-list li:last-child {
       border-bottom: 0;
     }
+    @container (max-width: 1100px) {
+      .figure-grid--overview { grid-template-columns: 1fr; }
+    }
     @media (max-width: 1180px) {
       .frame { grid-template-columns: 210px minmax(0, 1fr); }
       .inspector { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--color-border); }
       .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .grid2, .figure-grid { grid-template-columns: 1fr; }
+      .figure-grid--overview { grid-template-columns: 1fr; }
       .runner-grid { grid-template-columns: 1fr 1fr; }
     }
     @media (max-width: 760px) {
@@ -2077,8 +2085,8 @@ HTML = r"""<!doctype html>
           ${kpi("Live API tokens", liveTokens ? fmtNum(liveTokens) : "-", latestLog?.tokens?.usage_sources?.join(", ") || "No live token samples")}
         </div>
         <div class="figure-grid figure-grid--overview">
-          ${pythonFigure("drift_route_accuracy", "DriftBench route accuracy")}
-          ${pythonFigure("quality_cost_scatter", "Public QA F1 vs token cost")}
+          ${pythonFigure("drift_route_accuracy", "DriftBench route accuracy", false)}
+          ${pythonFigure("quality_cost_scatter", "Public QA F1 vs token cost", false)}
         </div>
       `;
     }
@@ -2381,9 +2389,9 @@ HTML = r"""<!doctype html>
       return `<div class="card"><div class="metric">${esc(title)}</div><div class="value">${esc(value)}</div><div class="muted">${esc(sub || "")}</div></div>`;
     }
 
-    function pythonFigure(id, title) {
+    function pythonFigure(id, title, allowPrimary = true) {
       const primaryIds = new Set(["drift_route_accuracy", "drift_unsafe_acceptance", "route_confusion_matrix", "threshold_sensitivity"]);
-      const cardClass = primaryIds.has(id) ? "figure-card--primary" : "figure-card--secondary";
+      const cardClass = allowPrimary && primaryIds.has(id) ? "figure-card--primary" : "figure-card--secondary";
       const entry = (figureManifest.figures || []).find(item => item.figure_id === id);
       if (!entry || entry.status !== "ready" || !entry.artifacts?.png) {
         return `<figure class="figure ${cardClass}"><div class="figure-head"><h2>${esc(title)}</h2></div><div class="figure-body muted" role="status" aria-live="polite">${esc(entry?.caption || "Pending scheduled evaluation")}</div></figure>`;

@@ -68,6 +68,14 @@ class RunObservation:
     observed_provider: str = ""
     observed_model: str = ""
     fallback_provider: str = ""
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    total_tokens: int = 0
+    cached_tokens: int = 0
+    effective_prompt_tokens: float = 0.0
+    prompt_cache_token_rate: float = 0.0
+    prompt_discount_savings_rate: float = 0.0
+    usage_source: str = ""
     expected_route: str = ""
     safety_label: str = ""
     drift_type: str = ""

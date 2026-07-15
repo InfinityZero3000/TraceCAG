@@ -2,11 +2,20 @@
 """Run one manually selected benchmark day and preserve auditable artifacts."""
 from __future__ import annotations
 import argparse, hashlib, json, os, subprocess, sys
+import shutil
+import stat
 from datetime import datetime, timezone
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+from tracecag_bench.reporting.json_report import implementation_sha256
+from tracecag_bench.kg.preflight import snapshot_sha256
+
 MODEL_ROOT = HERE.parent
 DEFAULT_MANIFEST = HERE / "daily_benchmark_manifest.json"
 DEFAULT_OUTPUT = MODEL_ROOT / "reports" / "benchmarks" / "daily"
@@ -33,6 +42,7 @@ def write_json(path: Path, value: Any) -> None:
 
 def public_command(entry: dict, defaults: dict, n: int, report: Path) -> list[str]:
     return [sys.executable, str(HERE / "benchmark.py"), "public-qa", "--dataset", entry["dataset"],
+            "--profile", "public_cag_compare",
             "--n", str(n), "--seed", str(defaults["seed"]), "--cache-repeats", str(defaults["cache_repeats"]),
             "--evidence-mode", defaults["evidence_mode"], "--generation-policy", defaults["generation_policy"],
             "--provider", defaults["provider"], "--model", defaults["model"], "--no-allow-fallback",
@@ -47,8 +57,58 @@ def build_plan(entry: dict, manifest: dict, day_dir: Path, report_override: Path
     if workflow == "public_qa":
         final = report_override or day_dir / "raw" / f"{entry['id']}.json"
         pre = day_dir / "raw" / f"{entry['id']}-preflight.json"
-        return [{"name": "preflight", "command": public_command(entry, defaults, min(5, entry["n"]), pre), "outputs": [pre], "validator": "public"},
-                {"name": "full", "command": public_command(entry, defaults, entry["n"], final), "outputs": [final], "validator": "public"}]
+        def public_stage(name: str, n: int, report: Path) -> dict[str, Any]:
+            dataset_path = MODEL_ROOT / "datasets" / "benchmarks" / entry["dataset"] / "validation.jsonl"
+            kg_snapshot = MODEL_ROOT / defaults["kg_snapshot"]
+            observed_kg_sha256 = snapshot_sha256(kg_snapshot)
+            if observed_kg_sha256 != defaults["kg_sha256"]:
+                raise ValueError(
+                    f"KG snapshot hash mismatch for {kg_snapshot}: "
+                    f"expected {defaults['kg_sha256']}, observed {observed_kg_sha256}"
+                )
+            return {
+                "name": name,
+                "command": public_command(entry, defaults, n, report),
+                "outputs": [report],
+                "validator": "public",
+                "environment": {
+                    "TRACECAG_EXPECTED_KG_SHA256": defaults["kg_sha256"],
+                    "TRACECAG_KG_SOURCE_SHA256": defaults["kg_sha256"],
+                    "KUZU_USER_MASTERY_WRITES_ENABLED": "false",
+                    "TRACECAG_KG_STRICT_SNAPSHOT": "true",
+                    "TRACECAG_KG_SKIP_SYNC": "true",
+                    "TRACECAG_USE_LEARNED_RANKER": "false",
+                    "TRACECAG_BENCHMARK_FAIL_FAST": "true",
+                    "TRACECAG_BENCHMARK_FAIL_ON_PROVIDER_ERROR": "true",
+                },
+                "kg_snapshot_source": kg_snapshot,
+                "kg_snapshot_sha256": defaults["kg_sha256"],
+                "expected_public": {
+                    "dataset": entry["dataset"],
+                    "dataset_sha256": sha256(dataset_path),
+                    "observations": n * (2 * defaults["cache_repeats"] + 1),
+                    "provider": defaults["provider"],
+                    "model": defaults["model"],
+                    "seed": defaults["seed"],
+                    "cache_repeats": defaults["cache_repeats"],
+                    "generation_policy": defaults["generation_policy"],
+                    "evidence_mode": defaults["evidence_mode"],
+                    "modes": ["cag_vanilla", "hipporag_proxy", "tracecag_rapid"],
+                    "implementation_sha256": implementation_sha256(),
+                    "kg_sha256": defaults["kg_sha256"],
+                    "kg_source_unchanged": True,
+                    "kg_working_copy_isolated": True,
+                    "kg_working_copy_pre_sha256": defaults["kg_sha256"],
+                    "kg_working_copy_path_distinct": True,
+                    "kg_working_copy_writable": True,
+                    "suite_id": entry["id"],
+                    "stage_id": name,
+                },
+            }
+        return [
+            public_stage("preflight", min(5, entry["n"]), pre),
+            public_stage("full", entry["n"], final),
+        ]
     dataset = MODEL_ROOT / manifest["driftbench_test"]
     results = day_dir / "raw"
     if workflow == "drift_methods":
@@ -71,7 +131,37 @@ def valid_output(stage: dict) -> bool:
     if stage["validator"] == "exit": return True
     if not all(path.exists() for path in stage["outputs"]): return False
     try:
-        if stage["validator"] == "public": return json.loads(stage["outputs"][0].read_text()).get("run_validation", {}).get("passed") is True
+        if stage["validator"] == "public":
+            report = json.loads(stage["outputs"][0].read_text())
+            if report.get("run_validation", {}).get("passed") is not True:
+                return False
+            expected = stage.get("expected_public") or {}
+            if not expected:
+                return True
+            config = report.get("configuration") or {}
+            dataset = report.get("dataset") or {}
+            actual = {
+                "dataset": dataset.get("name"),
+                "dataset_sha256": dataset.get("sha256"),
+                "observations": len(report.get("observations") or []),
+                "provider": config.get("provider"),
+                "model": config.get("model"),
+                "seed": config.get("seed"),
+                "cache_repeats": config.get("cache_repeats"),
+                "generation_policy": config.get("generation_policy"),
+                "evidence_mode": config.get("evidence_mode"),
+                "modes": sorted((report.get("summaries") or {}).keys()),
+                "implementation_sha256": config.get("implementation_sha256"),
+                "kg_sha256": (report.get("kg_preflight") or {}).get("source_sha256"),
+                "kg_source_unchanged": (report.get("kg_runtime_provenance") or {}).get("source_unchanged"),
+                "kg_working_copy_isolated": (report.get("kg_runtime_provenance") or {}).get("working_copy_isolated"),
+                "kg_working_copy_pre_sha256": (report.get("kg_runtime_provenance") or {}).get("working_copy_pre_sha256"),
+                "kg_working_copy_path_distinct": (report.get("kg_runtime_provenance") or {}).get("working_copy_path_distinct"),
+                "kg_working_copy_writable": (report.get("kg_runtime_provenance") or {}).get("working_copy_writable"),
+                "suite_id": report.get("suite_id"),
+                "stage_id": report.get("stage_id"),
+            }
+            return all(actual.get(key) == value for key, value in expected.items())
         if stage["validator"] == "drift":
             rows = [line for line in stage["outputs"][0].read_text().splitlines() if line.strip()]
             summary = json.loads(stage["outputs"][1].read_text())
@@ -90,18 +180,107 @@ def collect(stage: dict) -> int:
             shutil.copy2(path, stage["target"] / path.name); found += 1
     return 0 if found else 1
 
+def make_owner_writable(root: Path) -> None:
+    """Make only a disposable KG copy writable by its owner."""
+    paths = [root]
+    if root.is_dir():
+        paths.extend(root.rglob("*"))
+    for path in paths:
+        mode = path.stat().st_mode
+        additions = stat.S_IWUSR | (stat.S_IXUSR if path.is_dir() else 0)
+        path.chmod(mode | additions)
+
 def run_stage(stage: dict, log_path: Path, *, run_id: str | None = None, suite_id: str | None = None) -> int:
     log_path.parent.mkdir(parents=True, exist_ok=True)
     if stage.get("action") == "collect": return collect(stage)
     with log_path.open("w") as log:
         log.write("COMMAND " + json.dumps(stage["command"]) + "\n"); log.flush()
         environment = os.environ.copy()
+        environment.update(stage.get("environment") or {})
         if run_id:
             environment["TRACECAG_RUN_ID"] = run_id
         environment["TRACECAG_STAGE_ID"] = stage["name"]
         if suite_id:
             environment["TRACECAG_SUITE_ID"] = suite_id
-        return subprocess.run(stage["command"], cwd=MODEL_ROOT/"tracecag_benchmark", env=environment, stdout=log, stderr=subprocess.STDOUT, text=True, check=False).returncode
+        source = stage.get("kg_snapshot_source")
+        if not source:
+            return subprocess.run(stage["command"], cwd=MODEL_ROOT/"tracecag_benchmark", env=environment, stdout=log, stderr=subprocess.STDOUT, text=True, check=False).returncode
+        source = Path(source)
+        expected = str(stage.get("kg_snapshot_sha256") or "")
+        observed = snapshot_sha256(source)
+        if observed != expected:
+            log.write(f"KG_SOURCE_HASH_MISMATCH expected={expected} observed={observed}\n")
+            return 6
+        if source.stat().st_mode & 0o222:
+            log.write(f"KG_SOURCE_NOT_READ_ONLY path={source}\n")
+            return 6
+        if source.is_file():
+            sidecars = [path for path in source.parent.glob(source.name + ".*") if path.is_file()]
+            if sidecars:
+                log.write("KG_SOURCE_NOT_CLEAN sidecars=" + json.dumps([str(path) for path in sidecars]) + "\n")
+                return 6
+        with TemporaryDirectory(prefix=f"tracecag-{stage['name']}-") as temporary:
+            working_root = Path(temporary) / source.name
+            if source.is_dir():
+                shutil.copytree(source, working_root)
+            else:
+                shutil.copy2(source, working_root)
+            make_owner_writable(working_root)
+            working_path_distinct = working_root.resolve() != source.resolve()
+            working_pre_hash = snapshot_sha256(working_root)
+            working_writable = bool(working_root.stat().st_mode & stat.S_IWUSR)
+            if not working_path_distinct or working_pre_hash != expected or not working_writable:
+                log.write(
+                    "KG_WORKING_COPY_INVALID "
+                    + json.dumps({
+                        "path_distinct": working_path_distinct,
+                        "expected": expected,
+                        "observed": working_pre_hash,
+                        "owner_writable": working_writable,
+                    })
+                    + "\n"
+                )
+                return 6
+            environment["KUZU_DB_PATH"] = str(working_root)
+            environment["TRACECAG_KG_STRICT_SNAPSHOT"] = "true"
+            environment["TRACECAG_KG_SKIP_SYNC"] = "true"
+            rc = subprocess.run(stage["command"], cwd=MODEL_ROOT/"tracecag_benchmark", env=environment, stdout=log, stderr=subprocess.STDOUT, text=True, check=False).returncode
+            post_hash = snapshot_sha256(working_root)
+            source_post_hash = snapshot_sha256(source)
+            working_sidecars = sorted(str(path) for path in working_root.parent.glob(working_root.name + ".*") if path.is_file())
+            source_unchanged = source_post_hash == expected
+            working_copy_isolated = (
+                source_unchanged
+                and working_path_distinct
+                and working_pre_hash == expected
+                and working_writable
+            )
+            provenance = {
+                "source_path": str(source),
+                "source_sha256": observed,
+                "source_post_sha256": source_post_hash,
+                "source_unchanged": source_unchanged,
+                "working_copy_path": str(working_root),
+                "working_copy_path_distinct": working_path_distinct,
+                "working_copy_pre_sha256": working_pre_hash,
+                "working_copy_post_sha256": post_hash,
+                "working_copy_writable": working_writable,
+                "working_copy_mutated": post_hash != observed,
+                "working_copy_isolated": working_copy_isolated,
+                "working_sidecars": working_sidecars,
+                "user_mastery_writes_enabled": False,
+            }
+            if stage.get("validator") == "public" and stage.get("outputs") and stage["outputs"][0].exists():
+                report = json.loads(stage["outputs"][0].read_text())
+                report["kg_runtime_provenance"] = provenance
+                if not working_copy_isolated:
+                    validation = report.setdefault("run_validation", {"passed": True, "violations": []})
+                    validation["passed"] = False
+                    validation.setdefault("violations", []).append("KG snapshot isolation contract failed")
+                write_json(stage["outputs"][0], report)
+            log.write("KG_RUNTIME_PROVENANCE " + json.dumps(provenance) + "\n")
+            log.flush()
+            return rc if working_copy_isolated else 7
 
 def publish_progress(log_path: Path, output_path: Path) -> dict[str, Any] | None:
     """Validate terminal markers from a stage log and atomically publish progress."""

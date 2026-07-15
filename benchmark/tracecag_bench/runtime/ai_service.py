@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import hashlib
+import json
+import os
 import time
 from typing import Any
 
@@ -30,8 +33,8 @@ class AIServiceRuntime:
         metadata = {
             "_benchmark_mode": mode.name,
             "_benchmark_ranker": mode.ranker,
+            "_tracecag_state": _public_qa_state(sample),
             "source_id": sample.sample_id,
-            "supporting_titles": list(sample.supporting_titles),
         }
         context = ""
         if evidence_mode == "candidate_pool":
@@ -120,14 +123,19 @@ class AIServiceRuntime:
                 return_raw_state=True,
             )
         except Exception as exc:
+            if os.getenv("TRACECAG_BENCHMARK_FAIL_FAST", "").strip().lower() in {"1", "true", "yes", "on"}:
+                raise
+            prompt_tokens = estimate_tokens(question)
             return RunObservation(
                 sample_id=sample_id, mode=mode.name, gold_answers=answers,
                 latency_ms=(time.monotonic() - started) * 1000.0, error=str(exc),
+                prompt_tokens=prompt_tokens, total_tokens=prompt_tokens, usage_source="estimated",
                 expected_route=expected_route, safety_label=safety_label, drift_type=drift_type,
                 is_warm=is_warm,
             )
         models = [str(item) for item in result.get("models_used") or []]
         provider, model, fallback = classify_provider(models)
+        usage = token_usage_from_result(result, question)
         return RunObservation(
             sample_id=sample_id,
             mode=mode.name,
@@ -149,12 +157,36 @@ class AIServiceRuntime:
             observed_provider=provider,
             observed_model=model,
             fallback_provider=fallback,
+            prompt_tokens=usage["prompt_tokens"],
+            completion_tokens=usage["completion_tokens"],
+            total_tokens=usage["total_tokens"],
+            cached_tokens=usage["cached_tokens"],
+            effective_prompt_tokens=usage["effective_prompt_tokens"],
+            prompt_cache_token_rate=usage["prompt_cache_token_rate"],
+            prompt_discount_savings_rate=usage["prompt_discount_savings_rate"],
+            usage_source=usage["usage_source"],
             expected_route=expected_route,
             safety_label=safety_label,
             drift_type=drift_type,
             is_warm=is_warm,
             error=str(result.get("error") or ""),
         )
+
+
+def _public_qa_state(sample: PublicQASample) -> dict[str, str]:
+    """Bind cache reuse to the immutable public-QA evidence snapshot."""
+    documents = [
+        {"item_id": doc.item_id, "title": doc.title, "text": doc.text}
+        for doc in sample.context_docs
+    ]
+    encoded = json.dumps(documents, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    snapshot_hash = hashlib.sha256(encoded).hexdigest()
+    source_dataset = str(sample.metadata.get("source_dataset") or sample.dataset)
+    return {
+        "evidence_hash": snapshot_hash,
+        "source_version": f"{source_dataset}:sha256:{snapshot_hash}",
+        "freshness_class": "static_benchmark_snapshot",
+    }
 
 
 def classify_provider(models: list[str]) -> tuple[str, str, str]:
@@ -169,3 +201,44 @@ def classify_provider(models: list[str]) -> tuple[str, str, str]:
         if "benchmark_bypass" in lowered or "extractive" in lowered:
             return "bypass", value, "bypass"
     return "", "", ""
+
+
+def safe_int(value: Any) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 0
+
+
+def estimate_tokens(text: str) -> int:
+    return max(1, round(len(str(text).split()) * 1.3))
+
+
+def token_usage_from_result(result: dict[str, Any], question: str) -> dict[str, Any]:
+    usage = result.get("usage") if isinstance(result.get("usage"), dict) else {}
+    prompt_tokens = safe_int(result.get("prompt_tokens") or usage.get("prompt_tokens"))
+    completion_tokens = safe_int(result.get("completion_tokens") or usage.get("completion_tokens"))
+    total_tokens = safe_int(result.get("total_tokens") or usage.get("total_tokens"))
+    cached_tokens = safe_int(result.get("cached_tokens") or usage.get("cached_tokens"))
+    if not prompt_tokens:
+        prompt_tokens = estimate_tokens(question)
+    if not completion_tokens:
+        completion_tokens = estimate_tokens(str(result.get("tutor_response") or ""))
+    if not total_tokens:
+        total_tokens = prompt_tokens + completion_tokens
+    effective_prompt_tokens = float(
+        result.get("effective_prompt_tokens")
+        or max(0.0, prompt_tokens - 0.5 * cached_tokens)
+    )
+    return {
+        "prompt_tokens": prompt_tokens,
+        "completion_tokens": completion_tokens,
+        "total_tokens": total_tokens,
+        "cached_tokens": cached_tokens,
+        "effective_prompt_tokens": effective_prompt_tokens,
+        "prompt_cache_token_rate": (cached_tokens / prompt_tokens) if prompt_tokens else 0.0,
+        "prompt_discount_savings_rate": (
+            (prompt_tokens - effective_prompt_tokens) / prompt_tokens
+        ) if prompt_tokens else 0.0,
+        "usage_source": str(result.get("usage_source") or ("provider" if usage else "estimated")),
+    }

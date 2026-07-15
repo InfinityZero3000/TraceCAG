@@ -11,6 +11,8 @@ from tracecag.fingerprint import cheap_fingerprint, l1_bucket_key
 
 def _base_fp():
     return dict(
+        schema_version=2,
+        required_dimensions=["intent", "level", "profile_epoch", "policy_version", "kg_version", "answer_target", "relation_path", "evidence_hash"],
         intent="correct",
         level="A2",
         concepts=["subject_verb_agreement", "present_simple"],

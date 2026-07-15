@@ -1,0 +1,14 @@
+{
+  "schema_version": 2,
+  "defaults": {"provider": "groq", "model": "qwen/qwen3-32b", "seed": 42, "cache_repeats": 2, "generation_policy": "auto", "evidence_mode": "candidate_pool", "preflight_n": 5, "kg_snapshot": "benchmark/snapshots/eval-kuzu-clean-20260715.db", "kg_sha256": "9cbd4f1cfa1edbfea0ab2553141fd7fc7d1d6bedf7c1ee18e79e7776328b2706"},
+  "driftbench_test": "tracecag_benchmark/data/driftbench_v2_240/clusters_test.jsonl",
+  "days": [
+    {"day": 1, "id": "hotpotqa", "workflow": "public_qa", "dataset": "hotpotqa", "n": 64},
+    {"day": 2, "id": "2wikimultihopqa", "workflow": "public_qa", "dataset": "2wikimultihopqa", "n": 64},
+    {"day": 3, "id": "query_clusters", "workflow": "public_qa", "dataset": "query_clusters", "n": 32},
+    {"day": 4, "id": "musique", "workflow": "public_qa", "dataset": "musique", "n": 500},
+    {"day": 5, "id": "driftbench240_full", "workflow": "drift_methods", "methods": ["full_tracecag"]},
+    {"day": 6, "id": "driftbench240_baselines", "workflow": "drift_methods", "methods": ["l2_only", "exact_cache", "lexical_overlap_cache", "state_semantic_cache", "version_aware_cache", "trace_no_pcc", "trace_no_graph_scope", "trace_no_scar"], "optional_embedding": true},
+    {"day": 7, "id": "threshold_and_aggregation", "workflow": "threshold_and_aggregation"}
+  ]
+}

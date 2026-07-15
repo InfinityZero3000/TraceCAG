@@ -16,6 +16,7 @@ SCHEMA_VERSION = "tracecag.figure-summary.v1"
 CONFIG_FIELDS = (
     "model", "provider", "generation_policy", "evidence_mode", "seed",
     "cache_repeats", "modes", "route_threshold", "patch_threshold",
+    "learned_ranker", "fail_fast", "fail_on_provider_error", "expected_kg_sha256",
 )
 
 

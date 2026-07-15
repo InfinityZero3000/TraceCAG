@@ -73,6 +73,17 @@ Thumbs.db
 # Data & generated artifacts
 # ──────────────────────────────────────────
 
+# Research papers, submission documents, and rendered figures
+paper/
+pdf/
+docs/
+reports/
+
+# Runtime databases and benchmark snapshots
+*.db
+*.db.*
+benchmark/snapshots/
+
 # Benchmark datasets — downloaded/generated, regenerate with scripts/download_*.py
 datasets/benchmarks/
 

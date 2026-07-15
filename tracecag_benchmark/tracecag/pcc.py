@@ -9,6 +9,9 @@ Returns False on ANY mismatch — no soft scoring at this stage.
 from typing import List, Tuple
 from .schema import RequestState, Artifact
 
+CERTIFICATE_SCHEMA_VERSION = 2
+BASE_REQUIRED_DIMENSIONS = {"intent", "level", "profile_epoch", "policy_version", "kg_version", "answer_target"}
+
 
 def jaccard(a: List[str], b: List[str]) -> float:
     sa, sb = set(a), set(b)
@@ -23,29 +26,45 @@ def pcc_check(
     concept_floor: float = 0.5,
 ) -> Tuple[bool, List[str]]:
     """Hard admissibility gate. Returns (passed, reasons_for_rejection)."""
-    fp = artifact.fingerprint
+    fp = artifact.admissibility_certificate or artifact.fingerprint
     reasons: List[str] = []
 
+    if int(fp.get("schema_version") or 1) != CERTIFICATE_SCHEMA_VERSION:
+        return False, ["unsupported_certificate_schema"]
+
+    required = set(x.required_dimensions) | set(fp.get("required_dimensions") or []) | BASE_REQUIRED_DIMENSIONS
+    for dimension in sorted(required):
+        request_value = getattr(x, dimension, None)
+        artifact_value = fp.get(dimension)
+        if request_value in (None, "", [], set()) or artifact_value in (None, "", [], set()):
+            reasons.append(f"missing_required:{dimension}")
+    if reasons:
+        return False, reasons
+
     if x.intent != fp.get("intent"):
-        reasons.append("intent_mismatch")
+        reasons.append("mismatch:intent")
     if x.level != fp.get("level"):
-        reasons.append("level_mismatch")
+        reasons.append("mismatch:level")
     if x.profile_epoch != fp.get("profile_epoch"):
-        reasons.append("profile_epoch_mismatch")
+        reasons.append("mismatch:profile_epoch")
     if x.policy_version != fp.get("policy_version"):
-        reasons.append("policy_version_mismatch")
+        reasons.append("mismatch:policy_version")
     if x.kg_version != fp.get("kg_version"):
-        reasons.append("kg_version_mismatch")
+        reasons.append("mismatch:kg_version")
+    if x.source_version and fp.get("source_version") and x.source_version != fp.get("source_version"):
+        reasons.append("mismatch:source_version")
+    if x.freshness_class and fp.get("freshness_class") and x.freshness_class != fp.get("freshness_class"):
+        reasons.append("mismatch:freshness_class")
     if x.answer_target != fp.get("answer_target"):
-        reasons.append("answer_target_mismatch")
+        reasons.append("mismatch:answer_target")
 
     if (x.relation_path and fp.get("relation_path")
             and x.relation_path != fp.get("relation_path")):
-        reasons.append("relation_path_mismatch")
+        reasons.append("mismatch:relation_path")
 
     if (x.evidence_hash and fp.get("evidence_hash")
             and x.evidence_hash != fp.get("evidence_hash")):
-        reasons.append("evidence_hash_mismatch")
+        reasons.append("mismatch:evidence_hash")
 
     overlap = jaccard(x.concepts, fp.get("concepts", []))
     if overlap < concept_floor:

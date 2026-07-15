@@ -19,7 +19,9 @@ def latency_metrics(observations: list[RunObservation]) -> dict[str, float | Non
         "p50_ms": _percentile(values, 0.50),
         "p95_ms": _percentile(values, 0.95),
         "cold_mean_ms": statistics.mean(cold) if cold else None,
+        "cold_p95_ms": _percentile(cold, 0.95) if cold else None,
         "warm_mean_ms": statistics.mean(warm) if warm else None,
+        "warm_p95_ms": _percentile(warm, 0.95) if warm else None,
         # C_route — fingerprinting + PCC + SCAR-L1 routing cost, measured inside
         # cache_gate_node (excludes scheduler throttle wait).
         "routing_overhead_mean_ms": statistics.mean(routing) if routing else None,

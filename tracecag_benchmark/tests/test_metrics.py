@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from eval.metrics import compute_metrics, compute_quality_preservation
+from eval.metrics import compute_metrics, compute_quality_preservation, wilson_interval
 
 
 def _result(route, safety_label, drift_type="exact", expected_route=None, latency_ms=10.0, output=None, request_id="r"):
@@ -89,6 +89,28 @@ class TestComputeMetrics:
         assert "exact" in m["by_drift_type"]
         assert "surface" in m["by_drift_type"]
         assert "intent" in m["by_drift_type"]
+
+    def test_confidence_intervals_use_the_correct_denominators(self):
+        results = [
+            _result("L1_reuse", "safe", request_id="safe-accepted"),
+            _result("L2", "safe", request_id="safe-fallback"),
+            _result("L1_patch", "unsafe", request_id="unsafe-accepted"),
+            _result("L2", "unsafe", request_id="unsafe-rejected"),
+        ]
+        ci = compute_metrics(results)["confidence_intervals_95"]
+        assert ci["safe_reuse_precision"] == wilson_interval(1, 2)
+        assert ci["admissible_recall"] == wilson_interval(1, 2)
+        assert ci["unsafe_acceptance_rate"] == wilson_interval(1, 2)
+        assert ci["route_accuracy"]["n"] == 4
+
+    def test_patch_rate_counts_only_patchable_safe_cases(self):
+        results = [
+            _result("L1_patch", "safe", expected_route="L1_patch", request_id="p1"),
+            _result("L2", "safe", expected_route="L1_patch", request_id="p2"),
+            _result("L1_patch", "unsafe", expected_route="L1_patch", request_id="p3"),
+            _result("L1_reuse", "safe", expected_route="L1_reuse", request_id="r1"),
+        ]
+        assert compute_metrics(results)["patch_rate"] == 0.5
 
 
 class TestQualityPreservation:

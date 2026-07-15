@@ -23,6 +23,8 @@ def exact_key(x: RequestState) -> str:
         x.profile_epoch,
         x.policy_version,
         x.kg_version,
+        x.source_version,
+        x.freshness_class,
     ])
 
 

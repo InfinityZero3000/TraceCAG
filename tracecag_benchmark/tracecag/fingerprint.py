@@ -15,6 +15,8 @@ def cheap_fingerprint(x: RequestState) -> Dict:
         "answer_target": x.answer_target,
         "relation_path": x.relation_path,
         "evidence_hash": x.evidence_hash,
+        "source_version": x.source_version,
+        "freshness_class": x.freshness_class,
     }
 
 
@@ -25,6 +27,4 @@ def l1_bucket_key(fp: Dict) -> str:
         fp["level"],
         fp["graph_neighborhood"],
         fp["profile_epoch"],
-        fp["policy_version"],
-        fp["kg_version"],
     ])
