@@ -23,7 +23,9 @@ Mạch chính dự kiến:
 
 Báo cáo mô tả pipeline ở mức vừa đủ: dữ liệu/candidate pool -> xếp hạng và bridge graph -> chọn bằng chứng -> reader -> câu trả lời; đồng thời giải thích L0/L1/L2, PCC và SCAR ở phần nền. Thuật toán được trình bày bằng giả mã ngắn và công thức có chú giải tiếng Việt.
 
-Các kết quả chính chỉ lấy từ tài liệu hiện có trong `docs`, ưu tiên các báo cáo ngày 2026-09-30 đến 2026-10-05. Mọi số liệu phải gắn với dataset, cỡ mẫu và điều kiện đo. `answer_in_context` và `all_support` được ghi là chỉ số retrieval/trần F1, không gọi nhầm là F1. Các kết quả có khoảng tin cậy chứa 0 được ghi là xu hướng sơ bộ, không tuyên bố vượt baseline.
+Quét toàn bộ `docs` để lập danh mục nguồn; sử dụng mọi tài liệu liên quan, đồng thời ưu tiên tài liệu ngày 2026-09-30 đến 2026-10-05 khi có số liệu trùng hoặc cập nhật hơn. Mỗi số liệu và kết luận phải truy vết được đến tệp nguồn cụ thể. Nếu các nguồn mâu thuẫn, dùng kết quả mới nhất có điều kiện đo rõ ràng và nêu bất nhất trong báo cáo.
+
+Mọi số liệu phải gắn với dataset, split, cỡ mẫu và điều kiện đo. `answer_in_context` và `all_support` được ghi là chỉ số retrieval hoặc trần F1, không gọi nhầm là F1. Các kết quả có khoảng tin cậy chứa 0 được ghi là xu hướng sơ bộ, không tuyên bố vượt baseline. Mọi so sánh trước-sau hoặc với baseline phải dùng cùng dataset, split, cỡ mẫu và giao thức đánh giá; nếu không tương đương, chỉ ghi là tham khảo và không kết luận cải thiện.
 
 ## Hình ảnh và bảng
 
@@ -36,9 +38,13 @@ Các kết quả chính chỉ lấy từ tài liệu hiện có trong `docs`, ư
 
 Biểu đồ được dựng trực tiếp từ số liệu đã ghi trong tài liệu, không nội suy thành kết quả mới. Màu sắc nhất quán, thân thiện khi in, nhãn tiếng Việt và có chú thích đủ để đọc độc lập.
 
+Chỉ tạo từng biểu đồ khi tài liệu có đủ số liệu gốc tương ứng; nếu thiếu, thay bằng bảng hoặc mô tả định tính có ghi rõ giới hạn, không suy diễn số liệu.
+
 ## Hình thức
 
-Khổ A4, 8-10 trang, phong cách báo cáo học thuật nhẹ, có số trang, mục lục ngắn, header/footer gọn. Văn phong liên tục, ưu tiên đoạn văn và bảng thay vì danh sách dài. Trang đầu có tiêu đề, tuần báo cáo, đề tài và các trường thông tin người thực hiện/giảng viên để trống nếu kho mã nguồn không cung cấp.
+Khổ A4, 8-10 trang tính trên toàn bộ PDF, không có phụ lục; trang tiêu đề và mục lục đều nằm trong giới hạn này. Báo cáo dùng phong cách học thuật nhẹ, có số trang, mục lục ngắn, header/footer gọn. Văn phong liên tục, ưu tiên đoạn văn và bảng thay vì danh sách dài. Trang đầu có tiêu đề, tuần báo cáo, đề tài và các trường thông tin người thực hiện/giảng viên để trống nếu kho mã nguồn không cung cấp.
+
+Đầu ra nằm trong `output/pdf/weekly_thesis_2026-10-05/`, gồm tối thiểu tệp `.tex`, tài nguyên hình/biểu đồ và PDF đã biên dịch.
 
 ## Kiểm chứng
 
@@ -46,4 +52,6 @@ Khổ A4, 8-10 trang, phong cách báo cáo học thuật nhẹ, có số trang,
 - Kiểm tra log không có lỗi nghiêm trọng hoặc tham chiếu hỏng.
 - Trích xuất văn bản để xác nhận PDF có đủ nội dung và số trang phù hợp.
 - Render toàn bộ trang thành PNG và kiểm tra trực quan: không tràn lề, không chồng chữ, bảng/biểu đồ rõ, không có trang trắng ngoài ý muốn.
+- Kiểm tra toàn bộ tham chiếu nguồn và đối chiếu từng số liệu trong PDF với tài liệu gốc.
+- Ghi lại lệnh biên dịch và tạo biểu đồ đủ để tái tạo PDF.
 - Giữ nguyên mọi thay đổi đang tồn tại của người dùng; chỉ thêm thư mục đầu ra riêng cho báo cáo.
