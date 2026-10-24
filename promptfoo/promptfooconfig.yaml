@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=https://promptfoo.dev/config-schema.json
+
+description: TRACE-CAG HTTP vs direct Python on MuSiQue (20-sample smoke)
+
+prompts:
+  - "{{question}}"
+
+providers:
+  - id: file://providers/trace_cag.py:call_http
+    label: trace-cag-http
+    config:
+      workers: 1
+      timeout: 120000
+  - id: file://providers/trace_cag.py:call_python
+    label: trace-cag-python
+    config:
+      workers: 1
+      timeout: 120000
+
+tests: file://tests/musique_hipporag_smoke.yaml
+
+evaluateOptions:
+  maxConcurrency: 1

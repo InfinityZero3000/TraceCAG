@@ -1,0 +1,90 @@
+[
+  {
+    "file": "01_methods/01_HippoRAG2_2502.14802v2.pdf",
+    "url": "https://arxiv.org/pdf/2502.14802v2",
+    "pages": 19,
+    "bytes": 2498688,
+    "sha256": "90fa6af3ee8298a6c3abef6df0a9b0f092496cb7d6b1c3e8b55c5c8f5b552eb3",
+    "first_page_excerpt": "From RAG to Memory: Non-Parametric Continual Learning for\nLarge Language Models\n\nBernal Jiménez Gutiérrez * 1 Yiheng Shu * 1 Weijian Qi 1 Sizhe Zhou 2 Yu Su 1\n\n1. Introduction\n\nAbstract\n\nIn an ever-evolving world, the ability to continuously absorb, integrate, and leverage knowledge is one of the most\nimportant features of human intelligence. From lawyers\nnavigating shifting legal frameworks to researchers tracking\nmultifaceted scientific progr"
+  },
+  {
+    "file": "01_methods/02_HippoRAG_2405.14831.pdf",
+    "url": "https://arxiv.org/pdf/2405.14831",
+    "pages": 31,
+    "bytes": 3404698,
+    "sha256": "14671c78fc7de99d83bb9e52e2d5b335d4756066925e67df1a25c0e272133aad",
+    "first_page_excerpt": "HippoRAG: Neurobiologically Inspired\nLong-Term Memory for Large Language Models\n\narXiv:2405.14831v3 [cs.CL] 14 Jan 2025\n\nBernal Jiménez Gutiérrez\nThe Ohio State University\nYu Gu\nThe Ohio State University\n\nYiheng Shu\nThe Ohio State University\n\nMichihiro Yasunaga\nStanford University\n\nYu Su\nThe Ohio State University\n\nAbstract\nIn order to thrive in hostile and ever-changing natural environments, mammalian\nbrains evolved to store large amounts of know"
+  },
+  {
+    "file": "01_methods/03_MultiCubeRAG_2602.15898v1.pdf",
+    "url": "https://arxiv.org/pdf/2602.15898v1",
+    "pages": 12,
+    "bytes": 1488170,
+    "sha256": "71b644f37c8e22306e61980dd22af31a2e1a06504f4a05981b61b29851f4a26e",
+    "first_page_excerpt": "MultiCube-RAG for Multi-hop Question Answering\nJimeng Shi1 , Wei Hu1 , Runchu Tian1 , Bowen Jin1 , Wonbin Kweon1 , SeongKu Kang2 ,\nYunfan Kang1 , Dingqi Ye1 , Sizhe Zhou1 , Shaowen Wang1 , Jiawei Han1\n1 University of Illinois Urbana-Champaign, 2 Korea University\n\n{jimeng8,shaowen,hanj}@illinois.edu\n\nMulti-hop question answering (QA) necessitates multi-step reasoning and retrieval across interconnected subjects, attributes, and\nrelations. Existing"
+  },
+  {
+    "file": "01_methods/04_STRIDE_2604.17405v1.pdf",
+    "url": "https://arxiv.org/pdf/2604.17405v1",
+    "pages": 11,
+    "bytes": 958160,
+    "sha256": "c72a20afa837ac47d58b16a3c693593741259d1cf7ba8e1d42ef6a07699f775e",
+    "first_page_excerpt": "arXiv:2604.17405v1 [cs.AI] 19 Apr 2026\n\nSTRIDE: Strategic Iterative Decision-Making for\nRetrieval-Augmented Multi-Hop Question Answering\nWei Chen\n\nLili Zhao\n\nZhi Zheng∗\n\nUniversity of Science and Technology\nof China & State Key Laboratory of\nCognitive Intelligence\nHefei, Anhui, China\nchenweicw@mail.ustc.edu.cn\n\nUniversity of Science and Technology\nof China & State Key Laboratory of\nCognitive Intelligence\nHefei, Anhui, China\nliliz@mail.ustc.edu.cn"
+  },
+  {
+    "file": "01_methods/05_SearchR1_2503.09516v5.pdf",
+    "url": "https://arxiv.org/pdf/2503.09516v5",
+    "pages": 31,
+    "bytes": 645723,
+    "sha256": "524306de91f80d7755c43f8daad11eb463832762ba1debe0f37788bdbb3a6a0d",
+    "first_page_excerpt": "Published as a conference paper at COLM 2025\n\nSearch-R1: Training LLMs to Reason and Leverage Search\nEngines with Reinforcement Learning\n\narXiv:2503.09516v5 [cs.CL] 5 Aug 2025\n\nBowen Jin1 , Hansi Zeng2 , Zhenrui Yue1 , Jinsung Yoon3 , Sercan Ö. Arık3 , Dong Wang1 ,\nHamed Zamani2 , Jiawei Han1\n1 Department of Computer Science, University of Illinois at Urbana-Champaign\n2 Center for Intelligent Information Retrieval, University of Massachusetts Am"
+  },
+  {
+    "file": "01_methods/06_IRCoT_2212.10509.pdf",
+    "url": "https://arxiv.org/pdf/2212.10509",
+    "pages": 22,
+    "bytes": 6155558,
+    "sha256": "8bb43c0bd11fafc8bdac7655eef0649b28fd9fbb44fca877b1d31d7b4527759a",
+    "first_page_excerpt": "Interleaving Retrieval with Chain-of-Thought Reasoning\nfor Knowledge-Intensive Multi-Step Questions\nHarsh Trivedi† Niranjan Balasubramanian† Tushar Khot‡ Ashish Sabharwal‡\n†\n\nStony Brook University\nStony Brook, U.S.A.\n\n{hjtrivedi,niranjan}@cs.stonybrook.edu\n\narXiv:2212.10509v2 [cs.CL] 23 Jun 2023\n\nAbstract\nPrompting-based large language models\n(LLMs) are surprisingly powerful at generating natural language reasoning steps or\nChains-of-Thoughts (C"
+  },
+  {
+    "file": "01_methods/07_RAG_original_2005.11401.pdf",
+    "url": "https://arxiv.org/pdf/2005.11401",
+    "pages": 19,
+    "bytes": 885323,
+    "sha256": "23e3249e9a1e75418d82efecab0ea8c4d033b89c93742f63208d47ce01f21233",
+    "first_page_excerpt": "Retrieval-Augmented Generation for\nKnowledge-Intensive NLP Tasks\n\nPatrick Lewis†‡ , Ethan Perez? ,\n\narXiv:2005.11401v4 [cs.CL] 12 Apr 2021\n\nAleksandra Piktus† , Fabio Petroni† , Vladimir Karpukhin† , Naman Goyal† , Heinrich Küttler† ,\nMike Lewis† , Wen-tau Yih† , Tim Rocktäschel†‡ , Sebastian Riedel†‡ , Douwe Kiela†\n†\n\nFacebook AI Research; ‡ University College London; ? New York University;\nplewis@fb.com\n\nAbstract\nLarge pre-trained language mode"
+  },
+  {
+    "file": "02_datasets/08_MuSiQue_TACL2022.pdf",
+    "url": "https://aclanthology.org/2022.tacl-1.31.pdf",
+    "pages": 16,
+    "bytes": 883367,
+    "sha256": "c0d8b89636bcbca4972b55ab68f014eb20f74c4b9a4fcf126ca68d7f2ec1e753",
+    "first_page_excerpt": "\u0002 MuSiQue: Multihop Questions via Single-hop Question Composition\nHarsh Trivedi\u0002\n\nNiranjan Balasubramanian\u0002\n\u0002\n\nTushar Khot†\n\nAshish Sabharwal†\n\nStony Brook University, Stony Brook, USA\n\n{hjtrivedi,niranjan}@cs.stonybrook.edu\n†\n\nAllen Institute for AI, Seattle, USA\n\n{tushark,ashishs}@allenai.org\n\nfacts,2 because they can exploit reasoning shortcuts and other artifacts to find the correct answers\nand obtain high scores (Min et al., 2019a; Chen and\n"
+  },
+  {
+    "file": "02_datasets/09_HotpotQA_1809.09600.pdf",
+    "url": "https://arxiv.org/pdf/1809.09600",
+    "pages": 12,
+    "bytes": 2649540,
+    "sha256": "1ff47fefeb264db40b96dd9044835bf3c400d318d3272eb86cf6cc3d35697023",
+    "first_page_excerpt": "H OTPOT QA: A Dataset for Diverse, Explainable\nMulti-hop Question Answering\nZhilin Yang*♠ Peng Qi*♥ Saizheng Zhang*♣\nYoshua Bengio\nWilliam W. Cohen† Ruslan Salakhutdinov♠ Christopher D. Manning♥\n♠ Carnegie Mellon University ♥ Stanford University ♣ Mila, Université de Montréal\n♦ CIFAR Senior Fellow † Google AI\n{zhiliny, rsalakhu}@cs.cmu.edu, {pengqi, manning}@cs.stanford.edu\nsaizheng.zhang@umontreal.ca, yoshua.bengio@gmail.com, wcohen@google.com"
+  },
+  {
+    "file": "02_datasets/10_2WikiMultiHopQA_COLING2020.pdf",
+    "url": "https://aclanthology.org/2020.coling-main.580.pdf",
+    "pages": 17,
+    "bytes": 639331,
+    "sha256": "e5e15d11dbf116a2d58437e7435ae4ce118dfc5373e3568e1c7d1cbdf0a0387d",
+    "first_page_excerpt": "Constructing A Multi-hop QA Dataset for Comprehensive Evaluation of\nReasoning Steps\nXanh Ho♥♣ , Anh-Khoa Duong Nguyen♦ , Saku Sugawara♣ , Akiko Aizawa♥♣\n♥\nThe Graduate University for Advanced Studies, Kanagawa, Japan\n♣\nNational Institute of Informatics, Tokyo, Japan\n♦\nNational Institute of Advanced Industrial Science and Technology, Tokyo, Japan\n{xanh, saku, aizawa}@nii.ac.jp\nkhoa.duong@aist.go.jp\nAbstract\nA multi-hop question answering (QA) data"
+  },
+  {
+    "file": "02_datasets/11_LVEval_2402.05136.pdf",
+    "url": "https://arxiv.org/pdf/2402.05136",
+    "pages": 26,
+    "bytes": 2253543,
+    "sha256": "54e1dfa061166c40e104fc4850c9a1207ed31633d67fd7f6a3848c4aa3435fcc",
+    "first_page_excerpt": "LV -E VAL : A BALANCED L ONG -C ONTEXT B ENCH MARK WITH 5 L ENGTH L EVELS U P TO 256K\n\narXiv:2402.05136v3 [cs.CL] 22 Oct 2025\n\nTao Yuan2 , Xuefei Ning1,† , Dong Zhou2 , Zhijie Yang2 , Shiyao Li1 , Minghui Zhuang2 ,\nZheyue Tan2 , Zhuyu Yao2 , Dahua Lin3,4 , Boxun Li2,∗, Guohao Dai2,5,† , Shengen Yan1,2 ,\nYu Wang1,†\n1\nTsinghua University, 2 Infinigence-AI, 3 Shanghai Artificial Intelligence Laboratory\n4\nThe Chinese University of Hong Kong, 5 Shangh"
+  }
+]
