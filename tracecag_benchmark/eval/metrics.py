@@ -9,8 +9,10 @@ Formulas (Section 15 of benchmark guide):
   patch_rate            = route_L1_patch / all_patchable_safe_cases
 """
 from __future__ import annotations
+from collections import Counter
 from typing import List, Dict
 import math
+import re
 
 
 ACCEPTED_ROUTES = {"L0", "L1_reuse", "L1_patch"}
@@ -66,10 +68,12 @@ def compute_metrics(results: List[Dict]) -> Dict:
         metrics["mean_latency_ms"] = sum(latencies_sorted) / n
         metrics["p50_latency_ms"] = latencies_sorted[n // 2]
         metrics["p95_latency_ms"] = latencies_sorted[int(0.95 * n)]
+        metrics["p99_latency_ms"] = latencies_sorted[int(0.99 * n)]
     else:
         metrics["mean_latency_ms"] = 0.0
         metrics["p50_latency_ms"] = 0.0
         metrics["p95_latency_ms"] = 0.0
+        metrics["p99_latency_ms"] = 0.0
 
     # Per-drift-type breakdown
     metrics["by_drift_type"] = _by_drift_type(all_cases)
@@ -147,24 +151,32 @@ def wilson_interval(successes: int, total: int, z: float = 1.959963984540054) ->
 
 
 def _token_f1(hyp: str, ref: str) -> float:
-    hyp_tokens = set(_normalize_answer(hyp).split())
-    ref_tokens = set(_normalize_answer(ref).split())
+    # Counter, not set: SQuAD token-F1 counts multiplicity. With sets, a
+    # prediction repeating a gold word scored the same as one saying it once,
+    # which inflated F1 on verbose reuse and made this tree disagree with
+    # benchmark/tracecag_bench/metrics/text.py on the same pair of strings.
+    hyp_tokens = Counter(_normalize_answer(hyp).split())
+    ref_tokens = Counter(_normalize_answer(ref).split())
     if not hyp_tokens or not ref_tokens:
         return 0.0
-    common = hyp_tokens & ref_tokens
-    precision = len(common) / len(hyp_tokens)
-    recall = len(common) / len(ref_tokens)
-    if precision + recall == 0:
+    overlap = sum((hyp_tokens & ref_tokens).values())
+    if overlap == 0:
         return 0.0
+    precision = overlap / sum(hyp_tokens.values())
+    recall = overlap / sum(ref_tokens.values())
     return 2 * precision * recall / (precision + recall)
 
 
 def _normalize_answer(s: str) -> str:
-    import re
-    s = s.lower().strip()
-    s = re.sub(r"\s+", " ", s)
+    # Canonical SQuAD/HotpotQA normalisation, kept byte-identical to
+    # benchmark/tracecag_bench/metrics/text.py. This tree used to skip the
+    # article rule, so "the Beatles" versus "Beatles" scored EM=0 here and
+    # EM=1 there — the two benchmarks disagreed on 4 of 6 sampled pairs and
+    # this one systematically understated EM/F1.
+    s = s.lower()
     s = re.sub(r"[^\w\s]", "", s)
-    return s
+    s = re.sub(r"\b(a|an|the)\b", " ", s)
+    return re.sub(r"\s+", " ", s).strip()
 
 
 def _empty_metrics() -> Dict:
@@ -172,5 +184,5 @@ def _empty_metrics() -> Dict:
         "n_total", "n_accepted", "n_safe", "n_unsafe",
         "safe_reuse_precision", "admissible_recall", "unsafe_acceptance_rate",
         "fallback_rate", "patch_rate", "route_accuracy",
-        "mean_latency_ms", "p50_latency_ms", "p95_latency_ms",
+        "mean_latency_ms", "p50_latency_ms", "p95_latency_ms", "p99_latency_ms",
     ]}

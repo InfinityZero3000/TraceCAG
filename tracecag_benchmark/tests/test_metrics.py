@@ -70,6 +70,13 @@ class TestComputeMetrics:
         m = compute_metrics(results)
         assert m["mean_latency_ms"] == 15.0
 
+    def test_p99_latency_metric(self):
+        results = [
+            _result("L1_reuse", "safe", latency_ms=10.0),
+            _result("L1_reuse", "safe", latency_ms=20.0),
+        ]
+        assert compute_metrics(results)["p99_latency_ms"] == 20.0
+
     def test_route_accuracy(self):
         results = [
             _result("L0", "safe", expected_route="L0"),

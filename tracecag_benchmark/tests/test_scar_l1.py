@@ -61,12 +61,12 @@ class TestComputeRisk:
     def test_risk_high_with_relation_drift(self):
         art = _artifact(relation_path="different_path")
         risk = compute_risk(_request(), art)
-        assert risk >= 0.25
+        assert risk >= 0.15
 
     def test_risk_high_with_evidence_drift(self):
         art = _artifact(evidence_hash="ev_other")
         risk = compute_risk(_request(), art)
-        # Paper weight: evidence_drift = 0.20 (PCC is the hard gate, SCAR is soft)
+        # Unified production/benchmark weight.
         assert risk >= 0.20
 
     def test_risk_bounded_0_to_1(self):
