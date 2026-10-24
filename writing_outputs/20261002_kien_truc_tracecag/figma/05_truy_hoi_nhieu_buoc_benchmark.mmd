@@ -1,0 +1,44 @@
+flowchart LR
+    q[/"Câu hỏi MuSiQue"/]
+    corpus[("Kho 11.655 đoạn")]
+    subgraph hybrid ["HybridRetriever (corpus.py)"]
+        bm25["BM25 Okapi"]
+        dense["Dense all-MiniLM-L6-v2"]
+        rrf["RRF k = 60"]
+        ce["Cross-encoder ms-marco-MiniLM-L-6-v2"]
+    end
+    shortlist["Shortlist 50 kèm thứ hạng"]
+    subgraph rnode ["retrieve_node"]
+        ranker{"ranker của nhánh"}
+        flat["flat: giữ thứ tự retriever"]
+        graphR["graph: lexical + bridge graph"]
+        mem["memory: lan truyền"]
+        sel[["Chọn cửa sổ: phủ anchor rồi MMR"]]
+    end
+    subgraph gnode ["generate_node"]
+        gateI{"Cổng IRCoT"}
+        reason["LLM nêu thực thể cầu nối"]
+        search2["Truy hồi lượt 2 trên toàn kho"]
+        addB["Nối 2 đoạn cầu nối"]
+        reader["Reader qwen3.8-27b"]
+    end
+    ans[\"Đáp án"\]
+    corpus -.-> bm25 & dense
+    q --> bm25 & dense
+    bm25 & dense --> rrf
+    rrf -->|"50 đầu"| ce
+    ce --> shortlist --> ranker
+    ranker ==>|"cấu hình chính"| flat
+    ranker --> graphR & mem
+    flat ==> sel
+    graphR & mem --> sel
+    sel ==>|"window = 5"| gateI
+    gateI ==>|"chạy"| reason
+    gateI -->|"bỏ qua"| reader
+    reason ==> search2 ==> addB ==> reader
+    addB -.->|"vòng tiếp nếu rounds > 1"| reason
+    reader ==> ans
+    style hybrid fill:#C2E5FF,stroke:#3DADFF
+    style rnode fill:#FFECBD,stroke:#FFC943
+    style gnode fill:#DCCCFF,stroke:#874FFF
+    style flat fill:#CDF4D3,stroke:#66D575

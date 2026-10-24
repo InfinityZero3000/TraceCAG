@@ -1,0 +1,40 @@
+flowchart LR
+    cag["cag_longcontext: đọc cả 50 đoạn"]
+    cag30["cag_ctx30"]
+    cag10["cag_ctx10"]
+    rag["rag_topk: cửa sổ 5"]
+    norerank["rag_topk_norerank"]
+    memR["memory_ranker"]
+    trace["tracecag: ranker graph"]
+    hippo["hipporag: truy hồi PPR"]
+    decomp["tracecag_decomposed"]
+    traceIr["tracecag_ircot"]
+    traceCached["tracecag_cached"]
+    ragIr["rag_topk_ircot"]
+    think["+ reasoning"]
+    guess["+ không abstain"]
+    cx["+ cầu nối toàn kho: cấu hình chính"]
+    cxCached["+ cache L0/L1"]
+    r2["+ 2 vòng"]
+    r3["+ 3 vòng"]
+    cag30 --> cag10
+    cag --> cag30
+    cag -->|"read_all"| rag
+    rag -->|"rerank"| norerank
+    rag -->|"ranker"| memR
+    rag -->|"ranker"| trace
+    rag -->|"retriever"| hippo
+    trace -->|"retriever"| decomp
+    trace -->|"IRCoT"| traceIr
+    trace -->|"cache"| traceCached
+    rag -->|"IRCoT"| ragIr
+    ragIr -->|"reasoning"| think
+    think -->|"allow_abstain"| guess
+    guess -->|"ircot_corpus"| cx
+    cx -->|"cache_policy"| cxCached
+    cx -->|"ircot_rounds"| r2
+    r2 --> r3
+    style cx fill:#CDF4D3,stroke:#66D575
+    style cxCached fill:#C2E5FF,stroke:#3DADFF
+    style cag fill:#FFECBD,stroke:#FFC943
+    style hippo fill:#FFECBD,stroke:#FFC943

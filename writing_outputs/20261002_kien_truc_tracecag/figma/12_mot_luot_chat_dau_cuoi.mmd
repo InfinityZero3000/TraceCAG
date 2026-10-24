@@ -1,0 +1,26 @@
+sequenceDiagram
+    title Một lượt chat đi qua TRACE-CAG
+    participant FlutterApp
+    participant Nginx
+    participant LexiChatService
+    participant TraceCAG
+    participant Redis
+    participant Backend
+    participant Kuzu
+    participant Groq
+    participant MongoSpool
+    FlutterApp->>Nginx: POST /api/v1/ai chat
+    Nginx->>LexiChatService: proxy ai_upstream
+    LexiChatService->>TraceCAG: orchestrator.process
+    TraceCAG->>Redis: hồ sơ + lịch sử
+    TraceCAG->>Backend: epoch trạng thái người học
+    TraceCAG->>Redis: tra L0 và bucket L1
+    Redis-->>TraceCAG: trượt
+    TraceCAG->>Kuzu: kg_expand
+    TraceCAG->>Groq: generate
+    Groq-->>TraceCAG: câu trả lời
+    TraceCAG->>Redis: ghi mục + chỉ mục ngược
+    TraceCAG-->>LexiChatService: tutor_response + retrieval_trace
+    LexiChatService->>MongoSpool: quan sát kỹ năng của lượt
+    LexiChatService-->>FlutterApp: phản hồi
+    MongoSpool-)Backend: SpoolForwarder gửi bằng chứng

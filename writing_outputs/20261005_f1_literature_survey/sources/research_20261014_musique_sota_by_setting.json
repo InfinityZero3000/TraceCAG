@@ -1,0 +1,121 @@
+{
+  "saved": "2026-10-14",
+  "tool": "Exa web_search_exa / web_fetch_exa + Hugging Face hf_fs (parallel-cli not installed on this machine)",
+  "question": "What MuSiQue answer F1 has been published, per evaluation setting, and does F1 0.7 already exist?",
+  "verification_note": "Every figure below was read in the source's own results table during this session. Author lists are given only where the source page displayed them.",
+  "sources": [
+    {
+      "key": "musique2022",
+      "title": "MuSiQue: Multihop Questions via Single-hop Question Composition",
+      "venue": "Transactions of the Association for Computational Linguistics (TACL), 2022",
+      "url": "https://aclanthology.org/2022.tacl-1.31.pdf",
+      "setting": "reading comprehension, 20 given paragraphs, fine-tuned models",
+      "facts": [
+        "Best model EX(SA) answer F1 on 2/3/4-hop: 57.9 / 47.9 / 28.1",
+        "Official dev predictions: EX(SA) answer_f1 0.497 (github.com/stonybrooknlp/musique)",
+        "Distractors drawn from the same articles as gold ('positive distractors') make the set harder",
+        "~3x the human-machine gap of HotpotQA"
+      ]
+    },
+    {
+      "key": "beamretrieval2024",
+      "title": "End-to-End Beam Retrieval for Multi-Hop Question Answering",
+      "authors": "Jiahao Zhang, Haiyang Zhang, Dongmei Zhang, Yong Liu, Shen Huang",
+      "venue": "NAACL 2024 (long)",
+      "url": "https://aclanthology.org/2024.naacl-long.96/",
+      "arxiv": "2308.08973",
+      "setting": "reading comprehension, 20 given paragraphs, supervised DeBERTa-large reader trained on MuSiQue",
+      "facts": [
+        "Table 4, MuSiQue-Ans TEST: answer F1 69.2 (beam size 2), 66.9 (beam size 1); RoHTmix 63.6; Ex(SA) 49.0",
+        "Support F1 91.4, comparable to the reported human score 93.9",
+        "Retrieval (dev) EM 79.31 / F1 90.51 vs Ex(SA) 53.50 / 79.24"
+      ]
+    },
+    {
+      "key": "hipporag2024",
+      "title": "HippoRAG: Neurobiologically Inspired Long-Term Memory for Large Language Models",
+      "venue": "NeurIPS 2024",
+      "arxiv": "2405.14831",
+      "url": "https://arxiv.org/pdf/2405.14831",
+      "setting": "pooled corpus of all candidate passages of 1,000 dev questions (follows IRCoT)",
+      "facts": [
+        "1,000 questions per dataset; MuSiQue corpus 11,656 passages",
+        "Reader GPT-3.5-turbo-1106, temperature 0",
+        "MuSiQue F1: ColBERTv2 26.4, HippoRAG 29.8, IRCoT 30.5, IRCoT+HippoRAG 33.3",
+        "All-recall AR@5 on MuSiQue: ColBERTv2 16.1, HippoRAG 22.4"
+      ]
+    },
+    {
+      "key": "hipporag2_2025",
+      "title": "From RAG to Memory: Non-Parametric Continual Learning for Large Language Models",
+      "authors": "Bernal Jimenez Gutierrez, Yiheng Shu, Weijian Qi, Sizhe Zhou, Yu Su",
+      "venue": "ICML 2025, PMLR 267:21497-21515",
+      "url": "https://proceedings.mlr.press/v267/gutierrez25a.html",
+      "arxiv": "2502.14802",
+      "data": "hf://datasets/osunlp/HippoRAG_2 (musique.json sha256 98ed4e21..., musique_corpus.json sha256 73157a03...)",
+      "setting": "same 1,000-question pooled-corpus protocol, top-5 passages to the reader, MuSiQue token-F1",
+      "facts": [
+        "Table 2 (Llama-3.3-70B-Instruct reader) MuSiQue F1: no retrieval 26.1, Contriever 31.3, BM25 28.8, GTR 34.6, GritLM-7B 44.8, NV-Embed-v2 45.7, HippoRAG 35.1, HippoRAG 2 48.6",
+        "MuSiQue passage recall@5: NV-Embed-v2 69.7, HippoRAG 2 74.7",
+        "Question hop mix of the 1,000: 518 / 316 / 166 (2/3/4-hop), measured locally from musique.json"
+      ]
+    },
+    {
+      "key": "hoprag2025",
+      "title": "HopRAG: Multi-Hop Reasoning for Logic-Aware Retrieval-Augmented Generation",
+      "authors": "Hao Liu, Zhengren Wang, Xi Chen, Zhiyu Li, Feiyu Xiong, Qinhan Yu, Wentao Zhang",
+      "venue": "Findings of ACL 2025, pp. 1897-1913",
+      "doi": "10.18653/v1/2025.findings-acl.97",
+      "arxiv": "2502.12442",
+      "setting": "1,000 dev questions, TOP-20 passages to the reader",
+      "facts": [
+        "MuSiQue F1, GPT-4o reader: BGE 30.10, Query Decomposition 38.50, Reranking 40.29, RAPTOR 49.09, SiReRAG 53.08, HopRAG 54.90",
+        "MuSiQue F1, GPT-3.5-turbo reader: HippoRAG 43.78, HopRAG 53.00"
+      ]
+    },
+    {
+      "key": "corag2025",
+      "title": "Chain-of-Retrieval Augmented Generation",
+      "venue": "NeurIPS 2025",
+      "arxiv": "2501.14342",
+      "url": "https://arxiv.org/pdf/2501.14342",
+      "setting": "open domain, KILT English Wikipedia (~36M passages), fine-tuned Llama-3.1-8B",
+      "facts": [
+        "MuSiQue F1: ITER-RETGEN 42.0; CoRAG-8B L=1 29.3, L=6 greedy 38.5, L=10 best-of-8 42.4",
+        "MuSiQue recall@10: E5-large 29.0 -> with CoRAG 47.1",
+        "Chain length is the dominant factor; gains diminish as L grows"
+      ]
+    },
+    {
+      "key": "searchr1_2025",
+      "title": "Search-R1: Training LLMs to Reason and Leverage Search Engines with Reinforcement Learning",
+      "arxiv": "2503.09516",
+      "setting": "2018 Wikipedia, E5 retriever, 3 passages, EM only",
+      "facts": ["MuSiQue EM 0.196 (Qwen2.5-7B base, PPO)"]
+    },
+    {
+      "key": "searchr_preprint",
+      "title": "Structured Entity-Aware Retrieval with Chain-of-Reasoning (SEARCH-R)",
+      "arxiv": "2604.24515",
+      "status": "PREPRINT, not peer reviewed",
+      "facts": [
+        "MuSiQue F1 55.68 (trained Llama-3.1-8B decomposer + GPT-4o-mini answerer), 58.68 (+ GPT-4o answerer)",
+        "Prompt-based GPT-4o decomposer + GPT-4o answerer: 58.26 F1",
+        "Removing the question decomposer is the largest ablation drop"
+      ]
+    },
+    {
+      "key": "qdecomp_preprint",
+      "title": "Question Decomposition for Retrieval-Augmented Generation",
+      "arxiv": "2507.00355",
+      "status": "evaluated on MultiHop-RAG and HotpotQA, NOT MuSiQue",
+      "facts": ["LLM decomposition + per-sub-question retrieval + cross-encoder rerank: MRR@10 +36.7%, F1 +11.6% over standard RAG"]
+    }
+  ],
+  "non_peer_reviewed_context": [
+    {
+      "url": "https://github.com/wonker007/musique-eval-harness",
+      "note": "Reproducibility harness on HippoRAG 2's exact 1,000 questions with the official scorer and one fixed reader (gemini-3-flash-preview): BM25 0.333, LlamaIndex 0.429. Cited only for protocol, not as a published result."
+    }
+  ]
+}

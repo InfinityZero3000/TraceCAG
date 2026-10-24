@@ -1,0 +1,25 @@
+We set out to make a graph retriever beat a Personalized-PageRank baseline on
+answer F1. On retrieval we succeeded, by a large and held-out margin, and the
+mechanism was dull: the graph signal carried a weight seventeen times below its
+optimum. On F1 we did not succeed, and the reason is the finding we think is
+worth carrying elsewhere.
+
+A 26-point improvement in whether the supporting passages reach the reader
+produced $+1.8$ token-F1, inside the noise. The reader already answers $40\%$ of
+these questions unaided, so evidence recovered for those is worth nothing; and
+it fails on $38.7\%$ of the questions whose answer is sitting in its window. Two
+of every three passages it reads are distractors, and past five passages each
+further one costs accuracy. A method that improves the retrieval metric is
+operating on a stage that is no longer the constraint.
+
+The practical consequence for anyone evaluating graph RAG this way: check the
+context budget against the pool size before reading a ranking table --- ours made
+three rankers numerically identical --- and report the answer-level stratification,
+not only the retrieval metric. Aggregate exact match moved \emph{against} a
+system that was better in every stratum, and a retrieval-only evaluation would
+have reported a 26-point win that the user never receives.
+
+Our own proposed method does not work: neither trimming the context to anchor
+closure nor reordering it beat a constant budget of five, and two further
+algorithmic ideas measured at exactly zero. What we would ship from this study is
+a configuration change.

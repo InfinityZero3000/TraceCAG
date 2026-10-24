@@ -1,0 +1,24 @@
+flowchart LR
+    q[/"Lượt chat của người học"/]
+    subgraph stages ["retrieve_node, ngân sách 240 ms"]
+        s1["Tầng 1: KG cục bộ + nguyên nhân gốc"]
+        s2["Tầng 2: RetrievalServiceV3 hoặc MiniLM"]
+        enough{"Đủ 3 bằng chứng và không hỏi thời sự?"}
+        s3["Tầng 3: tri thức ngoài query_l2"]
+        fuse["Hợp nhất: 0,5 KG + 0,3 vec + 0,2 gần đây"]
+        learned["Ranker học trực tuyến, blend 0,42"]
+        overlay["Overlay trạng thái người học"]
+        budget["Cửa sổ: BASE 5 + độ phức tạp, trần 9"]
+    end
+    kuzu[("Kuzu KG")]
+    tavily{{"Tavily web search"}}
+    gen["generate_node"]
+    q --> s1 & s2
+    kuzu -.-> s1
+    s1 & s2 --> enough
+    enough -->|"Không"| s3
+    tavily -.-> s3
+    enough -->|"Có"| fuse
+    s3 --> fuse --> learned --> overlay --> budget --> gen
+    style stages fill:#C2E5FF,stroke:#3DADFF
+    style s3 fill:#D9D9D9,stroke:#B3B3B3

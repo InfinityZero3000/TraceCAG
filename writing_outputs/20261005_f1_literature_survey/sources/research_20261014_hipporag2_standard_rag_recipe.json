@@ -1,0 +1,59 @@
+{
+  "saved": "2026-10-14",
+  "tool": "Exa web_fetch_exa (raw.githubusercontent.com, api.github.com, arxiv.org/pdf); parallel-cli is not installed on this machine",
+  "question": "What exactly is the published 'standard RAG' (dense retriever + top-5 + reader) baseline of HippoRAG 2, so it can be rebuilt with a different reader?",
+  "verification_note": "Everything below was read from the cited file or table during this session. The repository text is the public `main` branch at the commit below, fetched 2026-10-14; it is NOT pinned to the paper's release, so the prompt may differ from the one used for the paper's numbers.",
+  "repository": {
+    "url": "https://github.com/OSU-NLP-Group/HippoRAG",
+    "main_commit_at_fetch": "1438aba3fc44ff10573e5a5e1e7cc3c7f9794aff",
+    "main_commit_date": "2026-09-03T12:15:38Z"
+  },
+  "paper": {
+    "title": "From RAG to Memory: Non-Parametric Continual Learning for Large Language Models",
+    "venue": "ICML 2025, PMLR 267:21497-21515",
+    "arxiv": "2502.14802",
+    "url": "https://arxiv.org/pdf/2502.14802"
+  },
+  "published_numbers": {
+    "table_2_musique_f1_reader_llama_3_3_70b_instruct": {
+      "None (no retrieval, parametric knowledge)": 26.1,
+      "Contriever": 31.3,
+      "BM25": 28.8,
+      "GTR (T5-base)": 34.6,
+      "NV-Embed-v2": 45.7,
+      "HippoRAG 2": 48.6
+    },
+    "table_3_musique_passage_recall_at_5": {
+      "BM25": 43.5,
+      "Contriever": 46.6,
+      "GTR (T5-base)": 49.1,
+      "NV-Embed-v2 (7B)": 69.7,
+      "HippoRAG 2": 74.7
+    },
+    "metrics": "passage recall@5; token-based F1 following MuSiQue",
+    "corpus_size_stated_in_paper_table_1": 11656,
+    "qa_context": "top-5 retrieved passages given to the reader (GPT-4o-mini or Llama-3.3-70B-Instruct)"
+  },
+  "recipe_from_code": {
+    "entry_point": "main.py --rag_type standard  ('reproduces the DPR-style dense baseline'), class StandardRAG in src/hipporag/StandardRAG.py",
+    "documents": "docs = [f\"{doc['title']}\\n{doc['text']}\" for doc in corpus]",
+    "retrieval": "dense passage retrieval: dot product of L2-normalised embeddings (then min-max normalised, which does not change the order); top qa_top_k = 5 passages are read",
+    "contriever": "src/hipporag/embedding_model/Contriever.py: AutoTokenizer/AutoModel from the model name, tokenizer(texts, padding=True, truncation=True, return_tensors='pt'), mean pooling over the attention mask, then L2 normalisation (embedding_return_as_normalized=True); the query instruction is ignored by this class; batch size 8 in main.py (16 default)",
+    "reader_prompt": "messages = [system rag_qa_system, user one_shot_rag_qa_input, assistant one_shot_rag_qa_output, user prompt_user]; prompt_user = ''.join(f'Wikipedia Title: {passage}\\n\\n' for passage in top5) + 'Question: ' + question + '\\nThought: ' (datasets without their own template use the MuSiQue template)",
+    "answer_extraction": "response_content.split('Answer:')[1].strip(); on any exception the whole response is used as the answer",
+    "generation_defaults": {"temperature": 0, "max_new_tokens": 2048, "num_gen_choices": 1},
+    "qa_metrics": "src/hipporag/evaluation/qa_eval.py: EM and token F1 (Counter overlap), max over the gold answer list; gold list = answer plus answer_aliases (main.py get_gold_answers); normalize_answer = lower, remove punctuation, remove articles a/an/the, collapse whitespace"
+  },
+  "prompt_text_verbatim": {
+    "source_file": "src/hipporag/prompts/templates/rag_qa_musique.py",
+    "rag_qa_system": "As an advanced reading comprehension assistant, your task is to analyze text passages and corresponding questions meticulously. Your response start after \"Thought: \", where you will methodically break down the reasoning process, illustrating how you arrive at conclusions. Conclude with \"Answer: \" to present a concise, definitive response, devoid of additional elaborations.",
+    "one_shot_question": "When was Neville A. Stanton's employer founded?",
+    "one_shot_output": "The employer of Neville A. Stanton is University of Southampton. The University of Southampton was founded in 1862. \nAnswer: 1862.",
+    "one_shot_documents": "see the source file: five 'Wikipedia Title:' passages (The Last Horse, Southampton, Stanton Township Champaign County Illinois, Neville A. Stanton, Finding Nemo); benchmark/published_baseline.py loads them from a byte-identical vendored copy, benchmark/published/hipporag2_rag_qa_musique.py (sha256 6d2b1fc5cf9afc86b11ccb5f4a172314a0e9dca74ffdbcaac6ae0bef13c69561, MIT licence kept beside it), instead of retyping them"
+  },
+  "caveats": [
+    "The numbers in published_numbers use Llama-3.3-70B-Instruct as reader; ours is qwen/qwen3.8-27b served by Groq, so any gap to those numbers mixes reader and implementation effects until calibrated.",
+    "The recipe for the 'None' row is not in the repository code path read here; closed-book here means the same prompt with no passages, which is an inference.",
+    "BM25 is in the paper but its implementation was not found in the repository files read, so it is not rebuilt."
+  ]
+}

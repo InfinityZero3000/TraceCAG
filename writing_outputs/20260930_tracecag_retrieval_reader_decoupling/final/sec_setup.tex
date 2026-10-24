@@ -1,0 +1,44 @@
+\paragraph{Systems compared.} Three rankers score the same candidate pool and
+feed the same reader through the same prompt builder. \textbf{Lexical} scores a
+passage by the best of eight hand-weighted overlap blends between the question
+and the passage title/body. \textbf{PPR} adds a two-round normalised propagation
+over the bridge graph, combined as $0.36\,s_{\text{lex}} + 0.46\,s_{\text{ppr}}
++ 0.10\,c_q + 0.08\,c_a$ --- our HippoRAG-style baseline. \textbf{Bridge graph}
+(TRACE-CAG) computes $s_{\text{graph}} = 0.7\,b + 0.3\,d$, where $b$ is the best
+bridge weight reachable from the two top-scoring seeds and $d$ is normalised
+degree, and combines it as $s_{\text{lex}} + \lambda_g s_{\text{graph}} +
+0.06\,s_{\text{ppr}} + \dots$, with $\lambda_g$ the scalar of
+Section~\ref{sec:f2}.
+
+The bridge graph places an edge $A \rightarrow B$ when $A$'s body text names
+$B$'s title (weight $1.0$ verbatim, $0.4$ on token overlap) --- the standard
+HotpotQA bridge pattern. All three rankers then pass through one selector that
+guarantees one slot per query anchor before filling the rest on relevance.
+
+\paragraph{Reader and decoding.} \texttt{qwen/qwen3.8-27b} served by Groq, one
+call per question, temperature fixed by the harness, seed 7 or 42 as stated.
+Every configuration in a comparison sees the identical question sample, so all
+reported differences are paired.
+
+\paragraph{Data and splits.} HotpotQA (64 questions, pool 10), 2WikiMultiHopQA
+(64, pool 10), MuSiQue (500, pool 20). For hyper-parameter work we split each
+set 50/50 by $\mathrm{sha256}(\text{question id}) \bmod 2$ into \textsc{dev} and
+\textsc{test}; every sweep in Sections~\ref{sec:f1}--\ref{sec:f2} sees
+\textsc{dev} only, and \textsc{test} is scored once at the chosen configuration.
+
+\paragraph{Metrics.} \emph{all-support@$k$}: the fraction of questions for which
+every supporting passage is inside the top-$k$ window. We report it in
+preference to recall@$k$ because recall averages over hops and awards $0.5$ to a
+two-hop question that is in fact unanswerable. \emph{answer-in-context@$k$}: the
+gold answer string appears in the window text --- an upper bound on extractive
+F1, and undefined for yes/no questions, where the string never appears however
+well the reader reasons; those are excluded rather than scored zero.
+\emph{Token-F1} and \emph{exact match} follow the SQuAD normalisation.
+
+Both retrieval metrics are computable offline from the passages, with no model
+call. That is what made the search in Sections~\ref{sec:f1}--\ref{sec:f2}
+affordable: roughly a hundred configurations over 628 questions cost no tokens.
+
+\paragraph{Significance.} Differences between paired configurations are reported
+with a $10{,}000$-resample paired bootstrap over per-question scores. We call a
+difference significant only when the $95\%$ interval excludes zero.

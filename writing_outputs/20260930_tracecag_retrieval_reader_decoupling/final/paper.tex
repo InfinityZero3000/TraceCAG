@@ -1,0 +1,50 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{booktabs,graphicx,amsmath,amssymb,microtype,xcolor}
+\usepackage[hidelinks]{hyperref}
+\usepackage{caption}
+\captionsetup{font=small,labelfont=bf}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+
+\title{\textbf{Retrieval Gains Without Answer Gains:\\Diagnosing the Retriever--Reader Decoupling in Graph-Based RAG}}
+\author{TRACE-CAG Benchmark Study \\ \small LexiLingo AI Service, model-development}
+\date{30 September 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\input{sec_abstract}
+\end{abstract}
+
+\begin{figure}[ht]\centering
+\includegraphics[width=\linewidth]{figures/fig1_graphical_abstract.png}
+\caption{The study in three measurements. \textbf{Left}: at the deployed context
+budget the window is the whole pool, so all three rankers score identically and
+no ranking claim is measurable. \textbf{Centre}: with room to select, the graph
+ranker gains 26 points of all-support over the PPR baseline and 1.8 points of
+F1, which a paired bootstrap cannot separate from zero. \textbf{Right}: the
+reader answers 40\% of these questions with no evidence at all and fails on
+38.7\% of those whose answer is in its window --- the constraint has moved off
+the retriever.}
+\end{figure}
+
+\section{Introduction}\input{sec_intro}
+\section{Background and Related Work}\input{sec_related}
+\section{Experimental Setup}\input{sec_setup}
+\section{Finding 1: A Saturated Context Budget Erases Ranker Differences}\input{sec_f1}
+\section{Finding 2: The Graph Signal Was Underweighted by a Factor of 17}\input{sec_f2}
+\section{Finding 3: Retrieval Gains Do Not Reach the Answer}\input{sec_f3}
+\section{ACAC: Anchor-Closure Adaptive Context}\input{sec_method}
+\section{Results}\input{sec_results}
+\section{Negative Results}\input{sec_negative}
+\section{Threats to Validity}\input{sec_threats}
+\section{Conclusion}\input{sec_conclusion}
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+\end{document}

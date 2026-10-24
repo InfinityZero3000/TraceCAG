@@ -1,0 +1,94 @@
+\label{sec:f3}
+Section~\ref{sec:f2} bought a large, held-out retrieval improvement. This
+section reports what it was worth at the answer, which is close to nothing, and
+takes the decomposition apart.
+
+\paragraph{The gain does not arrive.} On $n=150$ MuSiQue questions at budget 5,
+paired on the identical sample:
+
+\begin{center}\small
+\begin{tabular}{lrrrr}
+\toprule
+Ranker & all-support@5 & ans-in-ctx@5 & token F1 & EM \\
+\midrule
+Lexical      & 0.320 & 0.320 & 0.544 & 0.473 \\
+PPR (HippoRAG-style) & 0.367 & 0.360 & 0.531 & 0.473 \\
+Bridge graph & \textbf{0.627} & \textbf{0.533} & 0.549 & 0.467 \\
+\midrule
+$\Delta$ (bridge $-$ PPR) & $+0.260$ & $+0.173$ & $+0.018$ & $-0.007$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+A $26.0$-point all-support gain returns $+1.8$ token-F1, and a paired bootstrap
+puts that at $95\%$ CI $[-0.042, +0.077]$ --- indistinguishable from zero. Exact
+match moves the wrong way. Eighteen questions improve and twelve degrade.
+
+\paragraph{Where it goes: a parametric floor.} Splitting by whether the gold
+answer is in the window at all:
+
+\begin{center}\small
+\begin{tabular}{lrrrrr}
+\toprule
+Ranker & $n$ with ctx & EM $\mid$ ctx & $n$ without & EM $\mid$ no ctx & EM total \\
+\midrule
+Lexical      & 48 & 0.625 & 102 & 0.402 & 0.473 \\
+PPR          & 54 & 0.574 & 96  & 0.417 & 0.473 \\
+Bridge graph & 80 & \textbf{0.613} & 70 & 0.300 & 0.467 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The bridge ranker is better in the stratum that has evidence \emph{and} puts
+more questions in it --- 80 against 54 --- and still loses on the total. This is
+a Simpson's paradox, and two mechanisms produce it.
+
+The reader answers $40$--$42\%$ of MuSiQue correctly with no supporting evidence
+in its window at all. That is the parametric floor \citet{mallen2023trust}
+describe: for questions whose entities the model has memorised, recovered
+evidence is worth little, and much of the evidence the better retriever recovers
+is for exactly those questions. And because the bridge ranker has already
+succeeded on the easy questions, its residual no-evidence stratum is a harder
+sample --- floor $0.300$ against the baselines' $0.402$--$0.417$. The strata are
+not comparable across systems, which is precisely why the aggregate misleads.
+
+\begin{figure}[ht]\centering
+\includegraphics[width=0.72\linewidth]{figures/fig4_decomposition.png}
+\caption{The same total from different parts.}
+\label{fig:decomp}
+\end{figure}
+
+\paragraph{Where else it goes: the reader drops a third of what it is given.}
+Of the questions whose gold span is in the window, the reader still answers
+$38.7\%$ incorrectly. With precision@5 at $0.337$, two of every three passages
+it reads are distractors.
+
+\paragraph{An inverted U in context size.} Sweeping the budget with the tuned
+ranker fixed, on the same 150 questions (Table~\ref{tab:budgetf1}), answer
+quality peaks at five passages and falls by $3.3$ F1 at eight --- while
+retrieval recall keeps climbing to $0.900$.
+
+\begin{table}[ht]\centering\small
+\caption{MuSiQue $n=150$, tuned bridge ranker. Retrieval improves monotonically;
+answers do not. The deployed setting was 9--10, past the peak.}
+\label{tab:budgetf1}
+\begin{tabular}{lrrrr}
+\toprule
+Budget & recall@5 & all-support & token F1 & EM \\
+\midrule
+2 & 0.587 & 0.307 & 0.526 & 0.447 \\
+3 & 0.717 & 0.460 & 0.532 & 0.453 \\
+5 & 0.873 & 0.627 & \textbf{0.549} & \textbf{0.467} \\
+8 & \textbf{0.900} & 0.593 & 0.516 & 0.433 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+This reproduces, in a graph-retrieval setting, the two effects the long-context
+literature predicts: the distraction cost that \citet{cuconasu2024power} measure
+for high-scoring passages that do not contain the answer, and the reader
+saturation of \citet{liu2024lost}, who report accuracy flattening ``long before
+retriever recall''. Their optimum of three to five passages is ours. The
+deployed budget of 9--10 was therefore not merely bad for measurement, as
+Section~\ref{sec:f1} showed; it sat in the region where added context actively
+costs accuracy.

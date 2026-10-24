@@ -1,0 +1,31 @@
+flowchart LR
+    subgraph client ["Client"]
+        flutterApp["Flutter app"]
+    end
+    subgraph gateway ["Gateway"]
+        nginx["nginx"]
+    end
+    subgraph service ["Services"]
+        aiService["ai-service (FastAPI, TRACE-CAG)"]
+        backendService["backend-service (FastAPI)"]
+    end
+    subgraph datastore ["Data Stores"]
+        redis["Redis"]
+        kuzu["Kuzu KG"]
+        mongo["MongoDB"]
+        postgres["PostgreSQL"]
+    end
+    subgraph external ["External"]
+        groq["Groq LLM"]
+        tavily["Tavily"]
+    end
+    flutterApp -->|"HTTPS"| nginx
+    nginx -->|"Routes /api/v1/ai"| aiService
+    nginx -->|"Routes /api/v1"| backendService
+    aiService -->|"Learner state, evidence"| backendService
+    aiService -->|"Cache, profile, history"| redis
+    aiService -->|"KG expand"| kuzu
+    aiService -->|"Chat, evidence spool"| mongo
+    backendService -->|"Progress, skills"| postgres
+    aiService -.->|"Groq: reader, IRCoT"| groq
+    aiService -.->|"Tavily: web search"| tavily

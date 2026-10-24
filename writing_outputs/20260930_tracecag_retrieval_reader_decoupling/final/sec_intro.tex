@@ -1,0 +1,42 @@
+A graph-based retriever is normally justified by a retrieval metric. HippoRAG
+\citep{gutierrez2024hipporag} reports recall and downstream F1 gains of up to 20
+points over dense baselines by running Personalized PageRank over a knowledge
+graph built from the corpus; the implicit claim, common to this literature, is
+that better evidence produces better answers.
+
+This paper is a controlled audit of that claim inside one production system. The
+system, TRACE-CAG, ranks a candidate pool with a bridge-entity graph built from
+the passages themselves, then hands a fixed number of passages to a
+\texttt{qwen3.8-27b} reader. We compare it against a Personalized-PageRank
+ranker over the same pool --- a HippoRAG-style baseline --- and against a purely
+lexical ranker, holding the pool, the reader, the prompt and the seed fixed, so
+that the ranker is the only thing that varies.
+
+The audit produced three findings, each of which changed what we thought the
+next experiment should be.
+
+\paragraph{The measurement was vacuous before it was wrong.} The deployed
+configuration passed 9--10 passages from a pool of 10. Every ranker therefore
+delivered the same set to the reader, and all-support --- the fraction of
+questions for which \emph{every} supporting passage reaches the window --- was
+$100\%$ for all three by construction. No ranking result could have been
+observed at that setting, and none was: the three modes' exact-match scores
+agreed to within one question out of 64.
+
+\paragraph{The graph signal was switched almost off.} With a budget that leaves
+room to choose, the deployed blend put weight $1.0$ on the lexical score and
+$0.18$ on the graph score, while the PPR baseline gave its graph term
+$0.46$ against $0.36$. Correcting that single scalar moves held-out MuSiQue
+all-support@5 from $0.297$ to $0.435$, ahead of a PPR baseline that we re-tuned
+over an equally sized grid so that the comparison is not one of tuning effort.
+
+\paragraph{The gain did not arrive.} On $n=150$ MuSiQue questions, a
+$26.0$-point all-support improvement produced $+1.8$ token-F1, which a paired
+bootstrap places well inside the noise. Section~\ref{sec:f3} decomposes where
+the gain goes: a reader that already answers $40\%$ of the questions unaided
+gains nothing from evidence for those, and loses $38.7\%$ of the questions whose
+answer is in its window anyway.
+
+We report the method we built from that diagnosis, ACAC, and --- because they are
+the more useful part of an honest engineering record --- the two algorithmic
+ideas we designed, measured at zero effect, and removed.

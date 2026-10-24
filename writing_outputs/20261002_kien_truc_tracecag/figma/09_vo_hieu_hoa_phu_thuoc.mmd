@@ -1,0 +1,16 @@
+sequenceDiagram
+    title Ghi, vô hiệu hoá và kiểm lại theo phụ thuộc
+    participant GenerateNode
+    participant CacheStore
+    participant ReverseIndex
+    participant ContentUpdate
+    participant CacheGate
+    GenerateNode->>CacheStore: _write_cache_entry(câu trả lời, chứng chỉ)
+    GenerateNode->>ReverseIndex: register_reverse_edges(phụ thuộc)
+    ContentUpdate->>ReverseIndex: invalidate_dependency(key, version mới)
+    ReverseIndex-->>ContentUpdate: các khoá phụ thuộc vào key
+    ContentUpdate->>CacheStore: xoá v1:resp của các khoá đó
+    CacheGate->>CacheStore: tra L0 hoặc L1
+    CacheStore-->>CacheGate: mục còn lại
+    CacheGate->>ReverseIndex: recheck_dependency_snapshot
+    ReverseIndex-->>CacheGate: token khớp hoặc snapshot_changed_before_serve

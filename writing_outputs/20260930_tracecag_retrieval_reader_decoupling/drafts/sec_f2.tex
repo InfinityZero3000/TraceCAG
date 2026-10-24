@@ -1,0 +1,62 @@
+\label{sec:f2}
+The graph ranker's combination weights explain the gap of Section~\ref{sec:f1}.
+The PPR baseline is a genuine blend --- its propagation term carries
+$0.46/0.82 \approx 56\%$ of the weight. The graph ranker is the lexical score at
+weight $1.0$ plus a graph nudge at $\lambda_g = 0.18$, so the graph signal
+contributes roughly $15\%$ and is swamped. In other words the system's
+distinguishing component was, in the deployed configuration, almost switched off.
+
+Figure~\ref{fig:weight} sweeps $\lambda_g$ on \textsc{dev}. The curve rises
+steeply from the shipped value, peaks in a plateau around $3$--$5$, and is flat
+thereafter; $\lambda_g = 50$ is no better than $\lambda_g = 5$, so the optimum
+is interior rather than an artefact of a grid boundary. We take $\lambda_g = 3$,
+the low end of the plateau, where the lexical term still contributes.
+
+\begin{figure}[ht]\centering
+\includegraphics[width=0.66\linewidth]{figures/fig3_weight_sensitivity.png}
+\caption{MuSiQue \textsc{dev}. The dotted line is the PPR baseline at its own
+tuned setting.}
+\label{fig:weight}
+\end{figure}
+
+\paragraph{The baseline gets the same tuning budget.} Tuning one system and
+comparing it against another at its defaults measures effort, not method. We
+therefore swept the PPR baseline over a grid of the same size (36
+configurations: propagation rounds, restart probability, and the two combination
+weights). Its best \textsc{dev} configuration --- rounds $2$, restart $0.15$,
+$0.36\,s_{\text{lex}} + 2.0\,s_{\text{ppr}}$ --- improves it from $0.666$ to
+$0.738$ mean answer-in-context. Table~\ref{tab:test} compares against
+\emph{that}, not against the shipped baseline.
+
+\begin{table}[ht]\centering\small
+\caption{Held-out \textsc{test}, budget 5, scored once. Both methods at their
+\textsc{dev}-selected configuration.}
+\label{tab:test}
+\begin{tabular}{lrrrrr}
+\toprule
+& & \multicolumn{2}{c}{answer-in-context@5} & \multicolumn{2}{c}{all-support@5} \\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}
+Dataset & $n$ & PPR (tuned) & Bridge (tuned) & PPR (tuned) & Bridge (tuned) \\
+\midrule
+HotpotQA        & 33  & 0.862 & \textbf{0.897} & 0.758 & \textbf{0.788} \\
+2WikiMultiHopQA & 35  & 0.806 & \textbf{0.871} & 0.771 & \textbf{0.943} \\
+MuSiQue         & 269 & 0.457 & \textbf{0.491} & 0.416 & \textbf{0.435} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The ordering of Section~\ref{sec:f1} reverses on held-out data once both systems
+are tuned: the bridge signal is better than PPR propagation on this pool, and
+had been losing only because it was underweighted. Against the \emph{shipped}
+graph configuration the same change moves MuSiQue answer-in-context from $0.346$
+to $0.491$.
+
+We are explicit about what this is. It is a hyper-parameter correction, not a new
+algorithm. The honest description for a paper is ``the graph signal was
+underweighted; corrected, it beats PPR propagation on this pool'' --- not ``we
+propose a new ranker''. The two attempts at a new ranker are in
+Section~\ref{sec:negative}, and both measured zero.
+
+Only HotpotQA and 2Wiki's 33 and 35 test questions are small enough that a
+single flipped question moves the number three points; MuSiQue's $n=269$ carries
+the claim.

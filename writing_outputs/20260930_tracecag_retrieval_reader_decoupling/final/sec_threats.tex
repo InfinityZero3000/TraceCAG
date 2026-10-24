@@ -1,0 +1,36 @@
+\paragraph{One reader, one provider.} Every answer-level number comes from
+\texttt{qwen3.8-27b} served by Groq. The parametric floor of $0.40$, the
+$38.7\%$ in-context failure rate and the primacy preference are properties of
+this reader as much as of the task, and a different reader could reorder our
+conclusions. The retrieval results do not depend on the reader at all.
+
+\paragraph{Statistical power.} At $n=150$ no answer-level difference in this
+study reaches significance. We report point estimates with intervals throughout
+and have tried not to describe any of them as a win. The retrieval results rest
+on $n=269$ held-out MuSiQue questions and are an order of magnitude larger than
+their noise.
+
+\paragraph{Split hygiene.} \textsc{dev}/\textsc{test} splits are deterministic in
+the question id and were fixed before any sweep. The reader runs, however, are
+sampled by the harness's own seed rather than by our split, so roughly half of
+the $n=150$ answer-level questions also appear in \textsc{dev}. Only one scalar
+was fitted on \textsc{dev}, which bounds the exposure, but the F1 figures are
+confirmatory rather than held out. The $n=269$ retrieval figures are clean.
+
+\paragraph{A pool-local PPR baseline.} Our HippoRAG-style baseline propagates
+over a bridge graph induced by the candidate pool, not over a corpus-wide
+OpenIE knowledge graph as \citet{gutierrez2024hipporag} do. This makes the
+comparison exact --- both rankers see the identical evidence --- but it is not a
+reproduction of HippoRAG, and results here should not be read as a statement
+about that system at corpus scale.
+
+\paragraph{Candidate pool, not open retrieval.} Both systems rank a 10- or
+20-passage pool supplied by the benchmark. Nothing here measures first-stage
+retrieval over a corpus.
+
+\paragraph{The knowledge graph is not in this loop.} In candidate-pool mode the
+persistent graph store is bypassed entirely; the ``graph'' in these experiments
+is built on the fly from the candidate passages. A separate finding of the audit,
+reported in the accompanying engineering record, is that the pinned graph
+snapshot contained none of the benchmark's entities --- which turned out not to
+matter here precisely because nothing read it.

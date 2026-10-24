@@ -1,0 +1,310 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[utf8]{inputenc}\usepackage[T1]{fontenc}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{booktabs,graphicx,amsmath,amssymb,amsthm,microtype,xcolor}
+\usepackage[hidelinks]{hyperref}\usepackage{caption}
+\captionsetup{font=small,labelfont=bf}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage{algorithm}\usepackage{algpseudocode}
+\newtheorem{definition}{Definition}\newtheorem{proposition}{Proposition}
+\newcommand{\hopsig}{\mathsf{sig}}\newcommand{\Ver}{\mathsf{Ver}}
+\newcommand{\PCC}{\mathsf{PCC}}\newcommand{\SCAR}{\mathsf{SCAR}}
+
+\title{\textbf{Putting the TRACE back in TRACE-CAG:\\
+Verified Hop Caching for Compositional Multi-Hop Retrieval}}
+\author{Nguyen Huu Thang\\
+\small Ho Chi Minh City University of Industry and Trade (HUIT)}
+\date{1 October 2026}
+\begin{document}\maketitle
+
+\begin{abstract}
+\noindent TRACE-CAG caches grounded answers under a state-drift admissibility
+certificate, but it keys that cache on the \emph{whole query}. On a multi-hop
+benchmark that is almost the worst possible choice. We measure, on MuSiQue,
+that 500 two-hop questions decompose into 1000 hop slots filled by only
+\textbf{724 distinct hops}: \textbf{27.6\% of all hop work is recomputation} the
+current cache cannot see, because two questions sharing a hop have unrelated
+surface forms and unrelated concept states. Worse, the system \emph{derives the
+same fact twice and answers differently}: \textbf{24.2\%} of shared-hop groups
+are internally inconsistent.
+
+We propose caching at the granularity of a \emph{verified hop}. A hop enters the
+cache only when its sub-answer is attested by its own evidence, a predicate we
+measure to be worth a factor of two in accuracy ($\mathrm{EM}=0.613$ verified
+against $0.300$ unverified, $n=150$). Reuse is then gated by lifting the
+system's existing PCC and SCAR certificates from query granularity to hop
+granularity --- machinery TRACE-CAG already has and currently wastes on exact
+query matches.
+
+The scheme yields a closed-form prediction. For a hop required by $m$ questions,
+$\mathbb{E}[\mathrm{EM}] = (1-(1-v)^m)\,p_V + (1-v)^m\,p_U$, which at the
+measured $v = 0.533$, $p_V = 0.613$, $p_U = 0.300$ reproduces the observed
+$0.467$ at $m=1$ and rises to $0.606$ by $m=5$. To our knowledge no prior system
+caches a \emph{verified reasoning step under a validity certificate} and reuses
+it across distinct questions: KV-level and entity-level caches reuse computation
+or passages with no soundness condition, and decomposition-based multi-hop
+readers recompute every hop for every question. This also gives the name a
+referent: the trace, not the query, is the unit that is certified and reused.
+\end{abstract}
+
+\begin{figure}[ht]\centering
+\includegraphics[width=\linewidth]{figures/f3_evidence.png}
+\caption{The three measurements that motivate the design, all on MuSiQue with
+the tuned TRACE-CAG retriever.}\label{fig:ev}
+\end{figure}
+
+\section{The gap}
+\label{sec:gap}
+\paragraph{What the system has.} TRACE-CAG's contribution is a controller
+boundary: an artifact may be reused when a Provenance Compatibility Check
+($\PCC$) and a state-certified risk score ($\SCAR$) certify that reuse remains
+valid under profile, policy and corpus drift. The cache has three layers --- L0
+hashes the cleaned query, L1 hashes a concept-state bucket, L2 reconstructs.
+
+\paragraph{What it does with it on QA.} Nothing. On public multi-hop QA the
+controller exercises L0 and L2 almost exclusively: L0 fires only on a verbatim
+repeat, and L1's concept-state bucket is built from tutoring state (intent,
+level, profile epoch) that two Wikipedia questions never share. The certificate
+machinery --- the actual contribution --- idles.
+
+\paragraph{What the literature does.} Table in Figure~\ref{fig:gap}. Three
+families exist and none occupies the cell we need.
+
+\emph{Systems caches} reuse computation. RAGCache~\citep{jin2024ragcache} caches
+key-value tensors of retrieved documents across requests; correctness is
+guaranteed by exact prefix identity, and nothing semantic is reused.
+
+\emph{Retrieval caches} reuse passages. Mnemosyne~\citep{du2025mnemosyne} adds an
+entity$\to$document cache to multi-hop RAG with a normalised-Levenshtein hit
+condition, and reorders the query stream to raise hit rate. It caches what was
+\emph{retrieved}, never what was \emph{concluded}, and its hit condition is a
+string threshold, not a validity argument.
+
+\emph{Decomposition readers} produce hops and discard them. ComposeRAG, IRCoT
+\citep{trivedi2023interleaving}, Think-on-Graph~\citep{sun2024thinkongraph},
+KG-CoT~\citep{zhao2024kgcot} and StepChain GraphRAG all decompose a question,
+resolve each hop, serialise the path into the prompt, and then throw the
+resolved hops away. DualRAG~\citep{cheng2025dualrag} names the missing piece
+explicitly in its limitations: a knowledge outline that would ``progressively
+accumulate and reuse knowledge \emph{across questions}'' is listed as future
+work.
+
+\begin{figure}[ht]\centering
+\includegraphics[width=\linewidth]{figures/f2_gap.png}
+\caption{No existing system caches a verified reasoning step under a validity
+certificate.}\label{fig:gap}
+\end{figure}
+
+\paragraph{The gap, stated.} Caching \emph{computation} is solved. Caching
+\emph{passages} is solved. Caching a \emph{conclusion} --- a sub-answer, with a
+condition under which it stays sound --- is not done, and it is precisely what
+TRACE-CAG's certificates were built for and are not being used for.
+
+\section{Empirical premise}
+\label{sec:premise}
+Three measurements decide whether the idea is worth building.
+
+\paragraph{P1: hops recur.} MuSiQue is constructed bottom-up by composing
+single-hop questions~\citep{trivedi2022musique}, and its identifiers retain the
+composition. Decomposing the 500-question validation split:
+\[
+|\text{slots}| = 1000,\quad |\text{distinct hops}| = 724,\quad
+\text{redundancy} = \tfrac{276}{1000} = 27.6\%.
+\]
+$373/500$ ($74.6\%$) of questions share at least one hop with another, and the
+most-reused hops are required five times. Every one of those repetitions is a
+full recomputation today.
+
+\paragraph{P2: repeated derivations disagree.} Of the $33$ shared-hop groups
+present in a $150$-question run, $8$ ($24.2\%$) contain both a correct and an
+incorrect answer to the same underlying fact. One example, verbatim:
+
+\begin{center}\small
+\begin{tabular}{p{0.52\linewidth}p{0.17\linewidth}p{0.10\linewidth}c}
+\toprule
+Question & System answer & Gold & \\
+\midrule
+``What year did the region where Leuna was located come to an end?'' & \texttt{unknown} & 1738 & \textsf{x} \\
+``What year did the city where Hans-Joachim Merker was born end?'' & \texttt{1738} & 1738 & \textsf{ok} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The same hop, resolved twice, once right and once not. A hop cache would have
+served the second derivation to the first question.
+
+\paragraph{P3: attestation predicts correctness.} Define a derivation
+\emph{verified} when its own answer string is attested by the evidence it was
+given. On the same run:
+\[
+\mathrm{EM}\mid \Ver{=}1 = 0.613\ (n{=}80),\qquad
+\mathrm{EM}\mid \Ver{=}0 = 0.300\ (n{=}70).
+\]
+Reusing a verified derivation is worth twice a fresh unverified one. This is
+what makes hop caching an accuracy mechanism and not merely a cost one --- and
+it is also the guard that stops the cache from amplifying errors.
+
+\section{Method}
+\begin{definition}[Trace]
+For a question $q$, a trace is an ordered sequence
+$\tau(q)=\langle h_1,\dots,h_k\rangle$ of hops. A hop is a tuple
+$h=(\sigma, E, a, \varphi)$: a sub-query $\sigma$, an evidence set
+$E\subseteq\mathcal{P}$, a sub-answer $a$, and a fingerprint $\varphi$.
+\end{definition}
+
+\subsection{Hop signature}
+The cache key must be invariant to the enclosing question. Let $\beta(h)$ be the
+bridge entity the hop resolves, $\rho(h)$ its relation type, $\theta(h)$ the
+answer type it produces, and $\kappa,\upsilon$ the KG and source versions:
+\begin{equation}
+\hopsig(h) \;=\; \mathcal{H}\big(\nu(\beta(h)),\ \rho(h),\ \theta(h),\ \kappa,\ \upsilon\big),
+\label{eq:sig}
+\end{equation}
+with $\nu$ a surface normaliser. Equation~\eqref{eq:sig} is the whole point:
+$\hopsig$ omits the surface form and the tutoring state of the enclosing
+question, so two unrelated questions needing the same fact collide, which is
+exactly the collision L0 and L1 are built to avoid.
+
+\subsection{Verification}
+\begin{equation}
+\Ver(h) \;=\; \mathbb{1}\big[\,\nu(a(h)) \sqsubseteq \nu(\mathrm{text}(E(h)))\,\big],
+\label{eq:ver}
+\end{equation}
+where $\sqsubseteq$ is normalised substring containment. Only hops with
+$\Ver(h)=1$ are admitted to the store. This costs no model call.
+
+\subsection{Admissibility: PCC lifted to a hop}
+A stored hop $h'$ may serve a request $x$ only under
+\begin{equation}
+\PCC_{\mathrm{hop}}(h',x)=
+\big[e(h')\!=\!e(x)\big]\wedge
+\big[\kappa(h')\!=\!\kappa(x)\big]\wedge
+\big[\upsilon(h')\!=\!\upsilon(x)\big]\wedge
+\big[\theta(h')\!=\!\theta(x)\big],
+\label{eq:pcc}
+\end{equation}
+with $e(\cdot)$ the evidence hash. The first conjunct is the drift guard: if the
+passages that justified the hop have changed, the conclusion is withdrawn even
+though the signature still matches.
+
+\subsection{Risk: SCAR lifted to a hop}
+Where $\PCC$ is hard, $\SCAR$ is graded:
+\begin{equation}
+\rho_{\mathrm{hop}}(h',x)=
+w_\beta\delta_\beta + w_E\delta_E + w_\theta\delta_\theta + w_\lambda\delta_\lambda
++ w_r\,\frac{u(h')}{u(h')+s(h')},
+\label{eq:scar}
+\end{equation}
+with $\delta_\beta$ bridge-entity drift, $\delta_E$ evidence drift, $\delta_\theta$
+answer-type drift, $\delta_\lambda=1-e^{-\lambda\Delta t}$ staleness, and the
+last term the hop's own unsafe/safe hit ratio. The route is
+\begin{equation}
+r(h',x)=
+\begin{cases}
+\textsc{reuse} & \rho_{\mathrm{hop}}\le\tau_r \wedge \PCC_{\mathrm{hop}} \wedge \Ver(h')\\
+\textsc{rederive} & \text{otherwise.}
+\end{cases}
+\end{equation}
+There is deliberately no \textsc{patch} route: a fact is not partially valid.
+
+\begin{algorithm}[ht]
+\caption{Trace-cached resolution of a multi-hop question}
+\begin{algorithmic}[1]
+\State \textbf{input} question $q$, hop store $\mathcal{S}$, corpus $\mathcal{P}$
+\State $\tau \gets \textsc{Decompose}(q)$ \Comment{$k$ sub-queries with dependencies}
+\State $A \gets []$
+\For{$i = 1 \dots k$}
+  \State $\sigma_i \gets \textsc{Instantiate}(\tau_i, A)$ \Comment{fill placeholders from earlier hops}
+  \State $s \gets \hopsig(\sigma_i)$ \Comment{Eq.~\eqref{eq:sig}}
+  \If{$s \in \mathcal{S}$ \textbf{and} $\PCC_{\mathrm{hop}}(\mathcal{S}[s], \sigma_i)$
+      \textbf{and} $\rho_{\mathrm{hop}} \le \tau_r$}
+     \State $a_i \gets a(\mathcal{S}[s])$ \Comment{reuse: no retrieval, no generation}
+  \Else
+     \State $E_i \gets \textsc{Retrieve}(\sigma_i,\mathcal{P})$;\quad $a_i \gets \textsc{Read}(\sigma_i, E_i)$
+     \If{$\Ver((\sigma_i,E_i,a_i))$} \Comment{Eq.~\eqref{eq:ver}}
+        \State $\mathcal{S}[s] \gets (\sigma_i, E_i, a_i, \varphi_i)$ \Comment{store only if attested}
+     \EndIf
+  \EndIf
+  \State $A.\textsc{append}(a_i)$
+\EndFor
+\State \textbf{return} $\textsc{Compose}(q, A)$
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{What the scheme predicts}
+Let $v=\Pr[\Ver=1]$ on a fresh derivation, $p_V=\Pr[\text{correct}\mid\Ver{=}1]$,
+$p_U=\Pr[\text{correct}\mid\Ver{=}0]$. Without the hop store each of the $m$
+questions needing a hop derives it independently, so
+$\mathbb{E}[\mathrm{EM}]=v\,p_V+(1-v)\,p_U$, independent of $m$. With
+verify-once-reuse-many, the hop is re-derived until one derivation attests, and
+all $m$ then inherit $p_V$:
+\begin{equation}
+\mathbb{E}[\mathrm{EM}\mid m] \;=\; \big(1-(1-v)^m\big)\,p_V \;+\; (1-v)^m\,p_U .
+\label{eq:scaling}
+\end{equation}
+At the measured $v=0.533$, $p_V=0.613$, $p_U=0.300$, Eq.~\eqref{eq:scaling}
+gives $0.467$ at $m=1$ --- which is exactly the observed EM, so the model is
+calibrated rather than fitted --- and $0.545$ at $m=2$, $0.606$ at $m=5$,
+saturating at $p_V$.
+
+\begin{proposition}[Monotonicity]
+$\mathbb{E}[\mathrm{EM}\mid m]$ is non-decreasing in $m$ whenever $p_V>p_U$, and
+$\sup_m \mathbb{E}[\mathrm{EM}\mid m]=p_V$.
+\end{proposition}
+\begin{proof}
+$\partial_m$ of Eq.~\eqref{eq:scaling} is $-(1-v)^m\ln(1-v)\,(p_V-p_U)\ge 0$ for
+$v\in(0,1)$ and $p_V\ge p_U$. As $m\to\infty$, $(1-v)^m\to 0$.
+\end{proof}
+
+The ceiling matters: hop caching cannot exceed the reader's accuracy on attested
+evidence. It removes variance, not the reader's error floor.
+
+\begin{figure}[ht]\centering
+\includegraphics[width=\linewidth]{figures/f1_scaling.png}
+\caption{Left: Eq.~\eqref{eq:scaling} at the measured constants; the $m{=}1$
+point is the observed EM, not a fit. Right: the reuse distribution that
+determines where on that curve a corpus sits.}\label{fig:scal}
+\end{figure}
+
+\paragraph{Cost.} Hops computed fall from $|\text{slots}|$ to
+$|\text{distinct hops}|$: a measured $27.6\%$ reduction in hop work on this
+split, before any traffic-level repetition a deployment would add.
+
+\section{Feasibility and what is not yet shown}
+\label{sec:feasibility}
+Projecting Eq.~\eqref{eq:scaling} onto the observed $150$-question run, the
+$10$ unverified questions that share a hop with a verified one would move from
+$p_U$ to $p_V$, giving $\mathrm{EM}: 0.467 \to 0.488$. That is a projection
+under three assumptions --- that decomposition recovers the true hops, that
+$\hopsig$ collides exactly on shared hops, and that hop-level quality transfers
+as question-level quality does --- and it is a question-level estimate standing
+in for a hop-level mechanism we have not yet built.
+
+The honest position: P1--P3 are measured; Eq.~\eqref{eq:scaling} is calibrated
+at $m{=}1$ against the measurement; everything for $m>1$ is prediction. The
+benchmark sample is also the least favourable case, since a $500$-question split
+has far less hop repetition than a deployed system answering a stream.
+
+\paragraph{Risks we can already name.} Verification is necessary but not
+sufficient: a hop whose answer string is attested can still be the wrong span,
+so $p_V=0.613$, not $1$. A wrong-but-attested hop is then reused $m$ times ---
+the mechanism amplifies as well as propagates, and the unsafe-hit term in
+Eq.~\eqref{eq:scaling}'s SCAR counterpart exists to retire such hops. Second,
+decomposition quality bounds everything: signatures computed from a wrong
+decomposition collide wrongly, and a false collision serves a confident wrong
+fact. Third, the evidence-hash conjunct in Eq.~\eqref{eq:pcc} makes the store
+invalidate wholesale when a corpus is re-indexed.
+
+\input{sec_measured}
+
+\section{Why this is the right name}
+The system is called TRACE-CAG and its paper expands only the CAG. Under this
+proposal the trace is a first-class object: it is what is decomposed, what is
+verified, what is certified, what is stored, and what is reused. \textbf{TRACE}
+--- \textbf{T}raceable \textbf{R}euse of \textbf{A}dmissible \textbf{C}omposable
+\textbf{E}vidence --- names the mechanism rather than decorating it, and the CAG
+half supplies the certificate that makes the reuse sound. The two halves of the
+system stop being separate claims.
+
+\bibliographystyle{plainnat}\bibliography{references}
+\end{document}

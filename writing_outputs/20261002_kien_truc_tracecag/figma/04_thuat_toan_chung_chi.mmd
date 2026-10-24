@@ -1,0 +1,40 @@
+flowchart TD
+    inp[/"Yêu cầu + ứng viên"/]
+    schema{"Chứng chỉ schema v3?"}
+    fullSchema(["FULL: unsupported_certificate_schema"])
+    reqDims{"Đủ chiều bắt buộc ở cả hai bên?"}
+    fullMissing(["FULL: missing_required"])
+    pcc{"PCC: mọi chiều cứng trùng?"}
+    fullPcc(["FULL: mismatch"])
+    jac{"Jaccard khái niệm ≥ 0,50?"}
+    fullOverlap(["FULL: concept_overlap_below_floor"])
+    ttl{"Tuổi < TTL?"}
+    fullStale(["FULL: stale_candidate"])
+    scar["SCAR: ρ = 0,20 Δintent + 0,30 (1 − Jc) + 0,15 (1 − Jr) + 0,20 Δevidence + 0,15 max(age, Δversion)"]
+    rank["rank_score = (1 − ρ) + 0,30 Jc + 0,20 Jr"]
+    qn{"query_norm trùng và ρ ≤ 0,25?"}
+    pt{"ρ ≤ 0,55?"}
+    reuse(["REUSE"])
+    patch(["PATCH"])
+    fullRisk(["FULL: risk_above_patch_threshold"])
+    pccDims[/"level, native_language, profile_epoch, intent, answer_target, evidence_hash, policy, kg, source, freshness, relation_path"/]
+    inp --> schema
+    schema -->|"Không"| fullSchema
+    schema -->|"Có"| reqDims
+    reqDims -->|"Không"| fullMissing
+    reqDims -->|"Có"| pcc
+    pccDims -.->|"các chiều cứng"| pcc
+    pcc -->|"Không"| fullPcc
+    pcc -->|"Có"| jac
+    jac -->|"Không"| fullOverlap
+    jac -->|"Có"| ttl
+    ttl -->|"Không"| fullStale
+    ttl -->|"Có"| scar --> rank --> qn
+    qn -->|"Có"| reuse
+    qn -->|"Không"| pt
+    pt -->|"Có"| patch
+    pt -->|"Không"| fullRisk
+    style scar fill:#DCCCFF,stroke:#874FFF
+    style reuse fill:#CDF4D3,stroke:#66D575
+    style patch fill:#FFE0C2,stroke:#FF9E42
+    style pcc fill:#FFECBD,stroke:#FFC943

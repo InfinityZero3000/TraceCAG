@@ -1,0 +1,61 @@
+erDiagram
+    direction LR
+    CACHE_ENTRY ||--|| CERTIFICATE : carries
+    CACHE_ENTRY ||--|| FINGERPRINT : has
+    CERTIFICATE ||--o{ DEPENDENCY_EVENT : lists
+    DEPENDENCY_EVENT }o--|| DEPENDENCY_TOKEN : checked_against
+    REVERSE_INDEX }o--o{ CACHE_ENTRY : points_to
+    L1_BUCKET }o--o{ CACHE_ENTRY : groups
+    L1_BUCKET ||--|| BUCKET_VERSION : versioned_by
+    CACHE_ENTRY {
+        string cacheKey PK "md5(scope, query, level, mode)"
+        string response
+        json retrievalTrace
+        json profileSnapshot
+        float createdAt
+        int ttl "1800 hoặc 3600 s"
+    }
+    CERTIFICATE {
+        int schemaVersion "3"
+        json requiredDimensions
+        string level
+        int profileEpoch
+        string intent
+        string evidenceHash
+        string policyVersion
+        string kgVersion
+        json patchableSlots
+        string factualProjectionHash
+        string provenanceProjectionHash
+    }
+    FINGERPRINT {
+        string queryNorm
+        string intent
+        string level
+        string nativeLanguage
+        json rootConcepts
+    }
+    DEPENDENCY_EVENT {
+        string key
+        string kind
+        string version
+        bool required
+    }
+    DEPENDENCY_TOKEN {
+        string key PK
+        string currentVersion
+    }
+    REVERSE_INDEX {
+        string dependencyKey PK "Redis v1:tracecag:reverse"
+        json artifactKeys
+    }
+    L1_BUCKET {
+        string bucket PK "md5 bí danh"
+        json candidateKeys
+    }
+    BUCKET_VERSION {
+        int nuGraph "GRAPH_SCHEMA_VERSION"
+        int nuPolicy "POLICY_SCHEMA_VERSION"
+        int nuProfile
+        float tRefresh "TTL 2 giờ"
+    }

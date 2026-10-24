@@ -1,0 +1,36 @@
+flowchart TD
+    start(["Yêu cầu của người học"])
+    inputNode["input_node: hồ sơ, lịch sử, epoch"]
+    gate{"cache_gate_node: reuse hoặc patch?"}
+    hitDone(["END: trả câu trong cache"])
+    subgraph kgd ["kg_diagnose_node (asyncio.gather)"]
+        kgExpand["kg_expand (Kuzu)"]
+        diagnose["diagnose (ModelGateway)"]
+        jit["JIT soft graph"]
+    end
+    overlay["Overlay khái niệm người học"]
+    route{"route_after_diagnosis"}
+    clarify["ask_clarify_node"]
+    native["vietnamese_node: gợi ý tiếng mẹ đẻ"]
+    retrieve["retrieve_node"]
+    generate["generate_node (IRCoT khi benchmark)"]
+    write[("Ghi cache + chứng chỉ")]
+    finish(["END"])
+    start --> inputNode --> gate
+    gate -->|"Có"| hitDone
+    gate -->|"Không: full"| kgExpand & diagnose & jit
+    kgExpand & diagnose & jit --> overlay --> route
+    route -->|"confidence < 0.5"| clarify
+    clarify --> finish
+    route -->|"xin tiếng mẹ đẻ, hoặc A1/A2 có lỗi"| native
+    native --> retrieve
+    route -->|"còn lại"| retrieve
+    retrieve --> generate
+    generate -->|"cache_policy = on"| write
+    write --> finish
+    generate -->|"cache tắt"| finish
+    style kgd fill:#C2E5FF,stroke:#3DADFF
+    style gate fill:#FFECBD,stroke:#FFC943
+    style hitDone fill:#CDF4D3,stroke:#66D575
+    style clarify fill:#D9D9D9,stroke:#B3B3B3
+    style native fill:#D9D9D9,stroke:#B3B3B3

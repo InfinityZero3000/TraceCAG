@@ -1,0 +1,10 @@
+{
+  "saved": "2026-10-18",
+  "tool": "Exa web_fetch_exa (arxiv.org abs pages, dl.acm.org); parallel-cli is not installed on this machine",
+  "purpose": "Metadata for three references added to pdf/TRACE-CAG.tex. Each page was fetched and title, author list and year read from it.",
+  "entries": [
+    {"key": "gutierrez2025hipporag2", "url": "https://arxiv.org/abs/2502.14802", "title": "From RAG to Memory: Non-Parametric Continual Learning for Large Language Models", "authors": ["Bernal Jiménez Gutiérrez", "Yiheng Shu", "Weijian Qi", "Sizhe Zhou", "Yu Su"], "year": 2025, "venue_per_earlier_source_file": "ICML 2025, PMLR 267:21497-21515 (research_20261014_hipporag2_standard_rag_recipe.json)"},
+    {"key": "izacard2022contriever", "url": "https://arxiv.org/abs/2112.09118", "title": "Unsupervised Dense Information Retrieval with Contrastive Learning", "authors": ["Gautier Izacard", "Mathilde Caron", "Lucas Hosseini", "Sebastian Riedel", "Piotr Bojanowski", "Armand Joulin", "Edouard Grave"], "year": 2022, "note": "arXiv v4 dated 2022-08-29; cited as arXiv only, journal venue not read from the page"},
+    {"key": "cormack2009rrf", "url": "https://doi.org/10.1145/1571941.1572114", "title": "Reciprocal rank fusion outperforms condorcet and individual rank learning methods", "authors": ["Gordon V. Cormack", "Charles L. A. Clarke", "Stefan Buettcher"], "year": 2009, "venue": "SIGIR '09: Proceedings of the 32nd International ACM SIGIR Conference on Research and Development in Information Retrieval", "doi": "10.1145/1571941.1572114", "note": "page range not read from the page, so omitted from the bibitem"}
+  ]
+}

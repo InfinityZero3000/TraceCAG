@@ -1,0 +1,180 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{booktabs,amsmath,microtype,xcolor}
+\usepackage[hidelinks]{hyperref}
+\usepackage{enumitem}
+\usepackage{listings}
+\lstset{basicstyle=\ttfamily\footnotesize,breaklines=true,frame=single,
+        backgroundcolor=\color{black!3},columns=fullflexible,xleftmargin=4pt}
+\title{\textbf{Building and Benchmarking TRACE-CAG Retrieval:\\An Engineering Record}}
+\author{Companion to ``Retrieval Gains Without Answer Gains'' \\
+\small LexiLingo AI Service, model-development}
+\date{30 September 2026}
+\begin{document}\maketitle
+
+\begin{abstract}
+\noindent This is the build-and-measure procedure behind the accompanying study:
+what to configure, in what order to measure it, which checks catch the failures
+we actually hit, and what each step costs. It is written to be followed, not
+read once. Every rule below exists because something went wrong without it.
+\end{abstract}
+
+\section{The configuration that matters}
+Three environment variables decide whether a retrieval experiment can measure
+anything at all. Get these wrong and no amount of analysis recovers.
+
+\begin{lstlisting}
+TRACECAG_EVIDENCE_BUDGET_BASE=5    # was 9  -- must be well below pool size
+TRACECAG_EVIDENCE_BUDGET_MAX=5     # was 10 -- pool is 10 (20 for MuSiQue)
+TRACECAG_RAPID_GRAPH_WEIGHT=3.0    # was 0.18 -- graph signal was swamped
+TRACECAG_USE_LEARNED_RANKER=false  # pin the ranker under test
+\end{lstlisting}
+
+\paragraph{Budget against pool size.} If the budget reaches the pool size, the
+reader receives every candidate and the ranker cannot express anything. We ran
+in that state: all three rankers scored all-support $=100\%$, exact match agreed
+to within one question in 64, and four days of benchmark output said nothing
+about retrieval. \textbf{Check before every run:}
+
+\begin{lstlisting}
+budget < pool_size * 0.6      # 5 of 10, 12 of 20
+\end{lstlisting}
+
+The same setting is also bad for accuracy, not only for measurement: F1 peaks at
+five passages and falls 3.3 points by eight, while retrieval recall keeps
+rising. Nine to ten sat past the peak.
+
+\paragraph{Graph weight.} The blend was $s_{\text{lex}}$ at weight $1.0$ plus
+$\lambda_g s_{\text{graph}}$ at $0.18$, against a baseline that gave its graph
+term $0.46$ of $0.82$. Sweep $\lambda_g$ on a log grid to the point of
+saturation --- ours peaks at $3$--$5$ and is flat to $50$ --- and take the low end
+of the plateau so the lexical term still contributes.
+
+\section{Measurement order}
+Run these in order. Each stage is cheaper than the one after it and can veto it.
+
+\paragraph{Stage 0 --- provenance, free.} Confirm the knowledge-graph snapshot
+hash is pinned and that its content matches the benchmark. Query the store
+directly:
+\begin{lstlisting}
+MATCH (n:Concept) WHERE n.id STARTS WITH 'concept:benchmark.' RETURN count(n)
+\end{lstlisting}
+Ours returned \texttt{0} of \texttt{4280}: the pinned snapshot held the product
+ontology and none of the benchmark's entities. Separately, an \emph{alternative}
+snapshot covered 100\% of the gold titles --- because the seeding script had
+written 53 of 53 gold answers in as nodes, plus 112 \texttt{answer\_for} and 236
+\texttt{co\_evidence} edges. Either snapshot would have produced a number; one
+measures nothing and the other measures an oracle.
+
+\textbf{Rule: the graph must be derivable from passages a live system can
+retrieve.} Entities from every passage including distractors; edges from
+entity-to-passage containment; never the answer field, never the supporting-fact
+labels. Lock it with a test that uses a gold answer appearing in \emph{no}
+passage --- if it shows up as a node, the seeder read the label.
+
+\paragraph{Stage 1 --- retrieval sweeps, free.} \texttt{all\_support@k} and
+\texttt{answer\_in\_context@k} are computed from passage text with no model call.
+Roughly one hundred configurations over 628 questions cost zero tokens and a few
+minutes. Do all hyper-parameter search here.
+
+Prefer \texttt{all\_support@k} to \texttt{recall@k}: recall averages over hops
+and awards $0.5$ to a two-hop question that is in fact unanswerable.
+
+\paragraph{Stage 2 --- reader runs, expensive.} Only after Stage 1 has chosen a
+configuration. Budget roughly 95 observations/hour at our throughput; a
+three-mode run of $n=150$ is about 450 observations.
+
+\section{Splits and fairness}
+\paragraph{Deterministic split, fixed before any sweep.}
+\begin{lstlisting}
+dev/test by sha256(question_id) % 2
+\end{lstlisting}
+Never look at \textsc{test} until the configuration is frozen. Score it once.
+
+\paragraph{Tune the baseline with the same budget.} This is the easiest place to
+fool yourself. We swept our own method over 54 configurations; had we compared
+that against the baseline at its defaults, we would have reported a win that was
+really a difference in effort. Giving the PPR baseline an equally sized grid (36
+configurations) moved it from $0.666$ to $0.738$ mean answer-in-context ---
+most of the apparent margin. Report against the \emph{tuned} baseline.
+
+\paragraph{Pair everything.} Same seed, same question sample, per-question
+scores, $10{,}000$-resample paired bootstrap. Call nothing a win unless the
+$95\%$ interval excludes zero. At $n=150$ none of our answer-level differences
+did; we needed $n \approx 600$ for the effect size we observed.
+
+\section{Checks that caught real failures}
+\begin{enumerate}[leftmargin=*]
+\item \textbf{Union the metric keys when averaging.} Indexing every row by the
+first row's keys raised \texttt{KeyError} the moment one sample lacked a gold
+span --- at the summary step, after the whole run's tokens were spent.
+\item \textbf{Exclude yes/no questions from \texttt{answer\_in\_context}.} The
+string never appears in a passage, so every boolean question scored zero however
+well the reader reasoned. 9--25\% of these datasets.
+\item \textbf{Report exact match split by answer type.} Guessing a yes/no
+question already scores $0.5$. Pooled EM overstated extractive ability by up to
+14 points.
+\item \textbf{Report the window size next to any @$k$ metric.} With a 6-item
+window, \texttt{precision@10} divides by 6; it is P@window, not P@10.
+\item \textbf{Position-indexed transforms must not sit downstream of a
+reordering step.} Our context compressor clips from rank 3; applied after a
+reorder, it clipped whatever the reorder had just promoted. Our first reordering
+measurement was confounded by exactly this.
+\item \textbf{Check the ranker's reported score explains its own order.} Ours
+records the pre-selection fusion score, while the order comes from a
+coverage-constrained selector --- so the trace looks unsorted and is not.
+\end{enumerate}
+
+\section{Reading the result}
+Stratify before believing an aggregate. Ours moved against a system that was
+better in every stratum:
+
+\begin{center}\small
+\begin{tabular}{lrrrrr}
+\toprule
+Ranker & $n$ with ctx & EM $\mid$ ctx & $n$ without & EM $\mid$ no ctx & EM total \\
+\midrule
+PPR baseline & 54 & 0.574 & 96 & 0.417 & \textbf{0.473} \\
+Bridge graph & 80 & \textbf{0.613} & 70 & 0.300 & 0.467 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Better in the stratum that has evidence, more questions in it, lower total. The
+reader answers $40\%$ unaided, so evidence for those is worth nothing, and the
+better retriever's residual is a harder sample. \textbf{Always report the reader's
+no-evidence floor.} Without it a retrieval gain looks like a system gain.
+
+\section{What to ship, and what not to}
+\begin{itemize}[leftmargin=*]
+\item \textbf{Ship:} budget $9{\to}5$, $\lambda_g\ 0.18{\to}3.0$. Configuration
+only, no code.
+\item \textbf{Ship:} the leak-free graph seeder and its invariant test.
+\item \textbf{Do not ship:} ACAC. Trimming to anchor closure costs $2.5$ F1 and
+is no better than a constant budget of the same size; reordering costs $3.0$ F1
+with the retrieved set held identical.
+\item \textbf{Do not ship:} anchor-diverse bridge seeding, multi-hop bridge
+propagation. Both measured at exactly $+0.0\%$.
+\end{itemize}
+
+\section{Costs}
+\begin{center}\small
+\begin{tabular}{lrr}
+\toprule
+Stage & Tokens & Wall clock \\
+\midrule
+Graph provenance audit           & 0 & minutes \\
+Retrieval sweep, $\sim$100 configs, 628 questions & 0 & $\sim$20 min \\
+Reader run, $n=150$, one mode    & $\sim$120k & $\sim$25 min \\
+Reader run, $n=150$, three modes & $\sim$360k & $\sim$70 min \\
+Full MuSiQue $n=500$, three modes & $\sim$1.9M & $>$25 h, exceeded daily quota \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The last row is why Stage 1 exists. A single full-scale reader run costs more
+than the entire hyper-parameter search that chooses what to run.
+
+\end{document}

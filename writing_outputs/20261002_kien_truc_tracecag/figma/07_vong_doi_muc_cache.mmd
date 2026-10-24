@@ -1,0 +1,25 @@
+stateDiagram-v2
+    direction LR
+    Generated: Đã sinh câu trả lời
+    Discarded: Không lưu
+    Evicted: Bị xoá
+    Expired: Hết hạn
+    Unservable: Còn trong cache nhưng không được phục vụ
+    [*] --> Generated
+    Generated --> Discarded: cache tắt hoặc câu dự phòng
+    Generated --> Cached: _write_cache_entry
+    state Cached {
+        L0Only: Chỉ ở L0
+        Promoted: Ở L0 và bucket L1
+        [*] --> L0Only: không PCC-stable
+        [*] --> Promoted: PCC-stable
+        L0Only --> L0Only: phục vụ REUSE
+        Promoted --> Promoted: phục vụ REUSE hoặc PATCH
+    }
+    Cached --> Evicted: invalidate_dependency hoặc bucket hết hạn
+    Cached --> Unservable: token phụ thuộc đổi
+    Cached --> Expired: hết TTL 30 hoặc 60 phút
+    Unservable --> Expired: hết TTL
+    Discarded --> [*]
+    Evicted --> [*]
+    Expired --> [*]

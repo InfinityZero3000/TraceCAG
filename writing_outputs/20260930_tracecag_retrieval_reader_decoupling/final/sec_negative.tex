@@ -1,0 +1,40 @@
+\label{sec:negative}
+Four ideas were designed, implemented and measured at no effect or a negative
+one. We report them because the record of what does not work on this pool is the
+more transferable part of the study, and because each was plausible enough that
+someone else will otherwise spend the same week.
+
+\paragraph{Anchor-diverse bridge seeding (no effect).} The bridge score seeds
+from the two highest-scoring passages by lexical overlap. For a two-hop question
+whose two best lexical matches concern the same entity --- a page and its own
+discography, a common pattern --- both seeds land on one hop and the bridge has
+nothing to anchor the other. We reseeded to cover \emph{distinct} query anchors,
+the same coverage-as-constraint argument the selector already makes one stage
+later. Measured change: $+0.0\%$, on all three datasets at every budget. The
+selector's own anchor constraint runs afterwards and dominates; the seeding was
+redundant with it. Reverted.
+
+\paragraph{Multi-hop bridge propagation (no effect).} The bridge score inspects
+direct adjacency only, expressing a one-hop bridge, while MuSiQue is 2--4 hops
+and the PPR baseline diffuses over two rounds. We implemented $h$-hop
+propagation with decay. Results for $h=1,2,3$ were identical to three decimal
+places (MuSiQue \textsc{dev} answer-in-context $0.532$ in all three). Under
+max-propagation a two-hop path cannot exceed the one-hop value from a
+better-scoring seed, so the extra hops never win a maximum. Reverted.
+
+\paragraph{Bridge-closure as a confidence certificate (signal too weak).} If the
+selected set covers every anchor and those passages are connected in the bridge
+graph, the reasoning chain is closed --- a certificate a PPR score cannot
+produce. We hoped it would predict correctness and gate an adaptive policy. It
+separates evidence presence ($0.597$ vs $0.478$ answer-in-context) but barely
+separates correctness: EM $0.519$ closed against $0.478$ open for the bridge
+ranker, and $0.519$ against $0.524$ --- no signal at all --- for PPR. We declined
+to build a policy on a four-point difference.
+
+\paragraph{A note on one of our own measurements.} The first run of the
+reordering component showed $-3.6$ F1. That number was confounded: reordering
+had been applied before the snippet compression, whose threshold is a rank
+index, so reversing the list moved the strongest passage into the truncation
+zone. Section~\ref{sec:results} reports the corrected measurement. We mention it
+because the confound is easy to reproduce in any pipeline where a
+position-indexed transform sits downstream of a reordering step.

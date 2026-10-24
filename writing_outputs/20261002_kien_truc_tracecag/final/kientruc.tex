@@ -1,0 +1,444 @@
+\documentclass[11pt,a4paper]{article}
+% Computer Modern + T1 DROPS every Vietnamese diacritic: "Kiến trúc" rendered
+% as "Kin trúc". Tectonic runs XeTeX, so fontspec with a Unicode system font is
+% the fix; babel's vietnamese option does not supply the glyphs.
+\usepackage{fontspec}
+\setmainfont{Times New Roman}
+\setmonofont{Menlo}[Scale=0.86]
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{booktabs,graphicx,amsmath,amssymb,microtype,xcolor,longtable}
+\usepackage[hidelinks]{hyperref}\usepackage{caption}
+\captionsetup{font=small,labelfont=bf}
+\usepackage{listings}
+\lstset{basicstyle=\ttfamily\scriptsize,breaklines=true,frame=single,
+        backgroundcolor=\color{black!3},columns=fullflexible,xleftmargin=3pt}
+\usepackage{enumitem}
+\setlist{itemsep=1pt,topsep=3pt}
+% Identifiers break after underscores; otherwise long names overrun the margin.
+\newcommand{\codeus}{\textunderscore\allowbreak}
+\newcommand{\code}[1]{{\small\ttfamily\let\_\codeus #1}}
+\emergencystretch=2em
+
+\title{\textbf{Kiến trúc TRACE-CAG}\\[2pt]
+\large Hệ thống đang vận hành ra sao --- luồng, cơ chế, nghiệp vụ}
+\author{Tài liệu nội bộ · LexiLingo \code{ai-service}}
+\date{22 tháng 10, 2026 (đối chiếu lại với mã nguồn; bản đầu 2/10/2026)}
+
+\renewcommand{\abstractname}{Tóm tắt}
+\renewcommand{\figurename}{Hình}
+\renewcommand{\refname}{Tài liệu tham khảo}
+\begin{document}\maketitle
+
+\begin{abstract}
+\noindent Tài liệu này mô tả hệ thống \emph{như nó đang chạy}, đọc trực tiếp từ
+mã nguồn (\code{ai-service/api/}\allowbreak\code{services/trace\_cag/} và bộ benchmark trong
+\code{model-development/}\allowbreak\code{benchmark/}) chứ không từ bài báo. Mục tiêu: sau khi
+đọc, bạn trả lời được ba câu --- một yêu cầu đi qua những đâu, cái gì quyết
+định tái dùng hay tính lại, và đường truy hồi nào sinh ra con số benchmark.
+Tài liệu \emph{không} chứa số kết quả; số chuẩn nằm ở \code{docs/TRACE\_CAG.md}
+và \code{RUN\_INDEX.md}.
+\end{abstract}
+
+\section{Hệ thống này giải quyết việc gì}
+
+LexiLingo là ứng dụng học ngôn ngữ. TRACE-CAG (\emph{Traceable Cache-Augmented
+Generation}) là tầng AI trả lời người học, có \textbf{bám bằng chứng}
+(grounded).
+
+Vấn đề nghiệp vụ: gọi LLM thì \emph{đắt và chậm}, nhưng câu trả lời cũ
+\emph{không phải lúc nào cũng còn dùng được}. Trình độ người học đổi (A2 lên
+B1), giáo trình cập nhật, đồ thị tri thức đổi phiên bản --- lúc đó câu trả lời
+cũ thành sai. Đóng góp lõi của TRACE-CAG là một \textbf{bộ điều khiển tái dùng
+có chứng nhận}: mỗi kết quả lưu trong cache mang một chứng chỉ $\kappa$ (các
+chiều trạng thái bắt buộc, danh sách phụ thuộc kèm phiên bản, slot được phép
+vá, hash nguồn). Từ chứng chỉ đó hệ thống trả lời được: vì sao câu này được
+phục vụ lại, nó phụ thuộc vào gì, và đổi một phụ thuộc thì phải loại những gì.
+``Traceable'' là nghĩa của chữ TRACE; nó không phải viết tắt từng chữ cái.
+
+Truy hồi lai + IRCoT (\S\ref{sec:retrieve}) là lớp \emph{chất lượng} hỗ trợ,
+không phải lõi: đường dựng lại mua độ chính xác, bộ điều khiển tái dùng mua chi
+phí và tốc độ.
+
+\section{Luồng một yêu cầu}
+
+Hệ thống là một đồ thị LangGraph (\code{graph.py}, \code{TraceCAGPipeline}).
+Đồ thị đăng ký chín nút, nhưng \code{kg\_expand\_node} và \code{diagnose\_node}
+không có cạnh nào: chúng chỉ chạy \emph{bên trong} \code{kg\_diagnose\_node}.
+Đường thực tế có bảy nút.
+
+\begin{figure}[ht]\centering
+\includegraphics[width=\linewidth]{figures/f1_luong.png}
+\caption{Bảy nút trên đường chạy. Đường ngắn nhất là \code{input} $\to$
+\code{cache\_gate} $\to$ END. Định tuyến sau chẩn đoán do
+\code{route\_after\_diagnosis} (\code{edges.py:30}) quyết định.}
+\end{figure}
+
+\begin{description}[leftmargin=1.4cm,style=nextline]
+\item[\code{input\_node}] Lấy hồ sơ người học và lịch sử hội thoại (song song,
+  từ Redis); khi \code{LEARNER\_STATE\_MODE} bật thì lấy thêm \emph{epoch}
+  trạng thái người học từ backend. Không lấy được epoch thì hồ sơ được đánh dấu
+  \code{\_learner\_state\_available = False} --- cổng cache sẽ đọc cờ này.
+\item[\code{cache\_gate\_node}] \textbf{Nút quan trọng nhất}. Thử L0 rồi L1;
+  quyết định \textsc{reuse} hoặc \textsc{patch} thì trả ngay và \emph{kết thúc}
+  (\code{check\_cache\_hit}) --- không truy hồi, không gọi LLM. Ngược lại
+  (\textsc{full}) đi tiếp. Chi tiết ở \S\ref{sec:cache}.
+\item[\code{kg\_diagnose\_node}] Chạy \emph{song song} (\code{asyncio.gather})
+  ba việc độc lập: \code{kg\_expand} (mở rộng đồ thị tri thức Kuzu),
+  \code{diagnose} (chẩn đoán lỗi ngữ pháp qua ModelGateway, có luật dự phòng)
+  và \code{\_jit\_graph\_extract\_node} (trích một ``soft graph'' gọn từ câu
+  hỏi). Xong thì nạp \emph{overlay khái niệm} của người học từ backend.
+\item[Định tuyến] \code{diagnosis\_confidence} $< 0.5$ $\to$
+  \code{ask\_clarify\_node}; người học xin giải thích bằng tiếng mẹ đẻ, hoặc
+  trình độ A1/A2 \emph{và} có lỗi $\to$ \code{vietnamese\_node}; còn lại $\to$
+  \code{retrieve\_node}.
+\item[\code{vietnamese\_node}] Sinh một \emph{gợi ý ngắn bằng tiếng mẹ đẻ}
+  (không phải ``nhánh cho câu hỏi tiếng Việt''), rồi \emph{luôn} đi tiếp sang
+  \code{retrieve\_node}.
+\item[\code{ask\_clarify\_node}] Hỏi lại thay vì đoán; đi thẳng tới END,
+  \emph{không} qua \code{generate}.
+\item[\code{retrieve\_node}] Truy hồi và chọn bằng chứng (\S\ref{sec:retrieve}).
+\item[\code{generate\_node}] Gọi LLM trên bằng chứng đã chọn; với benchmark
+  multi-hop, đây là nơi chạy IRCoT. Khi \code{cache\_policy = "on"} nó
+  \textbf{ghi} kết quả vào cache (\S\ref{sec:write}).
+\end{description}
+
+\section{Bộ điều khiển tái dùng --- trái tim của hệ thống}
+\label{sec:cache}
+
+\begin{figure}[ht]\centering
+\includegraphics[width=\linewidth]{figures/f2_cache.png}
+\caption{Cổng cache. L0 và L1 khác nhau ở cách \emph{tìm} ứng viên; cả hai
+dùng chung một bộ kiểm chứng chỉ (\code{decide\_l1\_reuse}) và một lần kiểm lại
+phụ thuộc trước khi phục vụ.}
+\end{figure}
+
+\subsection{Ba lối ra sớm trước khi tra cache}
+\code{cache\_gate\_node} (\code{cache\_utils.py:1063}) trả \textsc{full} ngay,
+không đọc cache, khi: (i) \code{cache\_policy} khác \code{"on"} --- \textbf{mọi
+nhánh đo F1 của benchmark đều tắt cache}, trừ các nhánh có hậu tố
+\code{\_cached}; (ii) \code{LEARNER\_STATE\_MODE} bật, có \code{user\_id} nhưng
+không có epoch người học (\code{learner\_epoch\_unavailable}); (iii) có
+\code{user\_id} nhưng không dựng được phạm vi người dùng vì thiếu bí mật
+(\code{user\_cache\_scope\_unavailable}). Hai điều sau bảo vệ quyền riêng tư:
+không bao giờ phục vụ câu của người này cho người khác.
+
+\subsection{L0 --- tra theo khoá trùng khít}
+Khoá băm (\code{\_build\_cache\_key}, \code{cache\_utils.py:620}):
+\begin{lstlisting}
+md5( user_scope || query.strip().lower() || level [|| benchmark_mode] )
+user_scope = HMAC-SHA256(SECRET_KEY, user_id)[:24]     # "" if anonymous
+\end{lstlisting}
+\code{benchmark\_mode} có mặt để hai nhánh benchmark trả lời cùng câu hỏi từ
+bằng chứng khác nhau không dùng chung một mục cache.
+\textbf{Trúng khoá L0 chưa phải là được phục vụ}: mục tìm được vẫn qua đúng bộ
+kiểm chứng chỉ và lần kiểm lại phụ thuộc như L1 (dưới đây). L0 cũng có thể ra
+\textsc{patch}, không chỉ \textsc{reuse}.
+
+\subsection{L1 --- tra theo bucket trạng thái}
+Thay vì băm chuỗi câu hỏi, L1 băm \emph{bucket} từ (câu hỏi, trình độ, ý định
+suy ra trước chẩn đoán, epoch hồ sơ, lịch sử) cùng vài bí danh
+(\code{\_build\_l1\_bucket\_aliases}). Trước khi đọc, mỗi bucket được kiểm phiên
+bản (\code{\_bucket\_version\_valid}): lệch phiên bản schema đồ thị, phiên bản
+chính sách, epoch hồ sơ, hoặc quá 2 giờ thì bucket bị \emph{xoá} cùng mọi mục
+của nó. Mỗi ứng viên còn lại được chấm bằng bộ kiểm chứng chỉ; chọn ứng viên có
+\code{rank\_score} $= (1-\rho) + 0.30\,J_{\text{concept}} + 0.20\,J_{\text{relation}}$
+cao nhất.
+
+\subsection{Bộ kiểm chứng chỉ (\code{decide\_l1\_reuse}, \code{l1\_state\_cache.py:101})}
+
+\paragraph{Cửa 0 --- chứng chỉ đầy đủ.} Chứng chỉ phải đúng schema phiên bản 3.
+Các chiều \emph{bắt buộc} luôn gồm \code{intent}, \code{level},
+\code{profile\_epoch}, \code{policy\_version}, \code{kg\_version},
+\code{answer\_target}; cộng thêm \code{evidence\_hash}, \code{source\_version},
+\code{freshness\_class}, \code{relation\_path}, \code{native\_language} khi
+chúng có giá trị lúc ghi. Thiếu bất kỳ chiều bắt buộc nào ở một trong hai bên
+là \textsc{full}.
+
+\paragraph{Cửa 1 --- PCC: ràng buộc CỨNG.} Lệch bất kỳ chiều nào dưới đây là
+loại thẳng (\code{l1\_state\_cache.py:132}--159): \code{level},
+\code{native\_language}, \code{profile\_epoch}, \code{intent},
+\code{answer\_target}, \code{evidence\_hash}, \code{policy\_version},
+\code{kg\_version}, \code{source\_version}, \code{freshness\_class},
+\code{relation\_path}. Thêm: Jaccard khái niệm phải $\ge 0.50$ và ứng viên
+chưa hết TTL.
+
+\paragraph{Cửa 2 --- SCAR: rủi ro có trọng số.} Qua được PCC thì tính
+\begin{equation}
+\rho = 0.20\,\delta_{\text{intent}} + 0.30\,(1-J_{\text{concept}})
+     + 0.15\,(1-J_{\text{relation}}) + 0.20\,\delta_{\text{evidence}}
+     + 0.15\,\max(\text{age},\ \delta_{\text{version}})
+\label{eq:scar}
+\end{equation}
+với $J$ là hệ số Jaccard, $\delta \in \{0,1\}$ là cờ lệch, \emph{age} là tỷ lệ
+tuổi trên TTL, $\delta_{\text{version}}$ bật khi lệch một trong epoch hồ sơ /
+chính sách / KG / nguồn / độ tươi. Ngưỡng (đọc từ
+\code{TRACECAG\_PCC\_TAU\_REUSE} / \code{\_TAU\_PATCH}, bộ chọn hồ sơ thích ứng
+có thể ghi đè):
+\[
+\rho \le 0.25 \text{ và \code{query\_norm} trùng khít} \Rightarrow \textsc{reuse}, \qquad
+\rho \le 0.55 \Rightarrow \textsc{patch}, \qquad
+\text{còn lại} \Rightarrow \textsc{full}.
+\]
+
+\paragraph{Cửa 3 --- kiểm lại phụ thuộc ngay trước khi phục vụ.}
+\code{recheck\_dependency\_snapshot} (\code{invalidation.py}) so phiên bản của
+từng phụ thuộc bắt buộc ghi trong chứng chỉ với token hiện hành. Token đã đổi
+(\code{snapshot\_changed\_before\_serve}) hoặc không còn
+(\code{dependency\_token\_unavailable}) là \textsc{full}.
+
+\subsection{\textsc{Patch} làm đúng hai việc, và phải chứng minh được}
+\code{\_patch\_response} chỉ sửa hai \emph{slot không chứa sự kiện}: thay nhãn
+trình độ dạng ``\code{(A2)}'' thành trình độ hiện tại, và nối thêm dòng
+``\code{(Also related: …)}'' liệt kê khái niệm mới (chỉ khái niệm thật tiền tố
+\code{concept:}/\code{intent:}, không bao giờ token từ vựng). Ba điều kiện:
+\begin{enumerate}[leftmargin=*]
+\item phần đã đổi (\code{concepts}, \code{query}) nằm trọn trong
+  \code{patchable\_slots} mà chứng chỉ \emph{khai báo} (\code{\_patch\_allowed});
+\item \textbf{hậu điều kiện}: hash phần sự kiện (câu trả lời bỏ hai slot) và
+  hash phần nguồn (\code{item\_id}, \code{title} của trace) phải y như lúc ghi
+  (\code{\_patch\_postconditions\_hold}); sai thì \textsc{full};
+\item nhánh benchmark cho phép vá (\code{enable\_patch}).
+\end{enumerate}
+\noindent Hệ quả cần biết: \code{patchable\_slots} hiện chỉ đến từ trạng thái
+khai báo của benchmark (\code{benchmark\_metadata.\_tracecag\_state}), nên
+\textbf{trong chat production \textsc{patch} không bao giờ được phép} --- chỉ
+có \textsc{reuse} hoặc \textsc{full}. Và vì \code{level} lệch đã bị PCC loại,
+slot nhãn trình độ trên thực tế không được dùng tới.
+
+\subsection{Ghi và vô hiệu hoá}
+\label{sec:write}
+\paragraph{Ghi.} \code{generate\_node} gọi \code{\_write\_cache\_entry} khi
+\code{cache\_policy = "on"} (và không phải câu trả lời dự phòng an toàn). Mục
+lưu gồm câu trả lời, trace bằng chứng và chứng chỉ $\kappa$; TTL 3.600 s nếu
+lượt có lỗi ngữ pháp, 1.800 s nếu không. Mục luôn vào L0 (bộ nhớ trong tiến
+trình, và Redis \code{v1:resp:<key>} khi có). Chỉ được \emph{đưa lên L1} khi
+\code{\_is\_pcc\_stable}: câu $\ge 3$ từ, và hoặc có khái niệm khai báo (benchmark),
+hoặc \code{diagnosis\_confidence} $\ge 0.70$ kèm khái niệm từ
+\code{kg\_expand} hay nguyên nhân gốc từ chẩn đoán.
+
+\paragraph{Vô hiệu hoá theo phụ thuộc.} Lúc ghi, mỗi phụ thuộc trong chứng chỉ
+được nối vào một \emph{chỉ mục ngược} (phụ thuộc $\to$ các mục dùng nó; trong
+bộ nhớ và Redis). \code{invalidate\_dependency(key, version)} công bố token
+mới và xoá đúng các mục phụ thuộc vào \code{key}, không đụng phần còn lại.
+Muốn loại \emph{mọi} mục sau một lần sửa KG hay đổi prompt thì tăng
+\code{GRAPH\_SCHEMA\_VERSION} / \code{POLICY\_SCHEMA\_VERSION} trong
+\code{dependencies.py} (hiện cùng là 2) --- một nguồn duy nhất cho cả cổng
+cứng lẫn hệ phụ thuộc.
+
+\section{Truy hồi: hai đường khác nhau}
+\label{sec:retrieve}
+
+\code{retrieve\_node} (\code{retrieve.py}) có hai đường tách hẳn, chọn theo việc
+trạng thái có mang ứng viên benchmark hay không
+(\code{\_build\_benchmark\_candidates}). Đọc nhầm đường là nguồn hiểu sai lớn
+nhất về hệ thống.
+
+\begin{figure}[ht]\centering
+\includegraphics[width=\linewidth]{figures/f3_retrieve.png}
+\caption{Trên: chat production. Dưới: benchmark ở chế độ \code{corpus} ---
+truy hồi lai nằm trong bộ benchmark, \code{retrieve\_node} chỉ xếp lại và chọn
+cửa sổ, IRCoT chạy trong bước sinh.}
+\end{figure}
+
+\subsection{Đường production (chat)}
+\begin{enumerate}[leftmargin=*]
+\item \textbf{Tầng 1 --- cục bộ đồ thị}: nguyên nhân gốc từ chẩn đoán và nút KG
+  (\code{TRACECAG\_KG\_TOPK} = 8, ngân sách ngữ cảnh 160 token).
+\item \textbf{Tầng 2 --- vector}, chạy \emph{song song} với tầng 1:
+  \code{RetrievalServiceV3} (độ trung tâm + cộng đồng trên KG), dự phòng
+  MiniLM; tối đa 5 kết quả, ngân sách 80 ms (quá thì huỷ).
+\item \textbf{Tầng 3 --- tri thức ngoài} (\code{query\_l2}, timeout 5 s) khi có
+  dưới 3 bằng chứng hoặc câu hỏi mang tín hiệu thời sự (``hôm nay'',
+  ``latest'', ``tin tức''…).
+\item \textbf{Hợp nhất}: $s = 0.5\,\frac{1}{1+\text{depth}} + 0.3\,s_{\text{vec}}
+  + 0.2\,e^{-0.01\,\Delta t}$; sau đó trộn với bộ xếp hạng học trực tuyến
+  (\code{TRACECAG\_RANKER\_BLEND} = 0.42) và overlay trạng thái khái niệm của
+  người học (\code{LEARNER\_STATE\_MODE} \code{read}/\code{primary}).
+\item \textbf{Cửa sổ}: \code{\_compute\_evidence\_budget} =
+  \code{TRACECAG\_EVIDENCE\_BUDGET\_BASE} (5) cộng theo độ phức tạp câu hỏi,
+  trần \code{TRACECAG\_EVIDENCE\_BUDGET\_MAX} (9).
+\end{enumerate}
+
+\subsection{Đường benchmark (chế độ \code{corpus})}
+\paragraph{Truy hồi lai (trong bộ benchmark, \code{tracecag\_bench/corpus.py}).}
+\code{HybridRetriever}: BM25 + MiniLM dense, hợp nhất bằng RRF ($k = 60$, độ
+sâu $\max(5k, 50)$), rồi cross-encoder
+\code{ms-marco-MiniLM-L-6-v2} xếp lại 50 đầu (\code{TRACECAG\_RERANK}, mặc
+định bật). Kho là \emph{toàn bộ} đoạn của bộ dữ liệu, không phải pool riêng
+từng câu: chế độ \code{candidate\_pool} cũ đã bị thay vì pool luôn chứa đủ đoạn
+hỗ trợ, nên nó không đo truy hồi. Danh sách 50 đoạn (\code{shortlist}) được đưa
+vào pipeline kèm thứ hạng của retriever.
+
+\paragraph{Xếp lại (\code{\_rank\_benchmark\_candidates}).} Nhánh chọn
+\code{ranker}:
+\begin{itemize}[leftmargin=*]
+\item \code{flat}: \textbf{giữ nguyên thứ tự retriever} (điểm $= 1 -
+  \text{hạng}/n$). Đây là ranker của mọi nhánh chính, kể cả cấu hình có F1 cao
+  nhất.
+\item \code{graph} (nhánh \code{tracecag}): điểm nền từ vựng ($\max$ của tám tổ
+  hợp tuyến tính) cộng \emph{bridge graph} dựng tại chỗ (cạnh $A \to B$ khi thân
+  $A$ nhắc tiêu đề $B$: 1.0 nếu nguyên văn, 0.4 nếu chồng lấp token), lan
+  truyền ``memory'' hai vòng, và các thưởng phủ anchor/tiêu đề; trọng số đồ thị
+  $\lambda_g$ = \code{TRACECAG\_RAPID\_GRAPH\_WEIGHT} (0.18).
+\item \code{memory}: chủ yếu điểm lan truyền.
+\end{itemize}
+
+\paragraph{Chọn cửa sổ (\code{\_select\_diverse\_multihop\_evidence}).} Cỡ cửa sổ
+do \emph{nhánh} khai báo (\code{ModeSpec.window}, mặc định 5) và thắng mọi biến
+môi trường, để hai nhánh đem so luôn đọc cùng số đoạn. Pha 1 \emph{bảo đảm}
+mỗi anchor của câu hỏi có một đoạn phủ (ràng buộc, không phải ưu tiên); pha 2
+lấp chỗ còn lại theo kiểu MMR (liên quan, phủ anchor mới, trừ trùng tiêu đề);
+cuối cùng sắp theo điểm. Từ đoạn thứ ba trở đi chỉ đưa \emph{trích đoạn} liên
+quan. Bộ xếp hạng học trực tuyến bị tắt trong benchmark vì nó làm kết quả phụ
+thuộc thứ tự câu hỏi.
+
+\paragraph{IRCoT (trong \code{generate\_node}, \code{qa\_generation.py:840}).}
+Chỉ chạy khi nhánh khai báo \code{enable\_ircot}. Một lần gọi LLM ngắn
+(\code{ircot\_reason}) nêu \emph{thực thể cầu nối} cần tra tiếp; thực thể đó
+làm truy vấn cho lần truy hồi thứ hai --- trên toàn kho nếu
+\code{ircot\_corpus}, ngược lại trên shortlist --- và
+\code{ircot\_bridge\_k} đoạn được nối vào ngữ cảnh, lặp \code{ircot\_rounds}
+vòng. Lần gọi này tốn token thật và được ghi vào sổ usage
+(\code{retrieval\_meta.llm\_usage}).
+
+\paragraph{Cấu hình chính hiện tại.} \code{rag\_topk\_ircot\_think\_guess\_cx}
+= ranker \code{flat}, cửa sổ 5, IRCoT cầu nối trên toàn kho, reader suy luận
+mức \code{low}, không cho trả lời ``unknown'', cache tắt. Bản
+\code{\_cached} của nó bật cache L0/L1 có chứng nhận để đo cả ba trục trên cùng
+một hệ thống. Reader: \code{qwen/qwen3.8-27b} qua Groq.
+
+\section{Những điểm dễ hiểu nhầm nhất}
+
+\begin{enumerate}[leftmargin=*]
+\item \textbf{Cấu hình có F1 cao nhất không dùng bridge graph.} Nó dùng ranker
+  \code{flat}; chất lượng đến từ truy hồi lai + cross-encoder và IRCoT.
+  ``Graph'' trong ranker \code{graph} là bridge graph dựng tại chỗ từ đoạn văn,
+  không phải Kuzu --- đường benchmark bỏ qua hẳn \code{RetrievalServiceV3} và
+  các tầng KG/vector/ngoài.
+\item \textbf{Trúng khoá L0 $\neq$ được phục vụ.} L0 chỉ là cách tìm ứng viên;
+  chứng chỉ và lần kiểm lại phụ thuộc vẫn có thể từ chối.
+\item \textbf{\textsc{patch} không viết lại nội dung, và production không vá.}
+  Nó chỉ chạm hai slot không chứa sự kiện, phải giữ nguyên hash sự kiện và hash
+  nguồn; slot vá chỉ được khai báo trong benchmark.
+\item \textbf{Hai ngân sách khác nhau.} Cửa sổ bằng chứng (\code{window} trong
+  benchmark, \code{EVIDENCE\_BUDGET} trong chat) là số đoạn đưa cho LLM;
+  \code{TRACECAG\_KG\_TOPK} là số nút KG --- không liên quan nhau.
+\item \textbf{\code{total\_tokens} của một quan sát không phải toàn bộ chi
+  phí.} Nó chỉ tính lần gọi reader; lần gọi IRCoT và gọi lại nằm trong sổ usage.
+\end{enumerate}
+
+\section{Biến môi trường và tham số nhánh}
+
+\begin{center}\small
+\begin{tabular}{llp{6.6cm}}
+\toprule
+Tham số & Mặc định & Tác dụng \\
+\midrule
+\code{TRACECAG\_PCC\_TAU\_REUSE} / \code{\_PATCH} & 0.25 / 0.55 & ngưỡng $\rho$ \\
+\code{TRACECAG\_RERANK} & bật & cross-encoder sau RRF (benchmark) \\
+\code{TRACECAG\_RAPID\_GRAPH\_WEIGHT} & 0.18 & $\lambda_g$, chỉ ranker \code{graph} \\
+\code{TRACECAG\_EVIDENCE\_BUDGET\_BASE} / \code{\_MAX} & 5 / 9 & cửa sổ chat; benchmark dùng \code{window} \\
+\code{TRACECAG\_KG\_TOPK} & 8 & số nút KG (chat) \\
+\code{TRACECAG\_USE\_LEARNED\_RANKER} & bật & bộ xếp hạng học trực tuyến; benchmark tắt \\
+\code{ModeSpec.window} / \code{shortlist} & 5 / 50 & cửa sổ reader / số đoạn truy hồi \\
+\code{ModeSpec.enable\_ircot}, \code{ircot\_corpus} & tắt & IRCoT; cầu nối trên toàn kho \\
+\code{ModeSpec.ircot\_rounds} / \code{ircot\_bridge\_k} & 1 / 2 & số vòng / số đoạn mỗi vòng \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section{Bảng thuật ngữ Anh -- Việt}
+
+\begin{longtable}{p{3.5cm}p{4.3cm}p{7.4cm}}
+\toprule
+\textbf{Tiếng Anh} & \textbf{Tiếng Việt} & \textbf{Nghĩa trong hệ thống này} \\
+\midrule
+\endhead
+retrieval & truy hồi & tìm các đoạn văn liên quan tới câu hỏi \\
+passage & đoạn văn & một đơn vị văn bản trong kho \\
+corpus & kho & toàn bộ đoạn văn của bộ dữ liệu (chế độ \code{corpus}) \\
+shortlist & danh sách ngắn & 50 đoạn đầu do retriever trả về \\
+window & cửa sổ & số đoạn thực sự đưa cho reader (mặc định 5) \\
+hybrid retrieval & truy hồi lai & BM25 + dense, hợp nhất RRF \\
+cross-encoder rerank & xếp lại bằng cross-encoder & chấm lại cặp (câu hỏi, đoạn) \\
+reader & bộ đọc & LLM đọc bằng chứng và sinh câu trả lời \\
+grounded generation & sinh có bám bằng chứng & trả lời dựa trên văn bản, không bịa \\
+evidence & bằng chứng & các đoạn được chọn đưa cho reader \\
+cache hit / miss & trúng / trượt cache & có hay không tái dùng được kết quả cũ \\
+exact cache (L0) & cache trùng khít & khoá băm từ câu hỏi đã chuẩn hoá \\
+near-hit cache (L1) & cache gần đúng & tìm qua bucket trạng thái \\
+reuse & tái dùng & dùng lại nguyên kết quả cũ \\
+patch & vá & sửa hai slot không chứa sự kiện, có hậu điều kiện \\
+full / rebuild (L2) & dựng lại & tính lại từ đầu \\
+admissibility certificate $\kappa$ & chứng chỉ hợp lệ & chiều bắt buộc, phụ thuộc, slot vá, hash \\
+dependency & phụ thuộc & thứ một câu trả lời dựa vào, kèm phiên bản \\
+reverse index & chỉ mục ngược & phụ thuộc $\to$ các mục cache dùng nó \\
+state drift & trôi trạng thái & trạng thái đổi khiến kết quả cũ hết hiệu lực \\
+PCC & ràng buộc cứng & các chiều phải trùng tuyệt đối \\
+SCAR & điểm rủi ro & $\rho$ ở Công thức~\eqref{eq:scar} \\
+TTL & thời gian sống & tuổi tối đa của một mục cache \\
+profile epoch & epoch hồ sơ & số hiệu đổi khi hồ sơ người học thay đổi \\
+knowledge graph (KG) & đồ thị tri thức & Kuzu, chứa khái niệm học ngôn ngữ \\
+bridge graph & đồ thị cầu nối & đồ thị dựng tại chỗ từ các đoạn ứng viên \\
+bridge entity & thực thể cầu nối & thực thể nối hai bước suy luận \\
+IRCoT & truy hồi xen suy luận & suy ra thực thể cầu nối rồi truy hồi lần hai \\
+multi-hop & nhiều bước & câu hỏi cần ghép $\ge 2$ sự kiện \\
+anchor & mỏ neo & thực thể/từ khoá câu hỏi nêu ra \\
+all-support@k & đủ bằng chứng@k & \emph{mọi} đoạn hỗ trợ đều vào top-$k$ \\
+recall@k & độ bao phủ@k & tỷ lệ đoạn hỗ trợ vào top-$k$ \\
+exact match (EM) & khớp tuyệt đối & câu trả lời trùng khít đáp án \\
+token F1 & F1 theo token & chồng lấp từ giữa trả lời và đáp án \\
+arm / ModeSpec & nhánh & một cấu hình benchmark; hai nhánh so sánh khác đúng một trường \\
+ablation & khử thành phần & tắt từng phần để đo đóng góp \\
+\bottomrule
+\end{longtable}
+
+\section{Nghiệp vụ: vì sao thiết kế như vậy}
+
+\paragraph{Vì sao cache theo \emph{trạng thái} chứ không theo câu hỏi.} Trong
+dạy học, cùng một câu hỏi phải nhận câu trả lời \emph{khác nhau} tuỳ người học.
+``Từ này nghĩa là gì?'' với A1 và với C1 là hai câu trả lời khác hẳn. Nên
+\code{level} và \code{profile\_epoch} nằm trong ràng buộc cứng của PCC: tái
+dùng xuyên trình độ là sai nghiệp vụ, không phải tối ưu.
+
+\paragraph{Vì sao \code{evidence\_hash} là ràng buộc cứng và có chỉ mục ngược.}
+Giáo trình có thể cập nhật. Nếu các đoạn làm căn cứ cho câu trả lời đã đổi, câu
+trả lời đó phải bị thu hồi dù mọi thứ khác còn trùng --- và chỉ những câu đó,
+không xoá sạch cache.
+
+\paragraph{Vì sao thiếu epoch người học thì không tra cache.} Không biết hồ sơ
+hiện tại thì không chứng minh được câu cũ còn hợp lệ; tính lại an toàn hơn đoán.
+
+\paragraph{Vì sao \textsc{patch} hẹp như vậy.} Sửa slot không chứa sự kiện thì
+kiểm chứng được bằng hash; viết lại nội dung thì không --- và sẽ cần chính LLM
+mà ta đang cố tránh gọi.
+
+\paragraph{Vì sao hỏi lại thay vì đoán.} \code{ask\_clarify\_node} tồn tại vì
+với người học, một câu trả lời sai mà tự tin còn hại hơn một câu hỏi ngược.
+
+\section{Đọc một báo cáo benchmark}
+
+\begin{center}\small
+\begin{tabular}{lp{10.4cm}}
+\toprule
+Trường & Nghĩa \\
+\midrule
+\code{cache\_layer} & tầng đã phục vụ: \code{L0} / \code{L1} / \code{none} \\
+\code{cache\_decision} & \code{reuse} / \code{patch} / \code{full} \\
+\code{reuse\_risk} & giá trị $\rho$ ở Công thức~\eqref{eq:scar} (1.0 khi trượt) \\
+\code{cache\_gate\_meta.reasons} & lý do từ chối/chấp nhận, ví dụ \code{mismatch:level}, \code{cache\_disabled} \\
+\code{retrieval\_trace} & các đoạn đưa cho reader, theo thứ tự trình bày; \code{score} là điểm \emph{trước} bộ chọn (\code{score\_basis}) \\
+\code{retrieval\_meta.llm\_usage} & sổ usage: mọi lần gọi provider (reader, \code{ircot\_reason}, gọi lại), token và \code{http\_ms} \\
+\code{all\_support\_at\_5} & tỷ lệ câu có \emph{đủ} đoạn hỗ trợ trong top-5 \\
+\code{answer\_in\_context\_at\_5} & chuỗi đáp án có trong cửa sổ --- trần của F1 \\
+\code{retrieved\_count} & kích thước cửa sổ thật (để đọc đúng các chỉ số @k) \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent \textbf{Quy tắc đọc:} xem \code{Validation:} và số câu lỗi trước khi
+đọc F1; xem \code{retrieved\_count} trước khi tin một chỉ số \code{@10} (cửa sổ
+5 đoạn thì \code{precision\_at\_10} là P@cửa-sổ, không phải P@10); và chỉ đặt
+chi phí của hai nhánh cạnh nhau khi cả hai có nhãn \code{cost = measured}.
+
+\end{document}

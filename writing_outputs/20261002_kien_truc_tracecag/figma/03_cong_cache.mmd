@@ -1,0 +1,70 @@
+flowchart TD
+    req(["Yêu cầu tới cache_gate_node"])
+    p0{"cache_policy = on?"}
+    fullOff(["FULL: cache_disabled"])
+    p1{"Có epoch người học?"}
+    fullEpoch(["FULL: learner_epoch_unavailable"])
+    p2{"Dựng được user scope HMAC?"}
+    fullScope(["FULL: user_cache_scope_unavailable"])
+    subgraph lZero ["L0: tra theo khoá trùng khít"]
+        key["Khoá = md5(scope, query, level, mode)"]
+        l0{"Có mục L0?"}
+        cert0[["Kiểm chứng chỉ"]]
+        recheck0{"Token phụ thuộc còn khớp?"}
+        dec0{"Mức rủi ro ρ"}
+        patchOk0{"Slot đã khai báo và hậu điều kiện đạt?"}
+    end
+    reuse0(["REUSE từ L0"])
+    patch0(["PATCH từ L0"])
+    subgraph lOne ["L1: tra theo bucket trạng thái"]
+        buckets["Bí danh bucket L1"]
+        bver{"Bucket còn hợp lệ?"}
+        evict["Xoá bucket và mục của nó"]
+        cands["Ứng viên trong bucket"]
+        cert1[["Kiểm chứng chỉ từng ứng viên"]]
+        best["Chọn rank_score cao nhất"]
+        recheck1{"Token phụ thuộc còn khớp?"}
+        dec1{"reuse hay patch?"}
+        patch1{"Hậu điều kiện patch đạt?"}
+    end
+    reuse1(["REUSE từ L1"])
+    patchL1(["PATCH từ L1"])
+    miss(["FULL: chạy L2"])
+    req --> p0
+    p0 -->|"Không"| fullOff
+    p0 -->|"Có"| p1
+    p1 -->|"Không"| fullEpoch
+    p1 -->|"Có"| p2
+    p2 -->|"Không"| fullScope
+    p2 -->|"Có"| key --> l0
+    l0 -->|"Có"| cert0 --> recheck0
+    recheck0 -->|"Có"| dec0
+    dec0 -->|"ρ ≤ τ reuse"| reuse0
+    dec0 -->|"ρ ≤ τ patch"| patchOk0
+    patchOk0 -->|"Có"| patch0
+    l0 -->|"Không"| buckets
+    recheck0 -->|"Không"| buckets
+    dec0 -->|"Vượt ngưỡng"| buckets
+    patchOk0 -->|"Không"| buckets
+    buckets --> bver
+    bver -->|"Lệch phiên bản hoặc quá 2 giờ"| evict
+    bver -->|"Có"| cands
+    evict -.->|"bucket còn lại"| cands
+    cands --> cert1 --> best --> recheck1
+    cert1 -->|"Không ứng viên đạt"| miss
+    recheck1 -->|"Có"| dec1
+    recheck1 -->|"Không"| miss
+    dec1 -->|"reuse"| reuse1
+    dec1 -->|"patch"| patch1
+    patch1 -->|"Có"| patchL1
+    patch1 -->|"Không"| miss
+    style lZero fill:#FFECBD,stroke:#FFC943
+    style lOne fill:#C2E5FF,stroke:#3DADFF
+    style reuse0 fill:#CDF4D3,stroke:#66D575
+    style reuse1 fill:#CDF4D3,stroke:#66D575
+    style patch0 fill:#FFE0C2,stroke:#FF9E42
+    style patchL1 fill:#FFE0C2,stroke:#FF9E42
+    style miss fill:#FFCDC2,stroke:#FF7556
+    style fullOff fill:#FFCDC2,stroke:#FF7556
+    style fullEpoch fill:#FFCDC2,stroke:#FF7556
+    style fullScope fill:#FFCDC2,stroke:#FF7556

@@ -1,0 +1,25 @@
+flowchart TD
+    inp[/"Ứng viên đã chấm điểm + anchor câu hỏi"/]
+    small{"Số ứng viên ≤ cửa sổ?"}
+    keepAll(["Giữ tất cả"])
+    phase1["Pha 1: với từng anchor chưa phủ"]
+    pick1["Lấy đoạn điểm cao nhất có chứa anchor"]
+    full1{"Cửa sổ đầy?"}
+    phase2["Pha 2: MMR trên phần còn lại"]
+    mmr["0,78 điểm + 0,30 anchor mới − 0,22 trùng tiêu đề"]
+    full2{"Cửa sổ đầy hoặc hết ứng viên?"}
+    sortS["Sắp lại theo điểm"]
+    snip["Từ đoạn thứ 3: chỉ giữ trích đoạn"]
+    out[\"Cửa sổ đưa cho reader"\]
+    inp --> small
+    small -->|"Có"| keepAll
+    small -->|"Không"| phase1 --> pick1 --> full1
+    full1 -->|"Chưa, còn anchor"| phase1
+    full1 -->|"Hết anchor"| phase2
+    full1 -->|"Đầy"| sortS
+    phase2 --> mmr --> full2
+    full2 -->|"Chưa"| mmr
+    full2 -->|"Rồi"| sortS
+    sortS --> snip --> out
+    style phase1 fill:#FFECBD,stroke:#FFC943
+    style phase2 fill:#C2E5FF,stroke:#3DADFF

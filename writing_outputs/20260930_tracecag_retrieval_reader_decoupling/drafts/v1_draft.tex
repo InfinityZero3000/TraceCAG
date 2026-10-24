@@ -1,0 +1,38 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{booktabs,graphicx,amsmath,amssymb,microtype,xcolor}
+\usepackage[hidelinks]{hyperref}
+\usepackage{caption}
+\captionsetup{font=small,labelfont=bf}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+
+\title{\textbf{Retrieval Gains Without Answer Gains:\\Diagnosing the Retriever--Reader Decoupling in Graph-Based RAG}}
+\author{TRACE-CAG Benchmark Study \\ \small LexiLingo AI Service, model-development}
+\date{30 September 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\input{sec_abstract}
+\end{abstract}
+
+\section{Introduction}\input{sec_intro}
+\section{Background and Related Work}\input{sec_related}
+\section{Experimental Setup}\input{sec_setup}
+\section{Finding 1: A Saturated Context Budget Erases Ranker Differences}\input{sec_f1}
+\section{Finding 2: The Graph Signal Was Underweighted by a Factor of 17}\input{sec_f2}
+\section{Finding 3: Retrieval Gains Do Not Reach the Answer}\input{sec_f3}
+\section{ACAC: Anchor-Closure Adaptive Context}\input{sec_method}
+\section{Results}\input{sec_results}
+\section{Negative Results}\input{sec_negative}
+\section{Threats to Validity}\input{sec_threats}
+\section{Conclusion}\input{sec_conclusion}
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+\end{document}

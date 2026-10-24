@@ -1,0 +1,43 @@
+\label{sec:method}
+Section~\ref{sec:f3} leaves a specific target: the budget behaves as a quota,
+every question receives the same five passages, and two of every three of them
+are distractors that \citet{cuconasu2024power} show to be actively harmful. A
+fixed budget cannot be right for every question, because questions differ in how
+many passages it takes to cover what they ask.
+
+ACAC (Anchor-Closure Adaptive Context) spends the budget as a \emph{ceiling}.
+Let $A(q)$ be the anchors of question $q$ --- the entities and content terms the
+question names --- and $\mathrm{cov}(p) \subseteq A(q)$ the anchors a passage
+$p$ mentions. Walking the ranked list, ACAC keeps a passage while it still
+advances coverage, stops once $\bigcup \mathrm{cov} = A(q)$ (closure) or after
+$\tau$ consecutive passages advance nothing (saturation), and never pads to the
+budget.
+
+\begin{algorithm}[ht]
+\caption{ACAC selection}
+\begin{algorithmic}[1]
+\State \textbf{input} ranked passages $P$, question $q$, floor $m$, patience $\tau$
+\State $A \gets \textsc{Anchors}(q)$; $K \gets []$; $C \gets \emptyset$; $\mu \gets 0$
+\For{$p \in P$}
+  \If{$\mathrm{cov}(p) \setminus C \neq \emptyset$}
+     \State $K.\textsc{append}(p)$; $C \gets C \cup \mathrm{cov}(p)$; $\mu \gets 0$
+  \ElsIf{$|K| < m$} \State $K.\textsc{append}(p)$
+  \Else \State $\mu \gets \mu + 1$; \textbf{if} $\mu > \tau$ \textbf{then break}; $K.\textsc{append}(p)$
+  \EndIf
+\EndFor
+\While{$|K| > m$ \textbf{and} $\mathrm{cov}(K_{\text{last}}) = \emptyset$} \State $K.\textsc{pop}()$ \EndWhile
+\State \textbf{return} $K$
+\end{algorithmic}
+\end{algorithm}
+
+A Personalized-PageRank ranker cannot express step 4. Its output is a total
+order over passages; it carries no statement of \emph{which part of the
+question} a passage speaks to, and so no notion of when the selection is
+complete. The anchor structure TRACE-CAG already computes for its bridge graph
+supplies exactly that, which is what made this the natural method to try.
+
+We also test a second, independent component: emitting the strongest passage
+\emph{last}, adjacent to the question, following the U-shaped position
+dependence of \citet{liu2024lost}. The two components are measured separately in
+Section~\ref{sec:results}, because they turn out to behave differently and a
+combined number would have hidden that.

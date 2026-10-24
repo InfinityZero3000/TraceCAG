@@ -1,0 +1,18 @@
+sequenceDiagram
+    title IRCoT trong generate_node
+    participant GenerateNode
+    participant IrcotGate
+    participant Groq
+    participant HybridRetriever
+    participant UsageLedger
+    GenerateNode->>IrcotGate: _ircot_should_run(câu hỏi, cửa sổ 5)
+    IrcotGate-->>GenerateNode: chạy (thực thể chưa phủ hoặc dạng cầu nối)
+    GenerateNode->>Groq: ircot_reason, max_tokens 32
+    Groq-->>GenerateNode: tên thực thể cầu nối
+    GenerateNode->>UsageLedger: ghi token ircot_reason
+    GenerateNode->>HybridRetriever: search(thực thể, k)
+    HybridRetriever-->>GenerateNode: đoạn ứng viên
+    GenerateNode->>GenerateNode: bỏ đoạn đã có, giữ 2 đoạn
+    GenerateNode->>Groq: reader (cửa sổ + cầu nối, reasoning low)
+    Groq-->>GenerateNode: đáp án
+    GenerateNode->>UsageLedger: ghi token reader

@@ -1,0 +1,123 @@
+\section{Measured results}
+\label{sec:measured}
+We built it and ran it. The first attempt, on 150 questions, found almost
+nothing; the full split tells a different story, and the difference between them
+is itself the result.
+
+\paragraph{Implementation.} A decomposer emits, per hop, a sub-question together
+with the \textsc{entity} and \textsc{relation} it asks for; the hop signature is
+$\mathcal{H}(\nu(\text{entity}),\nu(\text{relation}),\kappa)$ exactly as
+Eq.~\eqref{eq:sig} specifies. Retrieval runs over the question's candidate pool,
+a reader answers each hop, and Eq.~\eqref{eq:ver} gates entry to the store.
+Hop~2's entity is hop~1's answer, so the signature closes over the chain.
+Because hop~1 carries no dependency, one logged pass supports an exact replay of
+both the cached and the uncached controller.
+
+\paragraph{Two faults of ours, found by the measurement.} The first signature
+hashed the \emph{normalised sub-question string} rather than the entity and
+relation of Eq.~\eqref{eq:sig}. It scored \textbf{zero hits in 300 questions}:
+the decomposer paraphrases the same fact freely --- ``during which era was DRDO
+founded'' against ``in what era was DRDO founded'' --- and exact string equality
+caught only $32$ of $215$ shared-hop pairs. Separately, the corpus version was
+computed per question from its own pool, giving 300 distinct values, so no two
+signatures could ever collide. Eq.~\eqref{eq:sig} was right; the code was not.
+
+\paragraph{Scale decides the result.} With the corrected signature, on
+\textsc{qwen3.8-27b}:
+
+\begin{center}\small
+\begin{tabular}{lrr}
+\toprule
+ & $n=150$ & $n=500$ \\
+\midrule
+hop derivations            & 173 & 976 \\
+distinct signatures        & 168 & 821 \\
+repeat occurrences         & 5 \ (2.9\%) & \textbf{158 \ (16.2\%)} \\
+servable (first verified)  & 4 & \textbf{148} \\
+derivations after caching  & 169 & \textbf{823} \\
+compute saved              & 2.3\% & \textbf{15.7\%} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The mechanism is superlinear in corpus size, as Eq.~\eqref{eq:scaling} implies
+it must be: a cache hit needs two questions to want the same fact, so the hit
+rate grows with the number of pairs, not the number of questions. A
+150-question sample is simply too small to observe it, and we nearly concluded
+from one that the idea does not work.
+
+\paragraph{Sharing lives at the bridge.} Splitting the repeats by hop position
+confirms the one structural prediction we made:
+
+\begin{center}\small
+\begin{tabular}{lrrr}
+\toprule
+$n=500$ & derivations & distinct & repeats \\
+\midrule
+hop-2 \emph{bridge} entities & 476 & 292 & \textbf{184 \ (38.7\%)} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Of 476 hop-2 derivations only 292 distinct bridge entities appear, and 92 of
+those recur --- \emph{Jefferson Davis}, \emph{British East India Company},
+\emph{Apple Records} and \emph{Smallville} five times each. A hop-1 entity is
+whatever the question names, and questions name different things; a hop-2 entity
+is the bridge the first hop resolves to, and bridges converge. That is the
+asymmetry the design was built around.
+
+\paragraph{Answer quality: no measurable improvement.}
+Scored against the answer and its aliases, as the official MuSiQue evaluation
+does, on the complete split:
+
+\begin{center}\small
+\begin{tabular}{lrr}
+\toprule
+Configuration ($n=500$) & EM & token F1 \\
+\midrule
+single-shot                & 0.2860 & 0.3900 \\
+decomposed, no hop cache   & 0.6040 & 0.7113 \\
+decomposed + hop cache     & \textbf{0.6060} & \textbf{0.7161} \\
+\midrule
+$\Delta$ (paired)          & $+0.0020$ & $+0.0048$ \\
+$95\%$ bootstrap CI        & $[-0.0120,+0.0160]$ & $[-0.0085,+0.0188]$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Neither difference clears zero, and both are smaller than they looked before the
+split was complete. Five questions are the reason. They are the ones whose hop-2
+input the cache changed --- the only ones a single logged pass cannot score
+exactly --- and excluding them gave $\Delta$F1 $=+0.0089$. Re-deriving their
+hop~2 against the cached hop-1 answer, four of the five got \emph{worse}. The
+exclusion had been flattering the cache, and the cases it flattered are exactly
+the dependent ones: when a cached hop-1 answer differs from what a fresh
+derivation would produce, propagating it downstream is where the mechanism is
+most likely to do harm.
+
+On the 19 questions where the cache changes the answer at all, it remains
+strongly positive (EM $0.211 \to 0.368$, F1 $0.314 \to 0.545$), but 19 of 500 is
+too thin a slice to move an aggregate.
+
+\paragraph{What we are entitled to claim.} The compute saving is a count, not an
+estimate: $976 \to 823$ derivations, $15.7\%$, deterministic given the log. We
+are \emph{not} entitled to claim an accuracy improvement: the aggregate effect is
+$+0.005$ F1 with an interval straddling zero, and it shrank once the dependent
+questions were scored properly. We are entitled to claim that the mechanism
+fires, that its hit rate scales superlinearly with corpus size, and that it
+concentrates at the bridge exactly as the design predicted.
+
+\paragraph{Decomposition is the larger effect, and is not ours.} The same runs
+put single-shot at EM $0.2586$ against decomposed at $0.5636$. That gap dwarfs
+anything the cache contributes, and it is what
+IRCoT~\citep{trivedi2023interleaving} and the decomposition literature already
+report.
+
+\paragraph{Reproduction.} An earlier $n=500$ run was destroyed after analysis by
+a re-run helper that imported the experiment module, which executed on import.
+The run was repeated on 3 October 2026 after guarding the entry point and giving
+each run its own timestamped log. The structural quantities reproduced within
+noise --- compute saved $15.4\% \to 15.7\%$, bridge repeats $38.4\% \to 38.7\%$,
+signature repeats $15.9\% \to 16.2\%$ --- and the paired conclusion was
+unchanged. The absolute EM/F1 are higher in the repeat because alias scoring was
+added, which the official MuSiQue evaluation uses and we had been omitting.

@@ -1,0 +1,33 @@
+\paragraph{Graph retrieval for multi-hop QA.} HippoRAG
+\citep{gutierrez2024hipporag} builds an open knowledge graph over the corpus and
+runs Personalized PageRank from query-linked nodes, reporting single-step
+retrieval competitive with the iterative IRCoT
+\citep{trivedi2023interleaving} at a fraction of the cost. Our PPR baseline is a
+pool-local proxy for that method: it propagates over a bridge graph induced by
+the candidate passages rather than over a corpus-wide KG, which makes the
+comparison to TRACE-CAG's bridge ranker exact on the same evidence, at the price
+of not reproducing HippoRAG's corpus-scale indexing.
+
+\paragraph{Readers do not consume what retrievers deliver.}
+\citet{liu2024lost} show a U-shaped dependence of reader accuracy on the
+position of the relevant passage, and --- directly relevant here --- that
+``reader model performance saturates long before retriever performance levels
+off''; they propose reranking or truncation as remedies. \citet{cuconasu2024power}
+isolate the mechanism: a single high-scoring passage that does not contain the
+answer costs up to $25\%$ accuracy, and they find three to five retrieved
+passages optimal. Our inverted-U (Section~\ref{sec:f3}) reproduces both effects
+in a graph-retrieval setting the original papers did not study.
+
+\paragraph{Parametric memory competes with retrieval.}
+\citet{mallen2023trust} show that retrieval augmentation helps on long-tail
+entities but can \emph{hurt} on popular ones the model has memorised, and
+propose retrieving adaptively. Their result predicts our Simpson's paradox: when
+the reader's unaided accuracy is high, the marginal value of recovered evidence
+is small, and aggregate metrics can move against per-stratum improvements.
+
+\paragraph{Benchmarks.} We use HotpotQA \citep{yang2018hotpotqa},
+2WikiMultiHopQA \citep{ho2020constructing} and MuSiQue
+\citep{trivedi2022musique}. MuSiQue carries most of our statistical weight: it
+is constructed bottom-up to resist disconnected reasoning, has 2--4 hop
+questions and a 20-passage pool, and is reported by its authors to have three
+times the human--machine gap of the other two.
