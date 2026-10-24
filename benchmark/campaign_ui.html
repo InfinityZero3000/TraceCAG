@@ -1,0 +1,633 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chiến dịch benchmark</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --surface: #ffffff; --surface-2: #eef0f4; --border: #d5d9e0;
+    --text: #1b2330; --muted: #566174; --primary: #1d4ed8; --primary-ink: #ffffff;
+    --ok: #0f7a3d; --ok-bg: #e3f4ea; --warn: #8a5a00; --warn-bg: #fdf1d6;
+    --err: #b3261e; --err-bg: #fbe3e1; --run: #1d4ed8; --run-bg: #e1e9fc; --idle: #566174; --idle-bg: #e9ecf1;
+    --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; --r: 8px;
+    --fs-s: 12px; --fs-m: 14px; --fs-l: 22px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #11151c; --surface: #19202b; --surface-2: #222b38; --border: #33404f;
+      --text: #e8ecf2; --muted: #a3afbf; --primary: #7ea2ff; --primary-ink: #0b1220;
+      --ok: #6fdc9b; --ok-bg: #153a27; --warn: #f2c45e; --warn-bg: #3b2e10;
+      --err: #ff9a92; --err-bg: #43191a; --run: #8db0ff; --run-bg: #1c2d52; --idle: #a3afbf; --idle-bg: #2a3442;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: var(--fs-m)/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1920px; margin: 0 auto; padding: var(--s4) clamp(var(--s4), 2.5vw, 40px); display: grid; gap: var(--s5); }
+  h1 { font-size: var(--fs-l); margin: 0; line-height: 1.3; }
+  h2 { font-size: var(--fs-m); margin: 0 0 var(--s3); text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  .bar { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: center; justify-content: space-between; }
+  .row { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }
+  .grid { display: grid; gap: var(--s3); grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
+  .two { display: grid; gap: var(--s4); grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); }
+  .live { display: grid; gap: var(--s4); grid-template-columns: minmax(0, 1.7fr) minmax(300px, 1fr); align-items: start; }
+  @media (max-width: 900px) { .live { grid-template-columns: 1fr; } }
+  @media (max-width: 700px) { .two { grid-template-columns: 1fr; } }
+  .stack { display: grid; gap: var(--s5); }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r); padding: var(--s4); min-width: 0; }
+  .num { font-size: var(--fs-l); font-weight: 600; line-height: 1.3; font-variant-numeric: tabular-nums; }
+  .muted { color: var(--muted); font-size: var(--fs-s); }
+  .meter { height: 8px; background: var(--surface-2); border-radius: 4px; overflow: hidden; margin-top: var(--s2); }
+  .meter > span { display: block; height: 100%; background: var(--primary); transition: width .25s ease-out; }
+  .meter.over > span { background: var(--err); }
+  .pill, .chip { display: inline-flex; gap: var(--s1); align-items: center; padding: 2px var(--s2); border-radius: 999px; font-size: var(--fs-s); font-weight: 600; white-space: nowrap; }
+  .done { color: var(--ok); background: var(--ok-bg); } .running { color: var(--run); background: var(--run-bg); }
+  .failed, .blocked { color: var(--err); background: var(--err-bg); } .pending, .skipped { color: var(--idle); background: var(--idle-bg); }
+  .warn { color: var(--warn); background: var(--warn-bg); }
+  button { font: inherit; min-height: 44px; padding: 0 var(--s4); border-radius: var(--r); border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; transition: filter .15s ease-out, transform .15s ease-out; }
+  button.primary { background: var(--primary); color: var(--primary-ink); border-color: var(--primary); font-weight: 600; }
+  button.small { min-height: 32px; padding: 0 var(--s3); font-size: var(--fs-s); }
+  button:hover:not(:disabled) { filter: brightness(.96); } button:active:not(:disabled) { transform: translateY(1px); }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  :focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
+  /* main navigation */
+  nav.tabsnav { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: var(--s2) 0; border-bottom: 1px solid var(--border); display: flex; gap: var(--s2); overflow-x: auto; }
+  nav.tabsnav button { white-space: nowrap; font-weight: 600; }
+  nav.tabsnav button[aria-selected="true"] { background: var(--primary); color: var(--primary-ink); border-color: var(--primary); }
+  .badge { display: inline-block; min-width: 20px; padding: 0 6px; margin-left: var(--s1); border-radius: 999px; font-size: var(--fs-s); background: var(--surface-2); color: var(--muted); }
+  nav.tabsnav button[aria-selected="true"] .badge { background: rgba(255,255,255,.25); color: inherit; }
+  .panel[hidden] { display: none; }
+  .days { display: grid; gap: var(--s3); grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+  .day.today { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
+  .day .chips { display: flex; flex-wrap: wrap; gap: var(--s1); margin-top: var(--s2); }
+  .chip { cursor: pointer; border: 1px solid transparent; background: var(--idle-bg); color: var(--idle); min-height: 28px; }
+  .chip:hover { border-color: var(--border); }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: var(--s2) var(--s3); border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { font-size: var(--fs-s); color: var(--muted); font-weight: 600; white-space: nowrap; }
+  td.r, th.r { text-align: right; font-variant-numeric: tabular-nums; }
+  .scroll { overflow-x: auto; }
+  pre { margin: 0; padding: var(--s3); background: var(--surface-2); border-radius: var(--r); overflow: auto; max-height: 520px; font: var(--fs-s)/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; word-break: break-word; }
+  .subtabs { display: flex; flex-wrap: wrap; gap: var(--s2); margin-bottom: var(--s3); }
+  .subtabs button[aria-pressed="true"], .subtabs button[aria-selected="true"] { background: var(--primary); color: var(--primary-ink); border-color: var(--primary); }
+  .banner { border-radius: var(--r); padding: var(--s3) var(--s4); font-weight: 600; }
+  .events li { padding: var(--s1) 0; border-bottom: 1px solid var(--border); font-size: var(--fs-s); list-style: none; }
+  .events { margin: 0; padding: 0; max-height: 520px; overflow: auto; }
+  .ev-error { color: var(--err); } .ev-ok { color: var(--ok); } .ev-warn { color: var(--warn); }
+  .empty { color: var(--muted); padding: var(--s4); text-align: center; }
+  .figs { display: grid; gap: var(--s4); grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); }
+  .figs figure { margin: 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r); padding: var(--s3); }
+  .figs button.img { padding: 0; border: 0; min-height: 0; width: 100%; background: #fff; border-radius: 4px; cursor: zoom-in; }
+  .figs img { width: 100%; height: auto; display: block; border-radius: 4px; }
+  .figs figcaption { font-size: var(--fs-s); color: var(--muted); margin-top: var(--s2); display: grid; gap: 2px; }
+  .figs figcaption strong { color: var(--text); font-size: var(--fs-m); }
+  dialog { border: 1px solid var(--border); border-radius: var(--r); padding: var(--s3); background: var(--surface); color: var(--text); max-width: min(1200px, 96vw); }
+  dialog::backdrop { background: rgba(0,0,0,.6); }
+  dialog img { max-width: 100%; max-height: 80vh; display: block; margin: 0 auto; background: #fff; }
+  .legend { display: flex; flex-wrap: wrap; gap: var(--s3); font-size: var(--fs-s); color: var(--muted); margin-top: var(--s2); }
+  .sw { width: 12px; height: 12px; border-radius: 3px; display: inline-block; vertical-align: -2px; margin-right: 4px; }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 2px var(--s3); font-size: var(--fs-s); }
+  .kv dt { color: var(--muted); } .kv dd { margin: 0; font-variant-numeric: tabular-nums; }
+  .big-f1 { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .note { font-size: var(--fs-s); color: var(--muted); margin-top: var(--s2); }
+  select { font: inherit; min-height: 44px; padding: 0 var(--s3); border-radius: var(--r); border: 1px solid var(--border); background: var(--surface); color: var(--text); }
+  @media (max-width: 600px) { main { padding: var(--s3); } .figs { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <header class="bar">
+    <div>
+      <h1>Chiến dịch benchmark TRACE-CAG</h1>
+      <div class="muted" id="subtitle">Đang tải…</div>
+    </div>
+    <div class="row">
+      <span id="status" class="pill pending" role="status" aria-live="polite">…</span>
+      <button id="pause" class="primary" type="button">Tạm dừng</button>
+    </div>
+  </header>
+
+  <div id="simBanner" class="banner warn" hidden>MÔ PHỎNG: không chạy tiến trình nào và không tốn quota. Thời gian trôi nhanh hơn thật.</div>
+  <div id="gateBanner" class="banner" hidden></div>
+
+  <nav class="tabsnav" role="tablist" aria-label="Các trang" id="nav"></nav>
+
+  <!-- ── Tổng quan ───────────────────────────────────────────── -->
+  <section class="panel stack" id="p-overview" role="tabpanel" aria-labelledby="t-overview">
+    <div class="grid">
+      <div class="card"><div class="muted">Đã tiêu trong phiên hôm nay</div><div class="num" id="spent">–</div><div class="meter" id="spentMeter"><span style="width:0"></span></div><div class="muted" id="spentSub"></div></div>
+      <div class="card"><div class="muted">Tổ chức còn quota hôm nay</div><div class="num" id="orgs">–</div><div class="muted" id="orgsSub"></div></div>
+      <div class="card"><div class="muted">Tiến độ chiến dịch</div><div class="num" id="progress">–</div><div class="meter"><span id="progressBar" style="width:0"></span></div><div class="muted" id="progressSub"></div></div>
+      <div class="card"><div class="muted">Token còn phải chi (ước lượng)</div><div class="num" id="remaining">–</div><div class="muted" id="remainingSub"></div></div>
+      <div class="card"><div class="muted">Phiên sau mở sau</div><div class="num" id="countdown">–</div><div class="muted">00:05 UTC (07:05 giờ VN)</div></div>
+    </div>
+
+    <div class="card">
+      <div class="bar"><h2 style="margin:0">Đang chạy: <span id="liveName">—</span></h2><span class="muted" id="liveEta"></span></div>
+      <div class="meter"><span id="liveBar" style="width:0"></span></div>
+      <div class="muted" id="liveSub" style="margin-top:4px"></div>
+      <div class="live" style="margin-top:var(--s4)">
+        <div><div id="liveChart" role="img" aria-label="F1 và EM cộng dồn theo số câu đã xong"></div><div class="legend" id="liveLegend"></div></div>
+        <div class="scroll" id="liveTable"></div>
+      </div>
+      <div class="note">Số trực tiếp đọc từ log (F1/EM từng câu làm tròn 2 chữ số), chỉ để theo dõi xu hướng. Số chính thức kèm khoảng tin cậy nằm ở tab <strong>Kết quả</strong> khi đơn vị xong.</div>
+    </div>
+
+    <div class="two">
+      <div class="card"><h2>Quota theo ngày</h2><div id="qchart" role="img" aria-label="Token đã tiêu và kế hoạch mỗi ngày, xếp chồng theo nhóm"></div><div class="legend" id="qlegend"></div></div>
+      <div class="card"><h2>Quota tích luỹ</h2><div id="cumchart" role="img" aria-label="Token tích luỹ: thực tế, kế hoạch và tổng cần"></div><div class="legend" id="cumlegend"></div></div>
+    </div>
+
+    <div class="card"><h2>F1 / EM của các nhánh đã đo xong</h2><div class="scroll" id="headline"><div class="empty">Chưa có đơn vị nào xong.</div></div></div>
+  </section>
+
+  <!-- ── So sánh baseline ────────────────────────────────────── -->
+  <section class="panel stack" id="p-compare" role="tabpanel" aria-labelledby="t-compare" hidden>
+    <div class="card">
+      <div class="bar"><h2 style="margin:0">Các hệ thống trên cùng 500 câu MuSiQue, cùng reader qwen3.8-27b</h2><span class="muted" id="cmpUpdated"></span></div>
+      <div class="scroll" id="cmpTable" style="margin-top:var(--s3)"><div class="empty">Đang tải…</div></div>
+      <div class="note" id="cmpNotes"></div>
+    </div>
+    <div class="two">
+      <div class="card"><h2>Độ chính xác: F1 và EM</h2><div id="cmpBars" role="img" aria-label="F1 và EM của từng hệ thống, kèm khoảng tin cậy 95%"></div>
+        <div class="legend"><span><span class="sw" style="background:var(--primary)"></span>F1, thanh đen = CI 95%</span><span><span class="sw" style="background:var(--primary);opacity:.4"></span>EM</span><span>viền đứt = số trực tiếp, chưa xong</span></div></div>
+      <div class="card"><h2>Độ chính xác theo chi phí</h2><div id="cmpScatter" role="img" aria-label="F1 theo token mỗi câu"></div>
+        <div class="legend"><span>trục ngang: token mỗi câu (mọi lần gọi, đo thật) · trục dọc: F1 kèm CI 95% · trên-trái là tốt</span></div></div>
+    </div>
+  </section>
+
+  <!-- ── Lịch & các bước ─────────────────────────────────────── -->
+  <section class="panel stack" id="p-schedule" role="tabpanel" aria-labelledby="t-schedule" hidden>
+    <div><h2>Lịch theo ngày</h2><div class="days" id="days"></div><div class="muted" id="overflow"></div></div>
+    <div><h2>Các bước</h2>
+      <div class="subtabs" id="stepFilter"></div>
+      <div class="card scroll"><table>
+        <thead><tr><th>Trạng thái</th><th>Bước</th><th class="r">Ước lượng</th><th class="r">Đã tiêu</th><th class="r">Lệch</th><th class="r">Lần</th><th>Ghi chú</th><th></th></tr></thead>
+        <tbody id="units"></tbody>
+      </table></div>
+    </div>
+  </section>
+
+  <!-- ── Kết quả ─────────────────────────────────────────────── -->
+  <section class="panel stack" id="p-results" role="tabpanel" aria-labelledby="t-results" hidden>
+    <div>
+      <div class="subtabs" role="tablist" id="resTabs" aria-label="Tập kết quả"></div>
+      <div class="card scroll" id="results"><div class="empty">Chưa có kết quả.</div></div>
+    </div>
+  </section>
+
+  <!-- ── Hình kiểm định ──────────────────────────────────────── -->
+  <section class="panel stack" id="p-figures" role="tabpanel" aria-labelledby="t-figures" hidden>
+    <div class="subtabs" id="figFilter" aria-label="Lọc theo tập"></div>
+    <div id="figSets" class="stack"></div>
+  </section>
+
+  <!-- ── Log & sự kiện ───────────────────────────────────────── -->
+  <section class="panel stack" id="p-log" role="tabpanel" aria-labelledby="t-log" hidden>
+    <div class="card">
+      <div class="bar" style="margin-bottom:var(--s3)"><h2 style="margin:0">Log</h2>
+        <label class="row muted">Bước <select id="logSelect"></select></label></div>
+      <pre id="log" tabindex="0">Chọn một bước để xem đầu ra.</pre>
+    </div>
+    <div class="card"><h2>Nhật ký sự kiện</h2><ul class="events" id="events"></ul></div>
+  </section>
+</main>
+
+<dialog id="zoom" aria-label="Hình phóng to"><form method="dialog" class="bar" style="margin-bottom:var(--s2)"><strong id="zoomTitle"></strong><button type="submit" class="small">Đóng</button></form><img id="zoomImg" alt=""></dialog>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const tok = (n) => n == null ? "–" : Math.abs(n) >= 1e6 ? (n / 1e6).toFixed(2) + "M" : Math.abs(n) >= 1e3 ? Math.round(n / 1e3) + "k" : String(Math.round(n));
+const f3 = (x) => (x == null || Number.isNaN(x)) ? "n/a" : Number(x).toFixed(3);
+const SYMBOL = { done: "✓", running: "▶", pending: "○", failed: "✕", blocked: "⊘", skipped: "↷" };
+const LABEL = { done: "Xong", running: "Đang chạy", pending: "Chờ", failed: "Lỗi", blocked: "Bị khoá", skipped: "Bỏ qua" };
+const PAGES = [["overview", "Tổng quan"], ["compare", "So sánh baseline"], ["schedule", "Lịch & các bước"], ["results", "Kết quả"], ["figures", "Hình kiểm định"], ["log", "Log & sự kiện"]];
+const SET_TITLES = { main: "So sánh cuối: n=500, baseline trên cùng câu hỏi", ladder: "Mỗi khối đóng góp bao nhiêu (n=200)", sweep: "CAG: bao nhiêu ngữ cảnh là đủ (n=200; nhánh 50 đoạn là 200 câu đầu của run n=500)",
+  cache: "Cấu hình cuối với cache đáp án (n=200, lạnh rồi ấm)", controller: "Bộ điều khiển tái dùng trên cụm câu diễn đạt lại (n=32, lạnh rồi ấm)", latency: "Chi phí và độ trễ, từng câu một (n=30)", drift: "An toàn của cache trên probe drift (tập test)" };
+const SETS = [["main", "So sánh cuối"], ["ladder", "Đóng góp từng khối"], ["sweep", "CAG theo cỡ ngữ cảnh"], ["cache", "Cache"], ["controller", "Bộ điều khiển"], ["latency", "Độ trễ"], ["drift", "An toàn khi drift"]];
+const FIGSETS = [["quota", "Quota"], ...SETS];
+const FIG_NAMES = { paired_delta_forest: ["Hiệu F1 ghép cặp", "Hệ thống trừ từng baseline, CI 95% bootstrap, p, thắng/thua"],
+  publicqa_quality: ["F1 và EM", "Mỗi nhánh, cùng câu hỏi"], three_axis_tradeoff: ["Độ chính xác theo chi phí", "F1 theo token mỗi câu, cả hai trục kèm CI"],
+  cost_per_question: ["Token mỗi câu", "Mọi lần gọi provider, kèm CI"], latency_provider: ["Thời gian provider", "p50 và p95 trong các lần gọi"],
+  paired_cost_forest: ["Hiệu chi phí và thời gian", "Ghép cặp, CI 95%"], cache_effect: ["Cache: lạnh và ấm", "Token, độ trễ, tỉ lệ trúng, đáp án giống lần đầu"],
+  drift_unsafe_acceptance: ["Chấp nhận không an toàn", "Từng biến thể bộ điều khiển, Wilson CI 95%"], drift_route_accuracy: ["Định tuyến đúng", "Wilson CI 95%"],
+  quota_by_day: ["Quota theo ngày", "Theo nhóm; ngày tới là kế hoạch"], quota_cumulative: ["Quota tích luỹ", "So với tổng cần"], quota_estimate_accuracy: ["Ước lượng so với đo thật", "Vượt 1,10 là đã dùng sang dự phòng"] };
+const MODE_NAMES = { rag_topk: "RAG top-5", rag_topk_ircot_think_guess_cx: "TRACE-CAG (cấu hình cuối)", cag_longcontext: "CAG (50 đoạn)", hipporag: "HippoRAG 2", hipporag_forced: "HippoRAG 2 (ép kết luận)",
+  ours: "RAG chuẩn, retriever ta", ours_forced: "RAG chuẩn, retriever ta (ép)", contriever: "RAG chuẩn, Contriever", contriever_forced: "RAG chuẩn, Contriever (ép)", none: "Không truy hồi", none_forced: "Không truy hồi (ép)",
+  cag_ctx10: "CAG 10 đoạn", cag_ctx30: "CAG 30 đoạn" };
+// Standard names, as the paper calls them. Role: the system; the main baselines and the controls all read with a
+// policy that must answer (reasoning + no abstain, or the forced answer), the same as the system, so a gap is method
+// and not policy; the HippoRAG 2 recipe as published calibrates reader and prompt. `rag_topk` and `cag_longcontext`
+// may answer "unknown" (58% and 70% of questions at n=500): reference only, never a headline comparison.
+const SYSTEMS = [
+  { mode: "rag_topk_ircot_think_guess_cx", name: "TRACE-CAG (ours)", role: "Hệ thống", rc: "system", unit: "final-n500" },
+  { mode: "hipporag_forced", name: "HippoRAG 2 (forced answer)", role: "Baseline chính", rc: "hipporag", unit: "hippo-reader-n500", hippo: true },
+  { mode: "cag_longcontext_think_guess", name: "CAG (long-context, 50 passages, same reader policy)", role: "Baseline chính", rc: "cag", unit: "fair-cag-n500" },
+  { mode: "ours_forced", name: "Standard RAG · our retriever (HippoRAG 2 recipe, forced answer)", role: "Đối chứng chính", rc: "control", unit: "rag-ours-n500" },
+  { mode: "rag_topk_think_guess", name: "Standard RAG (top-5, same pipeline, same reader policy)", role: "Đối chứng cùng pipeline", rc: "control", unit: "fair-rag-n500" },
+  { mode: "hipporag", name: "HippoRAG 2 (published recipe)", role: "Baseline chính · công thức gốc", rc: "hipporag", unit: "hippo-reader-n500", hippo: true },
+  { mode: "ours", name: "Standard RAG · our retriever (HippoRAG 2 recipe)", role: "Hiệu chuẩn", rc: "calib", unit: "rag-ours-n500" },
+  { mode: "contriever", name: "Standard RAG · Contriever (HippoRAG 2 recipe)", role: "Hiệu chuẩn", rc: "calib", unit: "rag-contriever-n500" },
+  { mode: "contriever_forced", name: "Standard RAG · Contriever (forced answer)", role: "Hiệu chuẩn", rc: "calib", unit: "rag-contriever-n500" },
+  { mode: "none", name: "Closed-book (no retrieval)", role: "Hiệu chuẩn", rc: "calib", unit: "rag-none-n500" },
+  { mode: "none_forced", name: "Closed-book (forced answer)", role: "Hiệu chuẩn", rc: "calib", unit: "rag-none-n500" },
+  { mode: "cag_longcontext", name: "CAG (50 passages, may answer “unknown”)", role: "Tham khảo · được bỏ cuộc", rc: "ref", unit: "cag-50-n500" },
+  { mode: "rag_topk", name: "Standard RAG (top-5, may answer “unknown”)", role: "Tham khảo · được bỏ cuộc", rc: "ref", unit: "final-n500" },
+];
+const RCOLOR = { system: "#6CCB9B", hipporag: "#5B9CF5", cag: "#F5B76A", control: "#F08CAE", calib: "#9AA5B1", ref: "#D3D8DE" };
+SYSTEMS.forEach((x) => { MODE_NAMES[x.mode] = x.name; });
+const mname = (m) => MODE_NAMES[m] ? `${MODE_NAMES[m]} <span class="muted">${esc(m)}</span>` : esc(m);
+const MCOLOR = ["#5B9CF5", "#F08CAE", "#6CCB9B", "#F5B76A", "#A98BE8", "#6CC6D9", "#9AA5B1"];
+
+let state = null, page = (location.hash || "#overview").slice(1), resTab = "main", figSet = "all", stepFilter = "all", selected = null;
+if (!PAGES.some(([p]) => p === page)) page = "overview";
+
+// /api/results bootstraps 10,000 resamples per comparison and takes seconds: ask again only when a unit has finished.
+const resultCache = {};
+const doneSig = () => state ? state.units.filter((u) => u.status === "done").map((u) => u.id + (u.finished || "")).join(",") : "";
+async function getResult(set) {
+  const sig = doneSig(), hit = resultCache[set];
+  if (hit && hit.sig === sig) return hit.data;
+  const data = await (await api("/api/results/" + set)).json();
+  resultCache[set] = { sig, data };
+  return data;
+}
+let lastSig = null;
+async function api(path, opts) { const r = await fetch(path, opts); if (!r.ok) throw new Error(path + " " + r.status); return r; }
+async function control(action, unit) {
+  try { await api("/api/control", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, unit }) }); } catch (e) { alert("Không thực hiện được: " + e); }
+  refresh();
+}
+const fmtClock = (sec) => { const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60); return `${h} giờ ${String(m).padStart(2, "0")} phút`; };
+
+// ── navigation ───────────────────────────────────────────────
+function renderNav() {
+  const counts = state ? { schedule: state.units.filter((u) => u.status === "failed" || u.status === "blocked").length } : {};
+  const html = PAGES.map(([id, name]) => `<button type="button" role="tab" id="t-${id}" aria-controls="p-${id}" aria-selected="${id === page}" tabindex="${id === page ? 0 : -1}" data-page="${id}">${esc(name)}${counts[id] ? `<span class="badge" title="bước lỗi hoặc bị khoá">${counts[id]}</span>` : ""}</button>`).join("");
+  if ($("nav").innerHTML !== html) $("nav").innerHTML = html;   // unchanged: keep keyboard focus
+}
+function go(p) {
+  page = p; history.replaceState(null, "", "#" + p);
+  PAGES.forEach(([id]) => { $("p-" + id).hidden = id !== p; });
+  renderNav(); loadPage();
+}
+$("nav").addEventListener("keydown", (ev) => {
+  if (!["ArrowLeft", "ArrowRight"].includes(ev.key)) return;
+  const i = PAGES.findIndex(([id]) => id === page), j = (i + (ev.key === "ArrowRight" ? 1 : PAGES.length - 1)) % PAGES.length;
+  go(PAGES[j][0]); $("t-" + PAGES[j][0]).focus();
+});
+function loadPage() {
+  if (page === "overview") { loadLive(); loadHeadline(); }
+  if (page === "compare") loadCompare();
+  if (page === "results") loadResults();
+  if (page === "figures") loadFigures();
+  if (page === "log") loadLog();
+}
+
+// ── header + overview cards ──────────────────────────────────
+function render() {
+  const s = state; if (!s) return;
+  const sess = s.session, byId = Object.fromEntries(s.units.map((u) => [u.id, u]));
+  const done = s.units.filter((u) => u.status === "done").length, req = s.units.filter((u) => !u.optional);
+  $("subtitle").textContent = `UTC ${s.now.replace("T", " ")} · giờ VN ${new Date(s.now).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" })}`;
+  $("simBanner").hidden = !s.simulate;
+  const st = s.paused ? "paused" : s.current ? "running" : (s.units.every((u) => ["done", "skipped", "failed", "blocked"].includes(u.status)) ? "done" : "pending");
+  const stText = s.paused ? "Tạm dừng (sau bước hiện tại)" : s.current ? "Đang chạy: " + s.current : st === "done" ? "Chiến dịch đã xong" : sess && sess.status !== "running" ? "Chờ quota reset ngày mai" : "Đang khởi động";
+  $("status").className = "pill " + (st === "paused" ? "warn" : st); $("status").textContent = stText;
+  $("pause").textContent = s.paused ? "Tiếp tục" : "Tạm dừng"; $("pause").onclick = () => control(s.paused ? "resume" : "pause");
+
+  const budget = sess ? sess.budget : 0, used = sess ? sess.used : 0, pct = budget ? Math.min(100, 100 * used / budget) : 0;
+  $("spent").textContent = `${tok(used)} / ${tok(budget)}`;
+  $("spentMeter").className = "meter" + (used > budget ? " over" : ""); $("spentMeter").firstElementChild.style.width = pct + "%";
+  $("spentSub").textContent = sess ? `Phiên ${sess.date}: ${sess.status === "running" ? "đang mở" : "đã đóng"}${sess.why ? " · " + sess.why : ""}${sess.carry_over ? " · ngân sách giảm vì hôm qua tiêu muộn" : ""}` : "Chưa mở phiên";
+  $("orgs").textContent = sess ? `${sess.orgs_alive} / ${sess.keys}` : "–";
+  $("orgsSub").textContent = sess ? `Ngân sách = tổ chức × 200k × ${Math.round(s.config.usable_fraction * 100)}%` : "Thăm dò khi mở phiên";
+  const reqDone = req.filter((u) => u.status === "done").length;
+  $("progress").textContent = `${done} / ${s.units.length}`; $("progressBar").style.width = (100 * done / s.units.length) + "%";
+  $("progressSub").textContent = `Bắt buộc: ${reqDone}/${req.length} · lỗi/khoá: ${s.units.filter((u) => ["failed", "blocked"].includes(u.status)).length}`;
+  $("remaining").textContent = tok(s.remaining_tokens);
+  const last = s.schedule.length ? s.schedule[s.schedule.length - 1].date : "";
+  $("remainingSub").textContent = `${s.schedule.length} ngày theo lịch · xong dự kiến ${last}`;
+  $("countdown").textContent = fmtClock(s.next_session_in);
+
+  const g = s.gate; $("gateBanner").hidden = !g;
+  if (g) { $("gateBanner").className = "banner " + (g.passed ? "done" : "failed");
+    $("gateBanner").textContent = g.passed ? `Cổng độ trung thực HippoRAG ĐẠT${g.hipporag ? `: recall@5 ${g.hipporag} so với dense ${g.contriever} (+${g.gain})` : ""}` : `Cổng độ trung thực HippoRAG KHÔNG ĐẠT: chưa được báo số HippoRAG. ${g.needs || g.reason || ""}`; }
+
+  $("days").innerHTML = s.schedule.map((d, i) => {
+    const today = sess && d.date === sess.date, p = d.budget ? Math.min(100, 100 * d.planned / d.budget) : 0;
+    const chips = d.units.map((x) => { const u = byId[x.id] || {}; const st2 = u.status || "pending";
+      return `<button class="chip ${st2}" type="button" data-log="${esc(x.id)}" title="${esc(u.title)}">${SYMBOL[st2]} ${esc(x.id)}</button>`; }).join("");
+    return `<div class="card day ${today ? "today" : ""}"><div class="row" style="justify-content:space-between"><strong>${esc(d.date)}</strong><span class="muted">${today ? "hôm nay" : "ngày " + (i + 1)}</span></div>
+      <div class="muted">${tok(d.planned)} kế hoạch / ${tok(d.budget)}</div><div class="meter"><span style="width:${p}%"></span></div><div class="chips">${chips || '<span class="muted">không có gì</span>'}</div></div>`;
+  }).join("");
+  $("overflow").textContent = s.overflow.length ? `Không vừa lịch: ${s.overflow.join(", ")}` : "";
+
+  const filters = [["all", "Tất cả"], ["running", "Đang chạy"], ["pending", "Chờ"], ["done", "Xong"], ["failed", "Lỗi / khoá"]];
+  $("stepFilter").innerHTML = filters.map(([k, n]) => `<button type="button" class="small" aria-pressed="${k === stepFilter}" data-stepf="${k}">${n} <span class="badge">${k === "all" ? s.units.length : s.units.filter((u) => k === "failed" ? ["failed", "blocked"].includes(u.status) : u.status === k).length}</span></button>`).join("");
+  const shown = s.units.filter((u) => stepFilter === "all" || (stepFilter === "failed" ? ["failed", "blocked"].includes(u.status) : u.status === stepFilter));
+  $("units").innerHTML = shown.map((u) => { const dev = u.tokens && u.est ? u.tokens / u.est : null;
+    return `<tr>
+    <td><span class="pill ${u.status}">${SYMBOL[u.status]} ${LABEL[u.status]}</span></td>
+    <td><strong>${esc(u.id)}</strong>${u.optional ? ' <span class="muted">(tuỳ chọn)</span>' : ""}<div class="muted">${esc(u.title)}</div></td>
+    <td class="r">${tok(u.est)}</td><td class="r">${tok(u.tokens)}</td><td class="r ${dev && dev > 1.1 ? "ev-error" : ""}">${dev ? dev.toFixed(2) + "×" : ""}</td><td class="r">${u.attempts || 0}</td><td class="muted">${esc(u.note || "")}</td>
+    <td><div class="row"><button class="small" type="button" data-log="${esc(u.id)}">Log</button>
+      ${["failed", "blocked", "done"].includes(u.status) ? `<button class="small" type="button" data-act="retry" data-u="${esc(u.id)}">Chạy lại</button>` : ""}
+      ${["pending", "failed"].includes(u.status) ? `<button class="small" type="button" data-act="skip" data-u="${esc(u.id)}">Bỏ qua</button>` : ""}</div></td></tr>`; }).join("") || `<tr><td colspan="8" class="empty">Không có bước nào.</td></tr>`;
+
+  const opts = s.units.map((u) => `<option value="${esc(u.id)}">${SYMBOL[u.status]} ${esc(u.id)}</option>`).join("") + `<option value="proxy">cầu nối Groq (proxy)</option>`;
+  if ($("logSelect").dataset.sig !== opts) { $("logSelect").innerHTML = opts; $("logSelect").dataset.sig = opts; }
+  if (!selected) selected = s.current || (s.units.find((u) => u.status === "done") || s.units[0]).id;
+  $("logSelect").value = selected;
+  $("events").innerHTML = s.events.slice().reverse().map((e) => `<li class="ev-${esc(e.level)}"><span class="muted">${esc(e.t.slice(5, 19).replace("T", " "))}</span> ${esc(e.text)}</li>`).join("");
+
+  renderQuota(s.history); renderCumulative(s);
+  renderNav();
+}
+
+// ── quota charts ─────────────────────────────────────────────
+const GROUPS = { hipporag: "HippoRAG", calibration: "Hiệu chuẩn / baseline", system: "Hệ thống", cag: "CAG", cache: "Cache và drift", other: "Khác", unattributed: "Không gán (chạy tay)" };
+const GCOLOR = { hipporag: "#5B9CF5", calibration: "#F08CAE", system: "#6CCB9B", cag: "#F5B76A", cache: "#A98BE8", other: "#9AA5B1", unattributed: "#6CC6D9" };
+function axes(W, H, L, B, T, R, ymax, y, ticks = 4, fmt = (v) => (v / 1e6).toFixed(1) + "M") {
+  let s = "";
+  for (let t = 0; t <= ticks; t++) { const v = (ymax * t) / ticks; s += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--border)" stroke-width="1"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="var(--muted)">${fmt(v)}</text>`; }
+  return s;
+}
+function renderQuota(history) {
+  const el = $("qchart"); if (!history || !history.length) { el.innerHTML = '<div class="empty">Chưa có phiên nào.</div>'; return; }
+  const W = 760, H = 280, L = 48, B = 40, T = 16, R = 8, n = history.length, bw = Math.max(6, Math.min(40, (W - L - R) / n - 6));
+  const cap = Math.max(...history.map((d) => d.budget), 1), ceil = (history.find((d) => d.orgs) || { orgs: 19 }).orgs * 200000;
+  const ymax = Math.max(ceil, ...history.map((d) => d.used + Object.values(d.plan_extra || {}).reduce((a, v) => a + v, 0))) * 1.08, y = (v) => H - B - (v / ymax) * (H - B - T), x = (i) => L + ((i + 0.5) * (W - L - R)) / n;
+  let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%">` + axes(W, H, L, B, T, R, ymax, y);
+  history.forEach((d, i) => { let base = 0;
+    Object.entries(d.by_group).forEach(([g, v]) => { if (v <= 0) return; const top = y(base + v), bot = y(base);
+      svg += `<rect x="${x(i) - bw / 2}" y="${top}" width="${bw}" height="${Math.max(1, bot - top)}" fill="${GCOLOR[g] || "#9AA5B1"}" opacity="${d.planned ? 0.45 : 1}" stroke="var(--text)" stroke-width="0.6" stroke-dasharray="${d.planned ? "3 2" : "0"}"><title>${esc(d.date)} · ${esc(GROUPS[g] || g)}: ${tok(v)}${d.planned ? " (kế hoạch)" : ""}</title></rect>`; base += v; });
+    Object.entries(d.plan_extra || {}).forEach(([g, v]) => { if (v <= 0) return; const top = y(base + v), bot = y(base);
+      svg += `<rect x="${x(i) - bw / 2}" y="${top}" width="${bw}" height="${Math.max(1, bot - top)}" fill="${GCOLOR[g] || "#9AA5B1"}" opacity="0.45" stroke="var(--text)" stroke-width="0.6" stroke-dasharray="3 2"><title>${esc(d.date)} · ${esc(GROUPS[g] || g)}: ${tok(v)} (còn lại hôm nay, kế hoạch)</title></rect>`; base += v; });
+    svg += `<text x="${x(i)}" y="${H - B + 16}" text-anchor="middle" font-size="10" fill="var(--muted)">${esc(d.date.slice(8))}/${esc(d.date.slice(5, 7))}</text>`; });
+  svg += `<line x1="${L}" x2="${W - R}" y1="${y(cap)}" y2="${y(cap)}" stroke="var(--text)" stroke-dasharray="5 4"/><text x="${W - R}" y="${y(cap) - 4}" text-anchor="end" font-size="11" fill="var(--text)">ngân sách ${tok(cap)}</text>`;
+  svg += `<line x1="${L}" x2="${W - R}" y1="${y(ceil)}" y2="${y(ceil)}" stroke="var(--err)" stroke-dasharray="2 3"/><text x="${W - R}" y="${y(ceil) - 4}" text-anchor="end" font-size="11" fill="var(--err)">trần ${tok(ceil)}</text></svg>`;
+  el.innerHTML = svg;
+  $("qlegend").innerHTML = Object.keys(GROUPS).filter((g) => history.some((d) => d.by_group[g] > 0)).map((g) => `<span><span class="sw" style="background:${GCOLOR[g]}"></span>${esc(GROUPS[g])}</span>`).join("") + "<span>nhạt, viền đứt = kế hoạch</span>";
+}
+function renderCumulative(s) {
+  const h = s.history, el = $("cumchart"); if (!h || !h.length) { el.innerHTML = '<div class="empty">Chưa có phiên nào.</div>'; return; }
+  let acc = 0; const pts = [];
+  h.forEach((d) => { acc += d.used; pts.push({ date: d.date, v: acc, planned: d.planned });
+    const extra = Object.values(d.plan_extra || {}).reduce((a, v) => a + v, 0);
+    if (extra > 0) { acc += extra; pts.push({ date: d.date + " (hết ngày)", v: acc, planned: true }); } });
+  const spent = h.filter((d) => !d.planned).reduce((a, d) => a + d.used, 0), need = spent + (s.remaining_tokens || 0);
+  const W = 760, H = 280, L = 48, B = 40, T = 16, R = 8, n = pts.length;
+  const ymax = Math.max(need, acc) * 1.08 || 1, y = (v) => H - B - (v / ymax) * (H - B - T), x = (i) => L + (n === 1 ? (W - L - R) / 2 : (i * (W - L - R)) / (n - 1));
+  let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%">` + axes(W, H, L, B, T, R, ymax, y);
+  const real = pts.map((p, i) => ({ ...p, i })).filter((p) => !p.planned), plan = pts.map((p, i) => ({ ...p, i })).filter((p, k) => p.planned || (k + 1 < pts.length && pts[k + 1].planned && !p.planned));
+  const path = (arr) => arr.map((p, k) => `${k ? "L" : "M"}${x(p.i)},${y(p.v)}`).join(" ");
+  if (plan.length > 1) svg += `<path d="${path(plan)}" fill="none" stroke="var(--primary)" stroke-width="2" stroke-dasharray="6 4" opacity=".7"/>`;
+  if (real.length) svg += `<path d="${path(real)}" fill="none" stroke="var(--primary)" stroke-width="3"/>` + real.map((p) => `<circle cx="${x(p.i)}" cy="${y(p.v)}" r="4" fill="var(--primary)"><title>${esc(p.date)}: ${tok(p.v)} tích luỹ</title></circle>`).join("");
+  plan.filter((p) => p.planned).forEach((p) => { svg += `<circle cx="${x(p.i)}" cy="${y(p.v)}" r="3" fill="var(--surface)" stroke="var(--primary)"><title>${esc(p.date)}: ${tok(p.v)} (kế hoạch)</title></circle>`; });
+  svg += `<line x1="${L}" x2="${W - R}" y1="${y(need)}" y2="${y(need)}" stroke="var(--ok)" stroke-dasharray="5 4"/><text x="${L + 4}" y="${y(need) - 4}" font-size="11" fill="var(--ok)">tổng cần ${tok(need)}</text>`;
+  pts.forEach((p, i) => { if (!p.date.includes("(") && (n <= 16 || i % 2 === 0)) svg += `<text x="${x(i)}" y="${H - B + 16}" text-anchor="middle" font-size="10" fill="var(--muted)">${esc(p.date.slice(8))}/${esc(p.date.slice(5, 7))}</text>`; });
+  el.innerHTML = svg + "</svg>";
+  $("cumlegend").innerHTML = `<span><span class="sw" style="background:var(--primary)"></span>đã tiêu (đo thật) ${tok(spent)}</span><span>đường đứt = kế hoạch</span><span><span class="sw" style="background:var(--ok)"></span>tổng cần (đã tiêu + còn lại)</span>`;
+}
+
+// ── live progress of the running unit (read from its log) ───
+function parseLive(text) {
+  const modes = {}, out = { modes, progress: null, index: null, retrieve: null, arms: [] };
+  for (const line of text.split("\n")) {
+    let m = line.match(/sample\[(\d+)\]\s+mode=(\S+)\s+phase=(\S+)\s+EM=([\d.]+|n\/a)\s+F1=([\d.]+|n\/a).*?tok=(\d+)/);
+    if (m) { if (m[3] !== "cold_quality" || m[4] === "n/a") continue;
+      const md = modes[m[2]] ||= { n: 0, em: 0, f1: 0, tok: 0, curve: [] };
+      md.n++; md.em += +m[4]; md.f1 += +m[5]; md.tok += +m[6];
+      if (md.n % 5 === 0 || md.n <= 5) md.curve.push([md.n, md.f1 / md.n, md.em / md.n]); continue; }
+    if (line.startsWith("TRACECAG_PROGRESS ")) { try { out.progress = JSON.parse(line.slice(18)); } catch (e) { /* partial line */ } continue; }
+    m = line.match(/\[index\] (\d+)\/(\d+)\s+llm_calls=(\d+) failed=(\d+) tokens=(\d+)/); if (m) { out.index = { done: +m[1], of: +m[2], calls: +m[3], failed: +m[4], tokens: +m[5] }; continue; }
+    m = line.match(/\[retrieve\] (\d+)\/(\d+)/); if (m) { out.retrieve = { done: +m[1], of: +m[2] }; continue; }
+    m = line.match(/^(\S+)\s+EM=([\d.]+) F1=([\d.]+) \(HippoRAG scorer ([\d.]+)\) errors=(\d+)/); if (m) out.arms.push({ arm: m[1], em: +m[2], f1: +m[3], errors: +m[5] });
+  }
+  Object.values(modes).forEach((md) => { if (!md.curve.length || md.curve[md.curve.length - 1][0] !== md.n) md.curve.push([md.n, md.f1 / md.n, md.em / md.n]); });
+  return out;
+}
+async function loadLive() {
+  const s = state; if (!s) return;
+  const cur = s.current, u = cur && s.units.find((x) => x.id === cur);
+  $("liveName").textContent = cur ? `${cur}${u && u.title && u.title !== cur ? " · " + u.title : ""}` : "không có bước nào đang chạy";
+  if (!cur) { $("liveBar").style.width = "0"; $("liveEta").textContent = ""; $("liveSub").textContent = s.session && s.session.status !== "running" ? "Phiên hôm nay đã đóng; phiên sau tự mở sau 00:05 UTC." : "";
+    $("liveChart").innerHTML = '<div class="empty">Đồ thị F1/EM trực tiếp hiện khi một bước public-qa đang chạy.</div>'; $("liveTable").innerHTML = ""; $("liveLegend").innerHTML = ""; return; }
+  let live; try { live = parseLive(await (await api(`/api/log/${encodeURIComponent(cur)}?tail=400000`)).text()); } catch (e) { $("liveSub").textContent = String(e); return; }
+  let done = null, of = null, extra = "";
+  if (live.progress) { done = live.progress.completed_count; of = live.progress.target_count;
+    const rate = done / Math.max(1, live.progress.elapsed_seconds); extra = `${(rate * 60).toFixed(1)} lượt/phút`;
+    $("liveEta").textContent = rate > 0 && of > done ? `còn khoảng ${fmtClock((of - done) / rate)}` : ""; }
+  else if (live.index) { done = live.index.done; of = live.index.of; extra = `${live.index.calls.toLocaleString()} lần gọi · ${tok(live.index.tokens)} token trên cầu nối · lỗi ${live.index.failed}`; $("liveEta").textContent = ""; }
+  else if (live.retrieve) { done = live.retrieve.done; of = live.retrieve.of; $("liveEta").textContent = ""; }
+  else $("liveEta").textContent = "";
+  $("liveBar").style.width = of ? (100 * done / of) + "%" : "0";
+  $("liveSub").textContent = of ? `${done.toLocaleString()} / ${of.toLocaleString()}${extra ? " · " + extra : ""}` : "Đang khởi động (nạp dữ liệu, truy hồi offline)…";
+  const ms = Object.entries(live.modes);
+  if (!ms.length) {
+    $("liveChart").innerHTML = '<div class="empty">Bước này không in F1 từng câu (index, truy hồi, baseline công bố in theo nhánh khi xong).</div>'; $("liveLegend").innerHTML = "";
+    $("liveTable").innerHTML = live.arms.length ? `<table><thead><tr><th>Nhánh</th><th class="r">F1</th><th class="r">EM</th><th class="r">Lỗi</th></tr></thead><tbody>${live.arms.map((a) => `<tr><td>${mname(a.arm)}</td><td class="r">${a.f1.toFixed(3)}</td><td class="r">${a.em.toFixed(3)}</td><td class="r">${a.errors}</td></tr>`).join("")}</tbody></table>` : ""; return; }
+  const W = 860, H = 280, L = 40, B = 34, T = 12, R = 10, nmax = Math.max(...ms.map(([, m]) => m.n), 10);
+  const y = (v) => H - B - v * (H - B - T), x = (n) => L + (n / nmax) * (W - L - R);
+  let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%">` + axes(W, H, L, B, T, R, 1, y, 5, (v) => v.toFixed(1));
+  ms.forEach(([mode, m], k) => { const c = MCOLOR[k % MCOLOR.length];
+    svg += `<path d="${m.curve.map((p, i) => `${i ? "L" : "M"}${x(p[0])},${y(p[1])}`).join(" ")}" fill="none" stroke="${c}" stroke-width="2.5"/>`;
+    svg += `<path d="${m.curve.map((p, i) => `${i ? "L" : "M"}${x(p[0])},${y(p[2])}`).join(" ")}" fill="none" stroke="${c}" stroke-width="1.5" stroke-dasharray="5 3"/>`;
+    const lp = m.curve[m.curve.length - 1]; svg += `<circle cx="${x(lp[0])}" cy="${y(lp[1])}" r="4" fill="${c}"><title>${esc(mode)}: F1 ${lp[1].toFixed(3)}, EM ${lp[2].toFixed(3)} sau ${lp[0]} câu</title></circle>`; });
+  svg += `<text x="${W - R}" y="${H - 6}" text-anchor="end" font-size="11" fill="var(--muted)">số câu đã xong</text></svg>`;
+  $("liveChart").innerHTML = svg;
+  $("liveLegend").innerHTML = ms.map(([mode], k) => `<span><span class="sw" style="background:${MCOLOR[k % MCOLOR.length]}"></span>${esc(MODE_NAMES[mode] || mode)}</span>`).join("") + "<span>liền = F1 · đứt = EM</span>";
+  $("liveTable").innerHTML = `<table><thead><tr><th>Nhánh</th><th class="r">Câu</th><th class="r">F1</th><th class="r">EM</th><th class="r">Token/câu*</th></tr></thead><tbody>${ms.map(([mode, m]) =>
+    `<tr><td>${mname(mode)}</td><td class="r">${m.n}</td><td class="r"><strong>${(m.f1 / m.n).toFixed(3)}</strong></td><td class="r">${(m.em / m.n).toFixed(3)}</td><td class="r">${Math.round(m.tok / m.n).toLocaleString()}</td></tr>`).join("")}</tbody></table>
+    <div class="note">* token của lần gọi reader cuối (log); chi phí đầy đủ (gồm IRCoT) ở tab Kết quả.</div>`;
+}
+
+// ── headline F1/EM over every finished result set ────────────
+async function loadHeadline() {
+  const rows = [];
+  for (const [id, name] of SETS) { try { const r = await getResult(id);
+    if (!r.empty && r.arms) Object.entries(r.arms).forEach(([m, a]) => rows.push({ set: name, sid: id, mode: m, a })); } catch (e) { /* not yet */ } }
+  if (!rows.length) { $("headline").innerHTML = '<div class="empty">Chưa có đơn vị nào xong. Bảng này điền dần khi từng bước kết thúc.</div>'; return; }
+  rows.sort((p, q) => SETS.findIndex(([i]) => i === p.sid) - SETS.findIndex(([i]) => i === q.sid) || (q.a.f1.mean - p.a.f1.mean));
+  const best = Math.max(...rows.filter((r) => r.sid === "main").map((r) => r.a.f1.mean), -1);
+  $("headline").innerHTML = `<table><thead><tr><th>Tập</th><th>Nhánh</th><th class="r">n</th><th class="r">F1 [CI 95%]</th><th class="r">EM</th><th class="r">Token/câu</th><th>Nguồn chi phí</th></tr></thead><tbody>${rows.map(({ set, sid, mode, a }) =>
+    `<tr><td class="muted">${esc(set)}</td><td>${mname(mode)}${a.valid ? "" : ' <span class="pill failed">không hợp lệ</span>'}</td><td class="r">${a.n}</td>
+     <td class="r"><strong ${sid === "main" && a.f1.mean === best ? 'style="color:var(--ok)"' : ""}>${f3(a.f1.mean)}</strong> <span class="muted">[${f3(a.f1.ci_low)}, ${f3(a.f1.ci_high)}]</span></td><td class="r">${f3(a.em)}</td>
+     <td class="r">${a.tokens_per_question ? Math.round(a.tokens_per_question.mean).toLocaleString() : "n/a"}</td><td><span class="pill ${a.cost_source === "measured" ? "done" : "warn"}">${esc(a.cost_source)}</span></td></tr>`).join("")}</tbody></table>`;
+}
+
+// ── baseline comparison (finished numbers from the reports, running ones live from the log) ──
+const OURS = "rag_topk_ircot_think_guess_cx";
+async function loadCompare() {
+  const s = state; if (!s) return;
+  let main = { arms: {}, paired: [] }; try { const r = await getResult("main"); if (!r.empty) main = r; } catch (e) { /* not yet */ }
+  let live = { modes: {}, arms: [] };
+  if (s.current && SYSTEMS.some((x) => x.unit === s.current)) { try { live = parseLive(await (await api(`/api/log/${encodeURIComponent(s.current)}?tail=400000`)).text()); } catch (e) { /* keep empty */ } }
+  const byId = Object.fromEntries(s.units.map((u) => [u.id, u]));
+  const dayOf = (id) => (s.schedule.find((d) => d.units.some((x) => x.id === id)) || {}).date;
+  const hippoChain = () => { const idx = s.units.filter((u) => u.id.startsWith("hippo-index-")), ret = s.units.filter((u) => u.id.startsWith("hippo-retrieve-"));
+    const di = idx.filter((u) => u.status === "done").length, dr = ret.filter((u) => u.status === "done").length;
+    return di < idx.length ? `dựng index ${di}/${idx.length}` : dr < ret.length ? `truy hồi ${dr}/${ret.length}` : s.gate ? (s.gate.passed ? "cổng đạt" : "cổng KHÔNG đạt") : "chờ cổng độ trung thực"; };
+  const rows = SYSTEMS.map((x) => {
+    const a = main.arms[x.mode], u = byId[x.unit] || {}, running = s.current === x.unit;
+    const lm = running ? live.modes[x.mode] : null, la = running ? live.arms.find((y) => y.arm === x.mode) : null;
+    const pair = x.mode === OURS ? null : main.paired.find((p) => p.from === x.mode && p.to === OURS);
+    let status, cls;
+    if (a) { status = "Đã đo"; cls = "done"; }
+    else if (running) { status = lm ? `Đang chạy · ${lm.n} câu` : la ? "Đang chạy · nhánh xong" : "Đang chạy"; cls = "running"; }
+    else if (u.status === "blocked") { status = "Bị khoá (cổng)"; cls = "blocked"; }
+    else if (u.status === "failed") { status = "Lỗi"; cls = "failed"; }
+    else if (u.status === "skipped") { status = "Bỏ qua"; cls = "skipped"; }
+    else { status = `Chờ${dayOf(x.unit) ? " · dự kiến " + dayOf(x.unit).slice(8) + "/" + dayOf(x.unit).slice(5, 7) : ""}${x.hippo ? " · " + hippoChain() : ""}`; cls = "pending"; }
+    const f1 = a ? a.f1.mean : lm ? lm.f1 / lm.n : la ? la.f1 : null, em = a ? a.em : lm ? lm.em / lm.n : la ? la.em : null;
+    return { ...x, a, lm, la, pair, status, cls, f1, em, n: a ? a.n : lm ? lm.n : null, live: !a && f1 != null,
+      tok: a && a.tokens_per_question && a.cost_source === "measured" ? a.tokens_per_question.mean : null, pms: a && a.provider_ms ? a.provider_ms.p50 : null,
+      par: a && a.concurrency > 1 ? a.concurrency : null };
+  });
+  const ours = rows.find((r) => r.mode === OURS);
+  $("cmpTable").innerHTML = `<table><thead><tr><th>Hệ thống</th><th>Vai trò</th><th>Trạng thái</th><th class="r">n</th><th class="r">F1 [CI 95%]</th><th class="r">EM</th>
+    <th class="r">TRACE-CAG hơn (ΔF1, ghép cặp)</th><th class="r">Token/câu</th><th class="r">So với TRACE-CAG</th><th class="r">Provider ms p50</th></tr></thead><tbody>${rows.map((r) => {
+      const d = r.pair && r.pair.f1, sig = d ? (d.ci_low > 0 ? '<span class="pill done">CI loại 0</span>' : d.ci_high < 0 ? '<span class="pill failed">thua, CI loại 0</span>' : '<span class="pill pending">chưa kết luận</span>') : "";
+      const ratio = r.mode !== OURS && r.tok && ours && ours.tok ? ours.tok / r.tok : null;
+      return `<tr${r.mode === OURS ? ' style="background:var(--surface-2)"' : ""}>
+        <td><span class="sw" style="background:${RCOLOR[r.rc]}"></span><strong>${esc(r.name)}</strong><div class="muted">${esc(r.mode)}</div></td>
+        <td class="muted">${esc(r.role)}</td><td><span class="pill ${r.cls}">${esc(r.status)}</span></td>
+        <td class="r">${r.n ?? "–"}</td>
+        <td class="r">${r.f1 == null ? "–" : `<strong>${f3(r.f1)}</strong>`} ${r.a ? `<span class="muted">[${f3(r.a.f1.ci_low)}, ${f3(r.a.f1.ci_high)}]</span>` : r.live ? '<span class="muted">trực tiếp</span>' : ""}</td>
+        <td class="r">${r.em == null ? "–" : f3(r.em)}</td>
+        <td class="r">${d ? `${d.mean_delta >= 0 ? "+" : ""}${d.mean_delta.toFixed(3)} <span class="muted">[${d.ci_low.toFixed(3)}, ${d.ci_high.toFixed(3)}]</span> ${sig}` : r.mode === OURS ? "—" : '<span class="muted">chưa có</span>'}</td>
+        <td class="r">${r.tok ? Math.round(r.tok).toLocaleString() : r.a ? `<span class="pill warn">${esc(r.a.cost_source)}</span>` : "–"}</td>
+        <td class="r">${ratio ? `TRACE-CAG tốn ${ratio.toFixed(2)}×` : r.mode === OURS ? "—" : "–"}</td>
+        <td class="r">${r.pms ? `${Math.round(r.pms).toLocaleString()}${r.par ? ` <span class="pill warn" title="đo khi ${r.par} câu chạy cùng lúc: gồm hàng đợi của provider, không phải độ trễ">song song ×${r.par}</span>` : ""}` : "–"}</td></tr>`; }).join("")}</tbody></table>`;
+  $("cmpNotes").innerHTML = `Số <strong>đã đo</strong>: từ báo cáo, CI 95% bootstrap; ΔF1 là hiệu ghép cặp trên cùng câu hỏi (dương = TRACE-CAG cao hơn). Số <strong>trực tiếp</strong>: trung bình cộng dồn từ log của bước đang chạy, chưa có CI, chỉ để theo dõi. <strong>Công bằng</strong>: baseline chính và đối chứng đọc với cùng chính sách như TRACE-CAG (phải trả lời: suy luận + không bỏ cuộc, hoặc ép kết luận); nhánh <em>tham khảo</em> được trả "unknown" nên hiệu của chúng phần lớn là chính sách, không phải phương pháp. Token/câu chỉ hiện khi đo đủ mọi lần gọi (<em>measured</em>); HippoRAG 2 còn chi phí dựng index một lần, ghi ở tab Kết quả. Provider ms gắn nhãn <em>song song</em> không phải độ trễ: xem tab Độ trễ (từng câu một). Không đặt các số này cạnh số công bố của HippoRAG 2 (48,6: reader Llama-3.3-70B, embedder NV-Embed-v2).`;
+  $("cmpUpdated").textContent = "cập nhật " + new Date().toLocaleTimeString("vi-VN");
+  renderCmpBars(rows.filter((r) => r.f1 != null)); renderCmpScatter(rows.filter((r) => r.tok && r.a));
+}
+function renderCmpBars(rows) {
+  const el = $("cmpBars"); if (!rows.length) { el.innerHTML = '<div class="empty">Chưa có hệ thống nào có số.</div>'; return; }
+  const W = 760, rowH = 34, T = 8, B = 28, L = 300, R = 60, H = T + B + rows.length * rowH, x = (v) => L + v * (W - L - R);
+  let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%">`;
+  for (let t = 0; t <= 5; t++) { const v = t / 5; svg += `<line x1="${x(v)}" x2="${x(v)}" y1="${T}" y2="${H - B}" stroke="var(--border)"/><text x="${x(v)}" y="${H - 8}" text-anchor="middle" font-size="11" fill="var(--muted)">${v.toFixed(1)}</text>`; }
+  rows.forEach((r, i) => { const y0 = T + i * rowH, c = RCOLOR[r.rc], dash = r.live ? 'stroke-dasharray="4 3"' : "";
+    svg += `<text x="${L - 8}" y="${y0 + 15}" text-anchor="end" font-size="12" fill="var(--text)" font-weight="${r.mode === OURS ? 700 : 400}">${esc(r.name.length > 44 ? r.name.slice(0, 43) + "…" : r.name)}</text>`;
+    svg += `<rect x="${x(0)}" y="${y0 + 4}" width="${x(r.f1) - x(0)}" height="14" fill="${c}" stroke="var(--text)" stroke-width=".6" ${dash} opacity="${r.live ? .6 : 1}"><title>${esc(r.name)}: F1 ${f3(r.f1)}${r.live ? " (trực tiếp)" : ""}</title></rect>`;
+    svg += `<rect x="${x(0)}" y="${y0 + 20}" width="${x(r.em || 0) - x(0)}" height="8" fill="${c}" opacity=".4" ${dash}><title>EM ${f3(r.em)}</title></rect>`;
+    if (r.a) { const lo = x(r.a.f1.ci_low), hi = x(r.a.f1.ci_high), ym = y0 + 11; svg += `<line x1="${lo}" x2="${hi}" y1="${ym}" y2="${ym}" stroke="var(--text)" stroke-width="1.4"/><line x1="${lo}" x2="${lo}" y1="${ym - 4}" y2="${ym + 4}" stroke="var(--text)"/><line x1="${hi}" x2="${hi}" y1="${ym - 4}" y2="${ym + 4}" stroke="var(--text)"/>`; }
+    svg += `<text x="${Math.max(x(r.f1), r.a ? x(r.a.f1.ci_high) : 0) + 6}" y="${y0 + 15}" font-size="11" fill="var(--text)">${f3(r.f1)}${r.live ? " ·trực tiếp" : ""}</text>`; });
+  el.innerHTML = svg + "</svg>";
+}
+function renderCmpScatter(rows) {
+  const el = $("cmpScatter"); if (!rows.length) { el.innerHTML = '<div class="empty">Cần ít nhất một hệ thống đo xong chi phí (sổ usage).</div>'; return; }
+  const W = 760, H = 320, L = 48, B = 40, T = 14, R = 16, step = Math.max(...rows.map((r) => r.tok)) > 4000 ? 2000 : 500, xmax = Math.ceil(Math.max(...rows.map((r) => r.tok)) * 1.1 / step) * step, ymax = Math.min(1, Math.max(...rows.map((r) => r.a.f1.ci_high)) * 1.2);
+  const x = (v) => L + (v / xmax) * (W - L - R), y = (v) => H - B - (v / ymax) * (H - B - T);
+  let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%">` + axes(W, H, L, B, T, R, ymax, y, 5, (v) => v.toFixed(2));
+  for (let v = 0; v <= xmax; v += step) svg += `<line x1="${x(v)}" x2="${x(v)}" y1="${T}" y2="${H - B}" stroke="var(--border)" stroke-dasharray="2 3"/><text x="${x(v)}" y="${H - B + 16}" text-anchor="middle" font-size="11" fill="var(--muted)">${v.toLocaleString()}</text>`;
+  svg += `<text x="${W - R}" y="${H - 6}" text-anchor="end" font-size="11" fill="var(--muted)">token mỗi câu</text>`;
+  rows.forEach((r) => { const cx = x(r.tok), cy = y(r.f1), c = RCOLOR[r.rc];
+    svg += `<line x1="${cx}" x2="${cx}" y1="${y(r.a.f1.ci_low)}" y2="${y(r.a.f1.ci_high)}" stroke="var(--text)" stroke-width="1.2"/>`;
+    svg += `<circle cx="${cx}" cy="${cy}" r="7" fill="${c}" stroke="var(--text)" stroke-width="1"><title>${esc(r.name)}: F1 ${f3(r.f1)}, ${Math.round(r.tok)} token/câu</title></circle>`;
+    const right = cx > W * 0.6;   // keep the label inside the chart
+    svg += `<text x="${right ? cx - 10 : cx + 10}" y="${cy - 10}" text-anchor="${right ? "end" : "start"}" font-size="11" fill="var(--text)" font-weight="${r.mode === OURS ? 700 : 400}">${esc(r.name)}</text>`; });
+  el.innerHTML = svg + "</svg>";
+}
+
+// ── results ──────────────────────────────────────────────────
+function renderResTabs() { $("resTabs").innerHTML = SETS.map(([id, name]) => `<button type="button" role="tab" data-res="${id}" aria-selected="${id === resTab}">${esc(name)}</button>`).join(""); }
+async function loadResults() {
+  renderResTabs();
+  $("results").innerHTML = resultCache[resTab] ? $("results").innerHTML : '<div class="empty">Đang tính khoảng tin cậy…</div>';
+  let r; try { r = await getResult(resTab); } catch (e) { $("results").innerHTML = `<div class="empty">${esc(e)}</div>`; return; }
+  const figLink = `<button type="button" class="small" data-figset="${resTab}">Xem hình kiểm định của tập này →</button>`;
+  if (r.figures_only) { $("results").innerHTML = r.empty ? `<div class="empty"><strong>${esc(SET_TITLES[resTab] || r.title)}</strong><br>Chưa đo.</div>` : `<h2>${esc(SET_TITLES[resTab] || r.title)}</h2><div class="muted">Đã đo: ${esc(r.reports.join(", "))}. Thống kê nằm trong hình.</div><div style="margin-top:8px">${figLink}</div>`; return; }
+  if (r.empty) { $("results").innerHTML = `<div class="empty"><strong>${esc(SET_TITLES[resTab] || r.title)}</strong><br>Chưa đo. Kết quả hiện ở đây khi bước đó xong.</div>`; return; }
+  const arm = (m, a) => { const tk = a.tokens_per_question, pm = a.provider_ms, wm = a.wall_ms;
+    return `<tr><td>${mname(m)}${a.valid ? "" : ' <span class="pill failed">không hợp lệ</span>'}</td><td class="r">${a.n}</td>
+      <td class="r"><strong>${f3(a.f1.mean)}</strong> <span class="muted">[${f3(a.f1.ci_low)}, ${f3(a.f1.ci_high)}]</span></td><td class="r">${f3(a.em)}</td>
+      <td class="r">${tk ? Math.round(tk.mean).toLocaleString() : "n/a"}</td><td class="r">${a.calls_per_question == null ? "n/a" : a.calls_per_question.toFixed(2)}</td>
+      <td><span class="pill ${a.cost_source === "measured" ? "done" : "warn"}">${esc(a.cost_source)}</span></td>
+      <td class="r">${pm ? Math.round(pm.p50).toLocaleString() + " / " + Math.round(pm.p95).toLocaleString() : "n/a"}</td>
+      <td class="r">${wm ? Math.round(wm.p50).toLocaleString() + (wm.is_latency ? "" : " ⚠") : "n/a"}</td></tr>`; };
+  const d = (x, k) => x == null ? "n/a" : `${x.mean_delta >= 0 ? "+" : ""}${k === "f" ? x.mean_delta.toFixed(3) : Math.round(x.mean_delta)} <span class="muted">[${k === "f" ? x.ci_low.toFixed(3) : Math.round(x.ci_low)}, ${k === "f" ? x.ci_high.toFixed(3) : Math.round(x.ci_high)}]</span>`;
+  const sig = (x) => x && (x.ci_low > 0 || x.ci_high < 0) ? ' <span class="pill done">CI loại 0</span>' : x ? ' <span class="pill pending">chưa kết luận</span>' : "";
+  const paired = r.paired.map((p) => `<tr><td>${esc(p.to)} − ${esc(p.from)}${p.attributable ? "" : ' <span class="muted">(gói nhiều thay đổi)</span>'}</td><td class="r">${p.n}</td><td class="r">${d(p.f1, "f")}${sig(p.f1)}</td>
+      <td class="r">${d(p.tokens, "t")}${p.tokens && p.tokens.ratio ? ` <span class="muted">${p.tokens.ratio.toFixed(2)}×</span>` : ""}</td><td class="r">${d(p.http_ms, "t")}</td></tr>`).join("");
+  const off = Object.entries(r.offline || {}).map(([k, u]) => `<div class="banner warn">Chi phí dựng index ${esc(k)} một lần: ${Number(u.total_tokens).toLocaleString()} token qua ${Number(u.calls).toLocaleString()} lần gọi.</div>`).join("");
+  $("results").innerHTML = `<div class="bar"><h2 style="margin:0">${esc(SET_TITLES[resTab] || r.title)}</h2>${figLink}</div>${off}
+    <table style="margin-top:8px"><thead><tr><th>Nhánh</th><th class="r">n</th><th class="r">F1 [CI 95%]</th><th class="r">EM</th><th class="r">Token/câu</th><th class="r">Lần gọi/câu</th><th>Nguồn chi phí</th><th class="r">Provider ms p50 / p95</th><th class="r">Wall ms p50</th></tr></thead>
+    <tbody>${Object.entries(r.arms).map(([m, a]) => arm(m, a)).join("")}</tbody></table>
+    ${paired ? `<h2 style="margin-top:16px">Hiệu ghép cặp (đích − gốc)</h2><table><thead><tr><th>Phép so</th><th class="r">n</th><th class="r">ΔF1 [CI 95%]</th><th class="r">Δ token/câu [CI 95%]</th><th class="r">Δ provider ms</th></tr></thead><tbody>${paired}</tbody></table>` : ""}
+    <ul class="muted">${(r.notes || []).map((n) => `<li>${esc(n)}</li>`).join("")}</ul><div class="muted">⚠ wall time của nhánh chạy song song gồm cả thời gian chờ hạn mức, không phải độ trễ.</div>`;
+}
+
+// ── statistical figures ──────────────────────────────────────
+async function loadFigures() {
+  $("figFilter").innerHTML = [["all", "Tất cả"], ...FIGSETS].map(([id, n]) => `<button type="button" class="small" aria-pressed="${id === figSet}" data-figf="${id}">${esc(n)}</button>`).join("");
+  const sets = FIGSETS.filter(([id]) => figSet === "all" || figSet === id);
+  const lists = await Promise.all(sets.map(async ([id]) => { try { return await (await api("/api/figures/" + id)).json(); } catch (e) { return []; } }));
+  const html = sets.map(([id, name], k) => { const list = lists[k];
+    if (!list.length) return figSet === "all" ? "" : `<div class="card empty"><strong>${esc(name)}</strong><br>Chưa có hình. Hình tự xuất sau khi một bước của tập này xong.</div>`;
+    return `<div><h2>${esc(name)} <span class="badge">${list.length}</span></h2><div class="figs">${list.map((f) => { const [title, sub] = FIG_NAMES[f.figure] || [f.figure.replace(/_/g, " "), ""];
+      return `<figure><button type="button" class="img" data-zoom="/figures/${esc(f.file)}?v=${f.mtime}" data-title="${esc(name + " · " + title)}"><img loading="lazy" src="/figures/${esc(f.file)}?v=${f.mtime}" alt="${esc(title)}"></button>
+        <figcaption><strong>${esc(title)}</strong>${sub ? `<span>${esc(sub)}</span>` : ""}<span>docs/figures/stats/${esc(f.file)} · ${new Date(f.mtime * 1000).toLocaleString("vi-VN")}</span></figcaption></figure>`; }).join("")}</div></div>`; }).join("");
+  $("figSets").innerHTML = html || '<div class="card empty">Chưa có hình kiểm định nào. Hình quota xuất sau bước đầu tiên; hình thống kê xuất sau mỗi bước có kết quả.</div>';
+}
+
+// ── log ──────────────────────────────────────────────────────
+async function loadLog() {
+  if (!selected) return;
+  try { const el = $("log"), stick = el.scrollTop + el.clientHeight >= el.scrollHeight - 24;
+    el.textContent = await (await api("/api/log/" + encodeURIComponent(selected) + "?tail=300")).text(); if (stick) el.scrollTop = el.scrollHeight; } catch (e) { $("log").textContent = String(e); }
+}
+$("logSelect").addEventListener("change", (ev) => { selected = ev.target.value; loadLog(); });
+
+// ── clicks ───────────────────────────────────────────────────
+document.addEventListener("click", (ev) => {
+  const t = ev.target.closest("button"); if (!t) return;
+  if (t.dataset.page) go(t.dataset.page);
+  else if (t.dataset.act) { if (t.dataset.act === "skip" && !confirm("Bỏ qua " + t.dataset.u + "? Các bước cần nó sẽ phải chờ.")) return; control(t.dataset.act, t.dataset.u); }
+  else if (t.dataset.log) { selected = t.dataset.log; go("log"); }
+  else if (t.dataset.res) { resTab = t.dataset.res; loadResults(); }
+  else if (t.dataset.figf) { figSet = t.dataset.figf; loadFigures(); }
+  else if (t.dataset.figset) { figSet = t.dataset.figset; go("figures"); }
+  else if (t.dataset.stepf) { stepFilter = t.dataset.stepf; render(); }
+  else if (t.dataset.zoom) { $("zoomImg").src = t.dataset.zoom; $("zoomImg").alt = t.dataset.title; $("zoomTitle").textContent = t.dataset.title; $("zoom").showModal(); }
+});
+
+// The planner never counts the running unit as finished, so its schedule runs to the horizon with empty days at the end,
+// and today's bar showed only what was already spent. Trim the empty tail, and stack today's remaining plan on today's bar.
+function tidy(s) {
+  const busy = (d) => d.units && d.units.length;
+  while (s.schedule.length > 1 && !busy(s.schedule[s.schedule.length - 1])) s.schedule.pop();
+  const lastDate = s.schedule.length ? s.schedule[s.schedule.length - 1].date : "";
+  s.history = s.history.filter((d) => !d.planned || d.date <= lastDate);
+  const sess = s.session, today = sess && s.schedule.find((d) => d.date === sess.date), h = sess && s.history.find((d) => d.date === sess.date);
+  if (sess && sess.status === "running" && today) {
+    // A daemon started before 2026-10-21 13:50 counts the running unit twice in today's plan; drop what cannot fit.
+    let total = sess.used + today.units.filter((x) => !sess.units.includes(x.id)).reduce((a, x) => a + (x.est || 0), 0);
+    while (total > sess.budget && today.units.length && !sess.units.includes(today.units[today.units.length - 1].id) && today.units[today.units.length - 1].id !== s.current) {
+      total -= today.units.pop().est || 0; }
+    today.planned = Math.round(total);
+  }
+  if (sess && sess.status === "running" && today && h) {
+    const group = Object.fromEntries(s.units.map((u) => [u.id, u.group || "other"]));
+    const rest = today.units.filter((x) => !sess.units.includes(x.id));
+    h.plan_extra = {}; rest.forEach((x) => { const g = group[x.id] || "other"; h.plan_extra[g] = (h.plan_extra[g] || 0) + (x.est || 0); });
+  }
+  return s;
+}
+async function refresh() {
+  try { state = tidy(await (await api("/api/state")).json()); render(); if (page === "log") loadLog();
+    const sig = doneSig(); if (lastSig !== null && sig !== lastSig) { if (page === "overview") loadHeadline(); if (page === "compare") loadCompare(); if (page === "results") loadResults(); if (page === "figures") loadFigures(); } lastSig = sig; }
+  catch (e) { $("status").textContent = "Không kết nối được daemon"; $("status").className = "pill failed"; }
+}
+window.addEventListener("hashchange", () => { const p = location.hash.slice(1); if (p !== page && PAGES.some(([id]) => id === p)) go(p); });
+renderNav(); go(page);
+refresh().then(loadPage);
+setInterval(refresh, 5000);
+setInterval(() => { if (page === "overview") loadLive(); if (page === "compare") loadCompare(); }, 10000);
+setInterval(() => { if (page === "figures") loadFigures(); }, 30000);
+</script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+# Official HippoRAG 2 at a pinned commit, with the dependency pins its own requirements.txt asks for.
+# (torch==2.5.1 has no wheel for an Intel Mac, which is why this runs in a container.)
+FROM python:3.11-slim
+
+WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential git && rm -rf /var/lib/apt/lists/*
+
+ARG HIPPORAG_PIN=1438aba3fc44ff10573e5a5e1e7cc3c7f9794aff
+RUN pip install --no-cache-dir "git+https://github.com/OSU-NLP-Group/HippoRAG.git@${HIPPORAG_PIN}"
+
+# Not in the package's requirements, but its Contriever loader passes low_cpu_mem_usage=True, which needs it.
+RUN pip install --no-cache-dir accelerate
+
+COPY adapter_pooled.py /app/adapter_pooled.py
+ENTRYPOINT ["python3", "/app/adapter_pooled.py"]

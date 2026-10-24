@@ -1,0 +1,37 @@
+{
+  "summary": {
+    "em": 0.5,
+    "f1": 0.52,
+    "recall5": 1.0,
+    "index_s": 98.54856705665588,
+    "qa_s": 56.5802104473114,
+    "n_done": 2,
+    "n_total": 2
+  },
+  "results": [
+    {
+      "idx": 0,
+      "question": "Were Scott Derrickson and Ed Wood of the same nationality?",
+      "gold": "yes",
+      "answer": "Yes",
+      "em": 1.0,
+      "f1": 1.0,
+      "recall5": 1.0,
+      "index_latency_s": 49.87,
+      "qa_latency_s": 25.05,
+      "error": null
+    },
+    {
+      "idx": 1,
+      "question": "What government position was held by the woman who portrayed Corliss Archer in the film Kiss and Tell?",
+      "gold": "Chief of Protocol",
+      "answer": "The film *Kiss and Tell* (1945) stars Shirley Temple as Corliss Archer. Shirley Temple later served as a United States diplomat. Specifically, she was appointed as the U.S. Ambassador to Ghana and the Czech Republic, and as the Chief of Protocol of the United States. The question asks for the government position held by the woman who portrayed Corliss Archer. Shirley Temple held the position of U.S. Ambassador (to Ghana and the Czech Republic) and Chief of Protocol. Among these, \"U.S. Ambassador\" is a prominent government position. Another specific title is \"Chief of Protocol\". Let's verify if there is a more specific single answer expected. Often, \"U.S. Ambassador\" is the key role cited. She was the U.S. Ambassador to Ghana (1974\u20131976) and the Czech Republic (1989\u20131991), and Chief of Protocol (1976\u20131977). The question asks \"What government position...\". \"U.S. Ambassador\" is a valid answer. \"Chief of Protocol\" is also valid. Let's look for the most distinct one. Usually, her diplomatic roles are highlighted. I will provide \"U.S",
+      "em": 0.0,
+      "f1": 0.04,
+      "recall5": 1.0,
+      "index_latency_s": 48.67,
+      "qa_latency_s": 31.53,
+      "error": null
+    }
+  ]
+}
