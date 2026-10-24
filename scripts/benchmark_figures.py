@@ -14,6 +14,7 @@ import math
 import os
 import re
 import tempfile
+import textwrap
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -26,13 +27,20 @@ os.environ.setdefault("XDG_CACHE_HOME", "/tmp/tracecag-cache")
 
 SCHEMA_VERSION = "tracecag.figure-manifest.v1"
 RENDERER_VERSION = "tracecag-mpl-1"
-STYLE_VERSION = "research-serif-colorblind-1"
+STYLE_VERSION = "research-serif-pastel-2"
+# Soft, bright but readable on white; blue and pink lead, as in the HippoRAG 2 figures this style follows.
+PALETTE = ["#5B9CF5", "#F08CAE", "#6CCB9B", "#F5B76A", "#A98BE8", "#6CC6D9", "#9AA5B1"]
+MARKERS = ["o", "s", "^", "D", "v", "P"]
 DPI = 300
 BACKEND = "Agg"
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+# Must equal CONFIG_FIELDS in benchmark/tracecag_bench/reporting/figure_summary.py: the
+# two hash the same dict, and a mismatch makes every figure export fail validation
+# (test_figure_export.py::test_renderer_and_producer_hash_the_same_keys).
 CONFIG_KEYS = (
     "model", "provider", "generation_policy", "evidence_mode", "seed",
     "cache_repeats", "modes", "route_threshold", "patch_threshold",
+    "learned_ranker", "fail_fast", "fail_on_provider_error", "expected_kg_sha256",
 )
 MEDIA_TYPES = {"png": "image/png", "svg": "image/svg+xml", "pdf": "application/pdf"}
 
@@ -145,16 +153,47 @@ def _plotting():
         import seaborn as sns
     except ImportError as exc:
         raise RuntimeError("Python figure rendering requires matplotlib>=3.8 and seaborn>=0.13") from exc
+    sns.set_theme(style="ticks", palette=PALETTE)   # first: it resets rcParams, ours below must win
     mpl.rcParams.update({
-        "font.family": "serif", "font.serif": ["DejaVu Serif"],
+        "font.family": "serif", "font.serif": ["Times New Roman", "Times", "STIXGeneral", "DejaVu Serif"],
+        "mathtext.fontset": "stix",
+        "font.size": 12, "axes.labelsize": 14, "axes.titlesize": 14, "xtick.labelsize": 12, "ytick.labelsize": 12,
+        "legend.fontsize": 12,
         "svg.fonttype": "none", "pdf.fonttype": 42, "ps.fonttype": 42,
-        "axes.spines.top": False, "axes.spines.right": False,
-        "axes.grid": True, "grid.alpha": 0.22, "grid.linewidth": 0.6,
+        # A thin black box on all four sides and no grid, like the reference figures.
+        "axes.spines.top": True, "axes.spines.right": True, "axes.edgecolor": "black", "axes.linewidth": 0.8,
+        "axes.grid": False, "axes.axisbelow": True,
+        "xtick.direction": "out", "ytick.direction": "out", "xtick.major.size": 4, "ytick.major.size": 4,
+        "axes.prop_cycle": mpl.cycler(color=PALETTE),
+        "legend.frameon": True, "legend.fancybox": True, "legend.edgecolor": "#c9c9c9", "legend.framealpha": 1.0,
         "figure.dpi": DPI, "savefig.dpi": DPI,
         "svg.hashsalt": "tracecag-figure-v1",
     })
-    sns.set_theme(style="whitegrid", palette="colorblind", font="DejaVu Serif")
     return mpl, plt, mtick, sns
+
+
+def _edge(color: str) -> tuple[float, float, float]:
+    """A darker outline of the same hue, so pastel fills keep a crisp edge."""
+    from matplotlib.colors import to_rgb
+    r, g, b = to_rgb(color)
+    return (r * .72, g * .72, b * .72)
+
+
+def _wrap(label: object, width: int = 20) -> str:
+    return "\n".join(textwrap.wrap(str(label), width=width, break_long_words=False)) or str(label)
+
+
+def _soft_cmap(color: str):
+    from matplotlib.colors import LinearSegmentedColormap
+    return LinearSegmentedColormap.from_list("soft", ["#FFFFFF", color])
+
+
+def _legend_below(ax: Any, ncol: int = 2, handles: Sequence[Any] | None = None, labels: Sequence[str] | None = None) -> None:
+    """Legend under the plot in columns, as in the reference; it never covers data."""
+    if handles is None:
+        handles, labels = ax.get_legend_handles_labels()
+    if handles:
+        ax.figure.legend(handles, labels, loc="outside lower center", ncol=ncol)
 
 
 def _ready(obj: Any) -> bool:
@@ -174,9 +213,13 @@ def _pending(ax: Any) -> None:
 
 
 def _caption(summary: Mapping[str, Any], ci_methods: Iterable[str] = ()) -> str:
-    n = summary.get("completed_count", 0)
+    # Questions per arm, not observations: three arms of 500 questions used to be captioned "n=1500".
+    per_arm = sorted({q["n"] for m in _methods(summary) for q in (m.get("quality") or {}).values()
+                      if isinstance(q, Mapping) and isinstance(q.get("n"), int) and q.get("availability") == "ready"})
+    n = f"{'/'.join(map(str, per_arm))} per arm" if per_arm else summary.get("completed_count", 0)
     methods = ", ".join(sorted(set(m for m in ci_methods if m))) or "CI unavailable"
-    return f"n={n}; {methods}. Suite: {summary.get('suite_id', 'static')}"
+    failed = "; run validation FAILED, not evidence" if summary.get("run_validated") is False else ""
+    return f"n={n}; {methods}. Suite: {summary.get('suite_id', 'static')}{failed}"
 
 
 def _rate_bars(ax: Any, summary: Mapping[str, Any], metric: str, title: str, xlabel: str) -> list[str]:
@@ -185,10 +228,10 @@ def _rate_bars(ax: Any, summary: Mapping[str, Any], metric: str, title: str, xla
     if not rows:
         _pending(ax); return []
     vals = [_value(r) for _, r in rows]
-    labels = [str(m.get("label", m.get("method_id", "method"))) for m, _ in rows]
+    labels = [_wrap(m.get("label", m.get("method_id", "method")), 26) for m, _ in rows]
     low = [max(0.0, v - float(r.get("ci_low", v) if r.get("ci_low") is not None else v)) for v, (_, r) in zip(vals, rows)]
     high = [max(0.0, float(r.get("ci_high", v) if r.get("ci_high") is not None else v) - v) for v, (_, r) in zip(vals, rows)]
-    ax.barh(labels, vals, xerr=[low, high], capsize=4)
+    ax.barh(labels, vals, xerr=[low, high], capsize=4, color=PALETTE[0], edgecolor=_edge(PALETTE[0]), linewidth=.8, ecolor="#444444")
     ax.set(xlim=(0, 1), xlabel=xlabel, title=title)
     ax.xaxis.set_major_formatter(_plotting()[2].PercentFormatter(1.0))
     return [str(r.get("ci_method")) for _, r in rows if r.get("ci_method")]
@@ -203,14 +246,14 @@ def _vertical_rate_bars(ax: Any, summary: Mapping[str, Any], metric: str, title:
     labels = [str(method.get("label", method.get("method_id", "method"))) for method, _ in rows]
     low = [max(0.0, value - float(rate.get("ci_low", value) if rate.get("ci_low") is not None else value)) for value, (_, rate) in zip(values, rows)]
     high = [max(0.0, float(rate.get("ci_high", value) if rate.get("ci_high") is not None else value) - value) for value, (_, rate) in zip(values, rows)]
-    bars = ax.bar(range(len(rows)), values, yerr=[low, high], capsize=5, width=.68)
+    bars = ax.bar(range(len(rows)), values, yerr=[low, high], capsize=5, width=.68, color=PALETTE[0], edgecolor=_edge(PALETTE[0]), linewidth=.8, ecolor="#444444")
     ax.set(ylim=(0, 1), ylabel="Route accuracy", title=title, xticks=range(len(rows)), xticklabels=labels)
     ax.yaxis.set_major_formatter(_plotting()[2].PercentFormatter(1.0))
-    ax.tick_params(axis="x", labelrotation=24, labelsize=9)
+    ax.tick_params(axis="x", labelrotation=24, labelsize=10)
     for label in ax.get_xticklabels():
         label.set_horizontalalignment("right")
     for bar, value in zip(bars, values):
-        ax.text(bar.get_x() + bar.get_width() / 2, min(.985, value + .025), f"{value:.1%}", ha="center", va="bottom", fontsize=8)
+        ax.text(bar.get_x() + bar.get_width() / 2, min(.985, value + .025), f"{value:.1%}", ha="center", va="bottom", fontsize=9)
     return [str(rate.get("ci_method")) for _, rate in rows if rate.get("ci_method")]
 
 
@@ -228,7 +271,7 @@ def _heatmap(fig: Any, ax: Any, summary: Mapping[str, Any], sns: Any) -> list[st
         matrix.append(row)
     if not matrix or not drift_types:
         _pending(ax); return []
-    sns.heatmap(matrix, vmin=0, vmax=1, annot=True, fmt=".1%", cmap="viridis", ax=ax,
+    sns.heatmap(matrix, vmin=0, vmax=1, annot=True, fmt=".1%", cmap=_soft_cmap(PALETTE[1]), linewidths=.6, linecolor="white", ax=ax,
                 xticklabels=drift_types, yticklabels=[m.get("label", m.get("method_id")) for m in methods], cbar_kws={"label": "Unsafe acceptance"})
     ax.set(xlabel="Drift type", ylabel="Method", title="Unsafe acceptance by drift type")
     return ci
@@ -243,8 +286,8 @@ def _confusion(fig: Any, summary: Mapping[str, Any], sns: Any) -> list[Any]:
         raise ValueError("route confusion must be a square labelled matrix")
     norm = [[v / sum(row) if sum(row) else 0.0 for v in row] for row in counts]
     axes = fig.subplots(1, 2)
-    sns.heatmap(counts, vmin=0, vmax=max((max(r) for r in counts), default=0), annot=True, fmt="d", cmap="Blues", ax=axes[0], xticklabels=labels, yticklabels=labels, cbar_kws={"label": "Count"})
-    sns.heatmap(norm, vmin=0, vmax=1, annot=True, fmt=".1%", cmap="Blues", ax=axes[1], xticklabels=labels, yticklabels=labels, cbar_kws={"label": "Row-normalized rate"})
+    sns.heatmap(counts, vmin=0, vmax=max((max(r) for r in counts), default=0), annot=True, fmt="d", cmap=_soft_cmap(PALETTE[0]), linewidths=.6, linecolor="white", ax=axes[0], xticklabels=labels, yticklabels=labels, cbar_kws={"label": "Count"})
+    sns.heatmap(norm, vmin=0, vmax=1, annot=True, fmt=".1%", cmap=_soft_cmap(PALETTE[0]), linewidths=.6, linecolor="white", ax=axes[1], xticklabels=labels, yticklabels=labels, cbar_kws={"label": "Row-normalized rate"})
     axes[0].set(title="Counts", xlabel="Actual route", ylabel="Expected route")
     axes[1].set(title="Row-normalized", xlabel="Actual route", ylabel="Expected route")
     return list(axes)
@@ -256,22 +299,36 @@ def _threshold(fig: Any, summary: Mapping[str, Any], mtick: Any) -> list[str]:
     for name, title, ax in (("route_accuracy", "Route accuracy", axes[0]), ("unsafe_acceptance", "Unsafe acceptance", axes[1])):
         points = [(float(p["threshold"]), p.get(name)) for p in series if _ready(p.get(name))]
         if not points: _pending(ax); continue
-        ax.plot([p[0] for p in points], [_value(p[1]) for p in points], marker="o")
+        ax.plot([p[0] for p in points], [_value(p[1]) for p in points], marker="o", markersize=7, color=PALETTE[0], markeredgecolor=_edge(PALETTE[0]), linewidth=1.8)
         ax.set(xlim=(min(p[0] for p in points), max(p[0] for p in points)), ylim=(0, 1), xlabel="Threshold", ylabel="Rate", title=title)
         ax.yaxis.set_major_formatter(mtick.PercentFormatter(1.0)); ready += [str(p[1].get("ci_method") or "") for p in points]
     return ready
 
 
 def _quality(ax: Any, summary: Mapping[str, Any], mtick: Any) -> list[str]:
-    methods = _methods(summary); names = ("exact_match", "f1", "recall_at_5"); width = .24; ci = []
+    methods = _methods(summary); names = ("exact_match", "f1", "recall_at_5"); width = .26; ci = []
     if not methods or not any(_ready((m.get("quality") or {}).get(k)) for m in methods for k in names): _pending(ax); return []
     x = list(range(len(methods)))
-    for offset, key, label in ((-width, names[0], "EM"), (0, names[1], "F1"), (width, names[2], "R@5")):
+    for offset, key, label, color in ((-width, names[0], "EM", PALETTE[0]), (0, names[1], "F1", PALETTE[1]), (width, names[2], "R@5", PALETTE[2])):
         vals = [_value((m.get("quality") or {})[key]) if _ready((m.get("quality") or {}).get(key)) else math.nan for m in methods]
-        ax.bar([i + offset for i in x], vals, width, label=label)
+        if all(math.isnan(v) for v in vals):   # a metric no arm reports gets no bars and no legend entry
+            continue
+        # 95% CI whiskers wherever the metric carries one (F1: paired bootstrap); a bar without one is a point estimate
+        cis = [(m.get("quality") or {}).get(key) or {} for m in methods]
+        lo = [v - c["ci_low"] if isinstance(c.get("ci_low"), (int, float)) and not math.isnan(v) else 0 for v, c in zip(vals, cis)]
+        hi = [c["ci_high"] - v if isinstance(c.get("ci_high"), (int, float)) and not math.isnan(v) else 0 for v, c in zip(vals, cis)]
+        bars = ax.bar([i + offset for i in x], vals, width, label=label, color=color, edgecolor=_edge(color), linewidth=.8,
+                      yerr=[lo, hi] if any(lo) or any(hi) else None, capsize=4, ecolor="#333333", error_kw={"linewidth": 1})
+        for bar, value, h in zip(bars, vals, hi):
+            if not math.isnan(value):
+                ax.text(bar.get_x() + bar.get_width() / 2, value + h + .012, f"{100 * value:.1f}", ha="center", va="bottom", fontsize=9)
         ci += [str((m.get("quality") or {}).get(key, {}).get("ci_method") or "") for m in methods]
-    ax.set(xticks=x, xticklabels=[m.get("label", m.get("method_id")) for m in methods], ylim=(0, 1), ylabel="Score", title="Public QA quality")
-    ax.yaxis.set_major_formatter(mtick.PercentFormatter(1.0)); ax.legend()
+    many = len(methods) > 4   # eight groups cannot carry wrapped horizontal labels
+    ax.set(xticks=x, xticklabels=[_wrap(m.get("label", m.get("method_id")), 26 if many else 18) for m in methods], ylim=(0, 1), ylabel="Score", title="Public QA quality")
+    if many:
+        ax.tick_params(axis="x", labelrotation=28, labelsize=10)
+        for tick in ax.get_xticklabels(): tick.set_horizontalalignment("right")
+    ax.yaxis.set_major_formatter(mtick.PercentFormatter(1.0)); _legend_below(ax, 3)
     return ci
 
 
@@ -280,22 +337,25 @@ def _horizontal_scalars(ax: Any, summary: Mapping[str, Any], path: Sequence[str]
     for m in _methods(summary):
         obj: Any = m
         for key in path: obj = obj.get(key, {}) if isinstance(obj, Mapping) else {}
-        if _ready(obj): rows.append((m.get("label", m.get("method_id")), _value(obj, "value")))
+        if _ready(obj): rows.append((_wrap(m.get("label", m.get("method_id")), 26), _value(obj, "value")))
     if not rows: _pending(ax); return
     values = [r[1] for r in rows]; maximum = max(values, default=0)
-    ax.barh([r[0] for r in rows], values); ax.set(xlim=(0, 1.05 * maximum if maximum > 0 else 1), xlabel=xlabel, title=title)
+    ax.barh([r[0] for r in rows], values, color=PALETTE[0], edgecolor=_edge(PALETTE[0]), linewidth=.8)
+    ax.set(xlim=(0, 1.05 * maximum if maximum > 0 else 1), xlabel=xlabel, title=title)
 
 
 def _tokens(ax: Any, summary: Mapping[str, Any]) -> None:
     rows = []
     for m in _methods(summary):
         objs = [(m.get("tokens") or {}).get(k) for k in ("effective_prompt_per_sample", "saved_prompt_per_sample", "completion_per_sample")]
-        if all(_ready(x) for x in objs): rows.append((m.get("label", m.get("method_id")), [_value(x, "value") for x in objs]))
+        if all(_ready(x) for x in objs): rows.append((_wrap(m.get("label", m.get("method_id")), 26), [_value(x, "value") for x in objs]))
     if not rows: _pending(ax); return
     left = [0.0] * len(rows)
     for idx, label in enumerate(("Effective prompt", "Saved prompt", "Completion")):
-        values = [r[1][idx] for r in rows]; ax.barh([r[0] for r in rows], values, left=left, label=label); left = [a + b for a, b in zip(left, values)]
-    maximum = max(left, default=0); ax.set(xlim=(0, 1.05 * maximum if maximum else 1), xlabel="Tokens per sample", title="Token use per sample"); ax.legend()
+        values = [r[1][idx] for r in rows]
+        ax.barh([r[0] for r in rows], values, left=left, label=label, color=PALETTE[idx], edgecolor=_edge(PALETTE[idx]), linewidth=.8)
+        left = [a + b for a, b in zip(left, values)]
+    maximum = max(left, default=0); ax.set(xlim=(0, 1.05 * maximum if maximum else 1), xlabel="Tokens per sample", title="Token use per sample"); _legend_below(ax, 3)
 
 
 def _scatter(ax: Any, summary: Mapping[str, Any], mtick: Any) -> None:
@@ -304,16 +364,32 @@ def _scatter(ax: Any, summary: Mapping[str, Any], mtick: Any) -> None:
         f1 = (m.get("quality") or {}).get("f1"); tokens = (m.get("tokens") or {}).get("effective_prompt_per_sample")
         if _ready(f1) and _ready(tokens): rows.append((m.get("label", m.get("method_id")), _value(tokens, "value"), _value(f1)))
     if not rows: _pending(ax); return
-    for label, x, y in rows: ax.scatter(x, y, s=55, label=label)
-    xmax = max(r[1] for r in rows); ax.set(xlim=(0, 1.05*xmax if xmax else 1), ylim=(0, 1), xlabel="Effective prompt tokens / sample", ylabel="F1", title="Quality–cost trade-off"); ax.yaxis.set_major_formatter(mtick.PercentFormatter(1)); ax.legend()
+    for i, (label, x, y) in enumerate(rows):
+        color = PALETTE[i % len(PALETTE)]
+        ax.scatter(x, y, s=90, marker=MARKERS[i % len(MARKERS)], color=color, edgecolor=_edge(color), linewidth=.9, label=label)
+    xmax = max(r[1] for r in rows); ax.set(xlim=(0, 1.05*xmax if xmax else 1), ylim=(0, 1), xlabel="Effective prompt tokens / sample", ylabel="F1", title="Quality–cost trade-off")
+    ax.yaxis.set_major_formatter(mtick.PercentFormatter(1)); _legend_below(ax, 2)
 
 
 def _forest(ax: Any, summary: Mapping[str, Any]) -> list[str]:
+    from matplotlib.lines import Line2D
     rows = [r for r in (summary.get("metrics", {}).get("paired_deltas", []) or []) if _ready(r)]
     if not rows: _pending(ax); return []
     vals = [_value(r, "mean_delta") for r in rows]; lo = [float(r["ci_low"]) for r in rows]; hi = [float(r["ci_high"]) for r in rows]
-    y = list(range(len(rows))); ax.errorbar(vals, y, xerr=[[v-l for v,l in zip(vals,lo)], [h-v for v,h in zip(vals,hi)]], fmt="o", capsize=4); ax.axvline(0, color="black", linewidth=.8)
-    limit = 1.1 * max([abs(v) for v in lo + hi], default=0); ax.set(xlim=(-limit, limit) if limit else (-1,1), yticks=y, yticklabels=[r.get("label", r.get("comparison_id", "comparison")) for r in rows], xlabel="Paired mean delta", title="Paired deltas")
+    n = len(rows); y = list(range(n))[::-1]          # the first comparison on top
+    fig = ax.figure
+    fig.set_size_inches(fig.get_size_inches()[0], min(9.0, max(fig.get_size_inches()[1], 1.7 + 0.95 * n)))   # keep the approved 4.8 for few rows; grow ~1 inch per row beyond
+    ax.axvline(0, color="black", linewidth=.8, linestyle=(0, (4, 3)))
+    for yi, v, l, h in zip(y, vals, lo, hi):
+        color = PALETTE[0] if l > 0 else PALETTE[1] if h < 0 else PALETTE[6]
+        ax.errorbar(v, yi, xerr=[[v - l], [h - v]], fmt="o", color=color, ecolor=color, capsize=5, markersize=9,
+                    markeredgecolor=_edge(color), elinewidth=2.0, capthick=1.6)
+    limit = 1.1 * max([abs(v) for v in lo + hi], default=0)
+    ax.set(xlim=(-limit, limit) if limit else (-1, 1), ylim=(-0.6, n - 0.4), yticks=y,
+           yticklabels=[r.get("label", r.get("comparison_id", "comparison")) for r in rows], xlabel="Paired mean delta", title="Paired deltas")
+    ax.tick_params(axis="y", labelsize=11)
+    handles = [Line2D([], [], marker="o", linestyle="", markersize=9, color=c, markeredgecolor=_edge(c)) for c in (PALETTE[0], PALETTE[1], PALETTE[6])]
+    _legend_below(ax, 3, handles, ["95% CI above 0", "95% CI below 0", "95% CI includes 0"])
     return [str(r.get("ci_method") or "") for r in rows]
 
 
@@ -321,11 +397,13 @@ def _progress(ax: Any, summary: Mapping[str, Any]) -> None:
     observations = summary.get("observations", []) or []
     stages = sorted({str(o.get("stage_id", summary.get("stage_id", "stage"))) for o in observations})
     if not observations: _pending(ax); return
-    for stage in stages:
+    for i, stage in enumerate(stages):
         points = [o for o in observations if str(o.get("stage_id", summary.get("stage_id", "stage"))) == stage]
-        ax.plot([float(o["elapsed_seconds"]) for o in points], [int(o["completed_count"]) for o in points], marker="o", label=stage)
+        color = PALETTE[i % len(PALETTE)]
+        ax.plot([float(o["elapsed_seconds"]) for o in points], [int(o["completed_count"]) for o in points], marker=MARKERS[i % len(MARKERS)],
+                markersize=6, color=color, markeredgecolor=_edge(color), linewidth=1.8, label=stage)
     xmax = max(float(o["elapsed_seconds"]) for o in observations); ymax = max(int(o["completed_count"]) for o in observations)
-    ax.set(xlim=(0,1.05*xmax if xmax else 1), ylim=(0,1.05*ymax if ymax else 1), xlabel="Elapsed wall time (s)", ylabel="Completed samples", title="Benchmark progress"); ax.legend()
+    ax.set(xlim=(0,1.05*xmax if xmax else 1), ylim=(0,1.05*ymax if ymax else 1), xlabel="Elapsed wall time (s)", ylabel="Completed samples", title="Benchmark progress"); _legend_below(ax, 2)
 
 
 def _routing(ax: Any) -> None:
@@ -360,7 +438,11 @@ def build_figure(figure_id: str, summary: Mapping[str, Any]):
         elif figure_id == "paired_delta_forest": ci = _forest(ax, summary)
         elif figure_id == "run_progress": _progress(ax, summary)
         elif figure_id == "tracecag_routing": _routing(ax)
-    fig.suptitle(_caption(summary, ci), fontsize=8, color="#444444", y=.01)
+    if figure_id not in {"route_confusion_matrix", "threshold_sensitivity"}:
+        for a in fig.axes:
+            a.set_title("")
+    # Provenance (n, CI method, suite) as a small grey header: a bottom caption collided with the legend that now sits below the plot.
+    fig.suptitle(_caption(summary, ci), fontsize=9, color="#555555")
     setattr(fig, "tracecag_ci_methods", tuple(sorted(set(x for x in ci if x))))
     return fig
 
@@ -498,6 +580,7 @@ def publish_figures(summary: Mapping[str, Any], out_dir: str | Path, *, finalize
                 continue
             version = artifact_version(fid, summary, formats)
             fig = build_figure(fid, summary)
+            size = tuple(float(x) for x in fig.get_size_inches())
             try:
                 artifacts = {fmt: _save_exact(fig, out / f"{fid}.{version}.{fmt}", fmt) for fmt in formats}
                 ci_methods = list(getattr(fig, "tracecag_ci_methods", ()))
@@ -514,7 +597,7 @@ def publish_figures(summary: Mapping[str, Any], out_dir: str | Path, *, finalize
                 "source_dataset_hash":source or canonical_hash(_figure_input(fid, summary)),
                 "configuration_hash":config_digest, "metric":_metric_label(fid),
                 "confidence_interval_method":ci_methods, "artifacts":artifacts,
-                "width_inches":FIGURE_REGISTRY[fid].size_inches[0], "height_inches":FIGURE_REGISTRY[fid].size_inches[1], "dpi":DPI,
+                "width_inches":size[0], "height_inches":size[1], "dpi":DPI,
             })
         manifest = {"schema_version":SCHEMA_VERSION, "created_at":created, "figures":entries}
         manifest["manifest_version"] = canonical_hash(_manifest_stable(entries))[:16]

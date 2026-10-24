@@ -10,7 +10,10 @@ as Concept nodes với edges. Điều này cải thiện KG retrieval recall cho
 
 Usage:
     cd ai-service
-    python model-development/scripts/seed_benchmark_kg.py --datasets hotpotqa 2wikimultihopqa
+    python model-development/scripts/seed_benchmark_kg.py \
+      --datasets hotpotqa 2wikimultihopqa \
+      --db-path model-development/benchmark/work/benchmark-kuzu.db \
+      --output-file model-development/benchmark/work/benchmark_entities.json
 """
 from __future__ import annotations
 
@@ -33,6 +36,7 @@ DATASET_PATHS = {
     "hotpotqa": DATASETS_DIR / "hotpotqa" / "validation.jsonl",
     "2wikimultihopqa": DATASETS_DIR / "2wikimultihopqa" / "validation.jsonl",
     "musique": DATASETS_DIR / "musique" / "validation.jsonl",
+    "query_clusters": DATASETS_DIR / "query_clusters" / "validation.jsonl",
 }
 
 _STOPWORDS = {
@@ -85,79 +89,75 @@ def _load_samples(path: Path, max_samples: int = 64) -> list[dict]:
     return samples
 
 
+# One passage yields far more capitalised phrases than are useful; the cap keeps
+# the graph at corpus scale instead of exploding on long Wikipedia paragraphs.
+_MAX_ENTITIES_PER_PASSAGE = 12
+
+
+def _add_node(nodes: dict[str, dict], name: str) -> None:
+    if name and name not in nodes:
+        nodes[name] = {"title": name, "keywords": name.lower(), "level": "C1"}
+
+
 def _collect_entity_edges(samples: list[dict]) -> tuple[dict[str, dict], list[tuple[str, str, str]]]:
-    """Return (nodes, edges) where edges are (entity_a, relation, entity_b)."""
+    """Return (nodes, edges) built ONLY from the retrievable corpus.
+
+    Nothing here may read ``supporting_facts`` or ``answer``. An earlier version
+    added the gold answer as a node with an ``answer_for`` edge to its gold
+    passage, and ``co_evidence`` edges between the gold supporting titles — i.e.
+    it wrote the 2-hop bridge the benchmark asks the system to discover straight
+    into the graph. The resulting snapshot held 53/53 non-boolean gold answers as
+    nodes, 112 ``answer_for`` and 236 ``co_evidence`` edges, so any score it
+    produced measured the oracle, not retrieval.
+
+    The bridge still exists, and legitimately: an entity mentioned in passage A
+    and in passage B leaves A and B two hops apart through that entity. That is
+    derivable from the passages alone, distractors included, which is exactly
+    what a live system has at query time.
+    """
     nodes: dict[str, dict] = {}
     edges: list[tuple[str, str, str]] = []
 
     for sample in samples:
-        text = str(sample.get("text") or "")
+        question = str(sample.get("text") or "")
         metadata = sample.get("metadata") or {}
-        context = str(metadata.get("context") or "")
-        supporting_titles = []
+        docs = metadata.get("context_docs") or sample.get("context_docs") or []
+        passages: list[tuple[str, str]] = []
+        for doc in docs:
+            if not isinstance(doc, dict):
+                continue
+            title = str(doc.get("title") or doc.get("item_id") or "").strip()
+            text = str(doc.get("text") or doc.get("content") or "")
+            if title:
+                passages.append((title, text))
+        if not passages:
+            # Datasets that ship only a flat context string give no per-passage
+            # attribution, so entities are recorded without a mentioned_in edge.
+            for entity in _extract_entities(str(metadata.get("context") or ""))[:_MAX_ENTITIES_PER_PASSAGE]:
+                _add_node(nodes, entity)
+            continue
 
-        output = sample.get("output") or {}
-        if isinstance(output, dict):
-            sf = output.get("supporting_facts") or {}
-            supporting_titles = list(sf.get("title") or [])
-            answer_text = str(output.get("answer") or "")
-        else:
-            answer_text = str(output) if output else ""
+        for title, text in passages:
+            _add_node(nodes, title)
+            for entity in _extract_entities(text)[:_MAX_ENTITIES_PER_PASSAGE]:
+                if entity.lower() == title.lower():
+                    continue
+                _add_node(nodes, entity)
+                edges.append((entity, "mentioned_in", title))
 
-        # Add supporting_titles as top-level entities
-        for title in supporting_titles:
-            if title and title not in nodes:
-                keywords = " ".join(title.lower().split()[:6])
-                nodes[title] = {
-                    "title": title,
-                    "keywords": keywords,
-                    "level": "C1",  # Wikipedia knowledge = advanced
-                }
+        # Question entities attach to the passages that actually contain them —
+        # a containment test, never to the gold title.
+        for entity in _extract_entities(question):
+            matched = [title for title, text in passages if entity.lower() in f"{title} {text}".lower()]
+            if not matched:
+                continue
+            _add_node(nodes, entity)
+            for title in matched:
+                if entity.lower() != title.lower():
+                    edges.append((entity, "mentioned_in", title))
 
-        # Link supporting titles to each other (co-evidence edges)
-        for i, t1 in enumerate(supporting_titles):
-            for t2 in supporting_titles[i + 1:]:
-                if t1 and t2:
-                    edges.append((t1, "co_evidence", t2))
+    return nodes, list(dict.fromkeys(edges))
 
-        # Extract entities from question text
-        q_entities = _extract_entities(text)
-        for ent in q_entities[:6]:  # top 6 per question
-            if ent not in nodes:
-                keywords = ent.lower()
-                nodes[ent] = {
-                    "title": ent,
-                    "keywords": keywords,
-                    "level": "C1",
-                }
-            # Link question entity to supporting titles
-            for title in supporting_titles[:2]:
-                if title and ent != title:
-                    edges.append((ent, "mentioned_in", title))
-
-        # Extract entities from context window (first 400 chars to avoid too much noise)
-        ctx_entities = _extract_entities(context[:400])
-        for ent in ctx_entities[:4]:
-            if ent not in nodes:
-                nodes[ent] = {
-                    "title": ent,
-                    "keywords": ent.lower(),
-                    "level": "C1",
-                }
-
-        # Add answer as entity if non-trivial
-        if answer_text and answer_text.lower() not in {"yes", "no", "unknown"} and len(answer_text) > 2:
-            if answer_text not in nodes:
-                nodes[answer_text] = {
-                    "title": answer_text,
-                    "keywords": answer_text.lower(),
-                    "level": "C1",
-                }
-            for title in supporting_titles[:1]:
-                if title:
-                    edges.append((answer_text, "answer_for", title))
-
-    return nodes, edges
 
 
 def _make_concept_id(title: str) -> str:
@@ -165,14 +165,45 @@ def _make_concept_id(title: str) -> str:
     return f"concept:benchmark.{slug[:64]}"
 
 
-def seed_kg(nodes: dict[str, dict], edges: list[tuple[str, str, str]], output_file: Path | None = None) -> None:
+def _is_within(path: Path, directory: Path) -> bool:
+    try:
+        path.resolve().relative_to(directory.resolve())
+        return True
+    except ValueError:
+        return False
+
+
+def _validate_benchmark_destinations(db_path: Path, output_path: Path) -> None:
+    runtime_db = Path(os.getenv("KUZU_DB_PATH", AI_SERVICE_ROOT / "data" / "kuzu_runtime.db"))
+    forbidden_dbs = {
+        runtime_db.resolve(),
+        (AI_SERVICE_ROOT / "data" / "kuzu_db").resolve(),
+        (AI_SERVICE_ROOT / "data" / "kuzu_runtime.db").resolve(),
+    }
+    runtime_sources = Path(os.getenv("KG_DATA_DIR", AI_SERVICE_ROOT / "data" / "kg"))
+    if db_path.resolve() in forbidden_dbs or _is_within(db_path, runtime_sources):
+        raise ValueError(f"Benchmark DB must not use the runtime KG path: {db_path}")
+    if _is_within(output_path, runtime_sources):
+        raise ValueError(f"Benchmark output must not be written to runtime KG sources: {output_path}")
+
+
+def seed_kg(
+    nodes: dict[str, dict],
+    edges: list[tuple[str, str, str]],
+    *,
+    db_path: Path,
+    output_file: Path,
+) -> None:
     """Write nodes/edges to a data/kg/benchmark_entities.json file and reload KG."""
     raw_debug = os.getenv("DEBUG", "").strip().lower()
     if raw_debug and raw_debug not in {"0", "1", "true", "false", "yes", "no", "on", "off"}:
         os.environ["DEBUG"] = "false"
 
-    kuzu_db_path = os.environ.get("KUZU_DB_PATH", str(AI_SERVICE_ROOT / "data" / "kuzu_db"))
-    os.environ["KUZU_DB_PATH"] = kuzu_db_path
+    _validate_benchmark_destinations(db_path, output_file)
+    os.environ["KUZU_DB_PATH"] = str(db_path.resolve())
+    os.environ["KG_DATA_DIR"] = str(output_file.resolve().parent)
+    os.environ["KG_EXTENDED_KNOWLEDGE_PATH"] = str(output_file.resolve().parent / "disabled.json")
+    os.environ["TRACECAG_KG_ALLOW_BENCHMARK"] = "true"
 
     # Build JSON payload in the format _sync_external_knowledge expects
     concept_list = [
@@ -197,12 +228,10 @@ def seed_kg(nodes: dict[str, dict], edges: list[tuple[str, str, str]], output_fi
 
     payload = {"concepts": concept_list, "edges": edge_list}
 
-    # Write to data/kg/ directory so _sync_external_knowledge picks it up
-    kg_data_dir = AI_SERVICE_ROOT / "data" / "kg"
-    kg_data_dir.mkdir(parents=True, exist_ok=True)
-    out_path = output_file or (kg_data_dir / "benchmark_entities.json")
-    out_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"Wrote {len(concept_list)} concepts + {len(edge_list)} edges → {out_path}")
+    output_file.parent.mkdir(parents=True, exist_ok=True)
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    output_file.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"Wrote {len(concept_list)} concepts + {len(edge_list)} edges → {output_file}")
 
     # Load into KuzuDB via the existing sync mechanism
     from api.services.kg_service_v3 import KnowledgeGraphServiceV3 as KnowledgeGraphService
@@ -222,6 +251,8 @@ def main() -> None:
     )
     parser.add_argument("--max-samples", type=int, default=64, help="Samples to scan per dataset")
     parser.add_argument("--dry-run", action="store_true", help="Print stats without writing to KG")
+    parser.add_argument("--db-path", type=Path, required=True, help="Benchmark-only Kuzu DB path")
+    parser.add_argument("--output-file", type=Path, required=True, help="Benchmark-only entity JSON path")
     args = parser.parse_args()
 
     all_nodes: dict[str, dict] = {}
@@ -251,7 +282,7 @@ def main() -> None:
         return
 
     t0 = time.time()
-    seed_kg(all_nodes, all_edges)
+    seed_kg(all_nodes, all_edges, db_path=args.db_path, output_file=args.output_file)
     print(f"Done in {time.time()-t0:.1f}s")
     print("\nNow re-run benchmarks. KG expansion will match Wikipedia entities in questions.")
 

@@ -24,7 +24,7 @@ import threading
 from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs, urlparse
 
-from benchmark_figures import canonical_hash, publish_figures
+from benchmark_figures import canonical_hash, configuration_hash, publish_figures
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -891,7 +891,7 @@ def _dashboard_figure_summaries(summary: dict) -> list[tuple[str, dict, bool, li
             "schema_version":"tracecag.figure-summary.v1", "run_id":"dashboard-drift", "stage_id":"final",
             "suite_id":"driftbench_v2_dashboard", "partial":False, "completed_count":n, "target_count":n,
             "dataset":{"id":"driftbench-v2", "revision":"dashboard", "source_dataset_hash":canonical_hash(summary["driftbench"])},
-            "config":{}, "configuration_hash":canonical_hash({key:None for key in ("model","provider","generation_policy","evidence_mode","seed","cache_repeats","modes","route_threshold","patch_threshold")}), "availability":"ready", "metrics":{"methods":drift_methods, "paired_deltas":[]},
+            "config":{}, "configuration_hash":configuration_hash({}), "availability":"ready", "metrics":{"methods":drift_methods, "paired_deltas":[]},
         }, True, ["drift_route_accuracy", "drift_unsafe_acceptance", "drift_type_heatmap", "patch_recall", "route_confusion_matrix"]))
     runs = summary["publicqa"]["runs"]
     if runs:
@@ -913,7 +913,7 @@ def _dashboard_figure_summaries(summary: dict) -> list[tuple[str, dict, bool, li
             "schema_version":"tracecag.figure-summary.v1", "run_id":run["id"], "stage_id":"final", "suite_id":f"publicqa_{run['dataset']}",
             "partial":False, "completed_count":int(run.get("n") or 0), "target_count":int(run.get("n") or 0),
             "dataset":{"id":run["dataset"], "revision":"dashboard", "source_dataset_hash":canonical_hash(run)},
-            "config":{"model":run.get("model"), "provider":run.get("provider")}, "configuration_hash":canonical_hash({"model":run.get("model"),"provider":run.get("provider"),"generation_policy":None,"evidence_mode":None,"seed":None,"cache_repeats":None,"modes":None,"route_threshold":None,"patch_threshold":None}), "availability":"ready", "metrics":{"methods":methods, "paired_deltas":[]},
+            "config":{"model":run.get("model"), "provider":run.get("provider")}, "configuration_hash":configuration_hash({"model":run.get("model"),"provider":run.get("provider")}), "availability":"ready", "metrics":{"methods":methods, "paired_deltas":[]},
         }, True, ["publicqa_quality", "publicqa_latency", "publicqa_tokens", "quality_cost_scatter", "paired_delta_forest"]))
     latest = summary["logs"].get("latest")
     observations = []

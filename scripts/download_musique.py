@@ -56,7 +56,7 @@ def _download_bytes(url: str, label: str = "") -> bytes:
     return buf.getvalue()
 
 
-def _load_musique_records(max_samples: int | None = None) -> list[dict]:
+def _load_musique_records(max_samples: int | None = None, *, sample_seed: int | None = None) -> list[dict]:
     """Download and parse MuSiQue JSONL records."""
     try:
         raw = _download_bytes(MUSIQUE_URL, "musique_ans_v1.0_dev.jsonl (dgslibisey/MuSiQue)")
@@ -83,9 +83,17 @@ def _load_musique_records(max_samples: int | None = None) -> list[dict]:
         if not obj.get("answerable", True):
             continue
         records.append(obj)
-        if max_samples and len(records) >= max_samples:
+        # The dev file is ordered by hop count, so stopping at the first
+        # `max_samples` keeps only 2-hop questions: the 500-row file this wrote
+        # by default is 500/500 2-hop. That is the easiest slice of MuSiQue, and
+        # it made our F1 incomparable with published numbers, which mix 2/3/4-hop.
+        if sample_seed is None and max_samples and len(records) >= max_samples:
             break
 
+    if sample_seed is not None and max_samples and len(records) > max_samples:
+        import random
+
+        records = random.Random(sample_seed).sample(records, max_samples)
     return records
 
 
@@ -152,10 +160,17 @@ def main() -> None:
         default=OUTPUT_PATH,
         help=f"Output path (default: {OUTPUT_PATH})",
     )
+    parser.add_argument(
+        "--sample-seed",
+        type=int,
+        default=None,
+        help="Draw max-samples at random across ALL answerable questions (2/3/4-hop) "
+             "instead of taking the first ones in file order, which are all 2-hop.",
+    )
     args = parser.parse_args()
 
     print(f"Downloading MuSiQue validation set (max {args.max_samples} answerable samples)...")
-    records = _load_musique_records(max_samples=args.max_samples)
+    records = _load_musique_records(max_samples=args.max_samples, sample_seed=args.sample_seed)
     print(f"Loaded {len(records)} answerable records from MuSiQue.")
 
     converted = [_convert_to_benchmark_format(r) for r in records]
