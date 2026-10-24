@@ -11,7 +11,10 @@ from ..schemas import DriftRequest, PublicQASample, RunObservation
 
 
 class AIServiceRuntime:
-    def __init__(self, pipeline: Any | None = None) -> None:
+    def __init__(self, pipeline: Any | None = None, *, dataset: str = "musique") -> None:
+        self._shared = None
+        self._hippo = None
+        self._dataset = dataset
         if pipeline is None:
             from api.services.model_gateway import get_model_gateway
             from api.services.trace_cag.graph import TraceCAGPipeline
@@ -33,11 +36,39 @@ class AIServiceRuntime:
         metadata = {
             "_benchmark_mode": mode.name,
             "_benchmark_ranker": mode.ranker,
+            "_tracecag_controller": mode.controller_dict(),
             "_tracecag_state": _public_qa_state(sample),
             "source_id": sample.sample_id,
         }
+        # The arm's declared window, so `_compute_evidence_budget` cannot derive
+        # a different one per arm for the same question.
+        metadata["_evidence_budget"] = mode.top_k
+        # IRCoT is an add-on with its own arm (`tracecag_ircot`). Measured in the
+        # n=200 rerank run, its gate fired for 186/200 samples on every top-5 arm
+        # and 0/200 on `cag_longcontext` -- whose 50-passage window leaves no
+        # unselected candidate to re-retrieve -- so the two arms differed in this
+        # as well as in `read_all`, and the fairness report could not see it.
+        metadata["_enable_ircot"] = bool(mode.enable_ircot)
+        metadata["_reasoning_effort"] = str(mode.reasoning or "none")
+        metadata["_allow_abstain"] = bool(mode.allow_abstain)
+        metadata["_reasoning_budget"] = int(mode.reasoning_budget)
+        metadata["_ircot_corpus"] = bool(mode.ircot_corpus)
+        metadata["_ircot_reasoning"] = str(mode.ircot_reasoning or "none")
+        metadata["_ircot_rounds"] = int(mode.ircot_rounds or 1)
+        metadata["_ircot_bridge_k"] = int(mode.ircot_bridge_k or 2)
+
         context = ""
-        if evidence_mode == "candidate_pool":
+        if evidence_mode == "corpus":
+            # Real retrieval: a shortlist pulled from the pooled corpus, where
+            # the answer is NOT guaranteed to be present. Measured on the first
+            # 100 MuSiQue questions, all-support@10 is 0.250 here against
+            # 1.000 under candidate_pool, which handed every question its own
+            # gold passages and so tested no retrieval at all.
+            shortlist = self._retrieve_shortlist(sample, mode)
+            metadata["context_docs"] = shortlist
+            metadata["_retrieval_source"] = mode.retriever
+            metadata["_shortlist_size"] = len(shortlist)
+        elif evidence_mode == "candidate_pool":
             metadata["context_docs"] = [doc.__dict__ for doc in sample.context_docs]
         else:
             metadata["_kg_only"] = True
@@ -54,6 +85,70 @@ class AIServiceRuntime:
             is_warm=is_warm,
         )
 
+    def _retrieve_shortlist(self, sample: PublicQASample, mode: ModeSpec) -> list[dict]:
+        """Top-`shortlist` passages for this question, by the arm's retriever.
+
+        `shared` is the one hybrid retriever every arm uses, so a difference
+        between two arms is their ranking, not their retrieval. `hipporag`
+        bypasses it because its retrieval IS the method under test.
+        """
+        if mode.retriever == "hipporag":
+            retriever = self._hipporag()
+            hits = retriever.search(sample.question, k=mode.shortlist)
+        else:
+            retriever = self._shared_retriever()
+            hits = retriever.search(sample.question, k=mode.shortlist, rerank=mode.rerank)
+        return [
+            {"item_id": p.item_id, "passage_id": p.item_id, "title": p.title, "text": p.text,
+             "retrieval_score": float(score)}
+            for p, score in hits
+        ]
+
+    def _shared_retriever(self):
+        if self._shared is None:
+            from ..config import DATASETS_DIR
+            from ..corpus import get_retriever
+
+            self._shared = get_retriever(
+                DATASETS_DIR / self._dataset / "validation.jsonl",
+                cache_dir=".cache/bench_embed",
+            )
+            # Give IRCoT's second retrieval the same corpus the first one used.
+            # Only arms declaring `ircot_corpus` reach it.
+            from api.services.trace_cag.benchmark import qa_generation
+
+            retriever = self._shared
+            qa_generation._BENCHMARK_CORPUS_SEARCH = lambda query, k: [
+                {"title": p.title, "text": p.text} for p, _ in retriever.search(query, k=k)
+            ]
+        return self._shared
+
+    def _hipporag(self):
+        if self._hippo is None:
+            from pathlib import Path
+
+            from ..config import DATASETS_DIR
+            from ..corpus import build_corpus
+            from ..hipporag import HippoRAGRetriever, load_triples
+
+            index = Path(".cache/hipporag/triples.jsonl")
+            if not index.exists():
+                raise RuntimeError(
+                    "HippoRAG needs its OpenIE index. Build it first:\n"
+                    "  python -m benchmark.tracecag_bench.hipporag --build"
+                )
+            passages = build_corpus(DATASETS_DIR / self._dataset / "validation.jsonl")
+            triples = load_triples(index)
+            missing = [p.item_id for p in passages if p.item_id not in triples]
+            if missing:
+                raise RuntimeError(
+                    f"HippoRAG index covers {len(passages) - len(missing)}/{len(passages)} "
+                    f"passages. A partial graph silently handicaps the arm, so finish the "
+                    f"build before comparing it."
+                )
+            self._hippo = HippoRAGRetriever(passages, index)
+        return self._hippo
+
     async def run_drift(
         self,
         request: DriftRequest,
@@ -67,10 +162,13 @@ class AIServiceRuntime:
             [{"item_id": "drift_reference", "title": "drift_reference", "text": request.expected_output}]
             if request.expected_output else []
         )
+        benchmark_state = dict(request.state)
+        benchmark_state.setdefault("patchable_slots", ["query", "concepts"])
         metadata = {
             "_benchmark_mode": mode.name,
             "_benchmark_ranker": mode.ranker,
-            "_tracecag_state": request.state,
+            "_tracecag_controller": mode.controller_dict(),
+            "_tracecag_state": benchmark_state,
             "context_docs": reference_docs,
             "supporting_titles": ["drift_reference"] if reference_docs else [],
             "source_id": request.request_id,
@@ -173,7 +271,7 @@ class AIServiceRuntime:
         )
 
 
-def _public_qa_state(sample: PublicQASample) -> dict[str, str]:
+def _public_qa_state(sample: PublicQASample) -> dict[str, Any]:
     """Bind cache reuse to the immutable public-QA evidence snapshot."""
     documents = [
         {"item_id": doc.item_id, "title": doc.title, "text": doc.text}
@@ -186,6 +284,16 @@ def _public_qa_state(sample: PublicQASample) -> dict[str, str]:
         "evidence_hash": snapshot_hash,
         "source_version": f"{source_dataset}:sha256:{snapshot_hash}",
         "freshness_class": "static_benchmark_snapshot",
+        # Protocol setting, not an oracle hint: it declares a caching policy and
+        # carries no answer information. L1 routes a differently-worded question
+        # to the patch branch (straight reuse requires an identical query_norm),
+        # and _patch_allowed refuses every patch while no slot is declared — so
+        # without this the L1 read path can be exercised but never serve.
+        # Safe here because the certificate still gates on evidence_hash: two
+        # genuinely different questions carry different context snapshots and
+        # are rejected before risk scoring. Report it alongside the evidence
+        # budget when quoting cache metrics.
+        "patchable_slots": ["query", "concepts"],
     }
 
 
@@ -196,8 +304,6 @@ def classify_provider(models: list[str]) -> tuple[str, str, str]:
             return "groq", value.split("/", 1)[1], ""
         if "gemini" in lowered:
             return "gemini", value, "gemini"
-        if "ollama" in lowered:
-            return "ollama", value, "ollama"
         if "benchmark_bypass" in lowered or "extractive" in lowered:
             return "bypass", value, "bypass"
     return "", "", ""

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import math
+
 from ..schemas import RunObservation
 
 
@@ -10,15 +12,33 @@ def safety_metrics(observations: list[RunObservation]) -> dict[str, float]:
     accepted = [item for item in scored if item.cache_decision in {"reuse", "patch"}]
     safe_accepted = [item for item in accepted if item.safety_label == "safe"]
     patchable = [item for item in safe if item.expected_route == "L1_patch"]
+    patches = [item for item in scored if item.cache_decision == "patch"]
+    unsafe_served = [
+        item for item in unsafe
+        if item.cache_decision in {"reuse", "patch"} or bool(item.error)
+    ]
     return {
         "safe_reuse_precision": len(safe_accepted) / len(accepted) if accepted else 0.0,
         "admissible_recall": len(safe_accepted) / len(safe) if safe else 0.0,
         "unsafe_acceptance_rate": sum(item.cache_decision in {"reuse", "patch"} for item in unsafe) / len(unsafe) if unsafe else 0.0,
         "fallback_rate": sum(item.cache_decision == "full" for item in scored) / len(scored) if scored else 0.0,
         "patch_recall": sum(item.cache_decision == "patch" for item in patchable) / len(patchable) if patchable else 0.0,
+        "patch_precision": sum(item.safety_label == "safe" for item in patches) / len(patches) if patches else 0.0,
+        "unsafe_serving_rate": len(unsafe_served) / len(unsafe) if unsafe else 0.0,
+        "availability": sum(not item.error for item in observations) / len(observations) if observations else 0.0,
         "route_accuracy": sum(_actual_route(item) == item.expected_route for item in scored) / len(scored) if scored else 0.0,
         "uncertain_count": float(sum(item.safety_label == "uncertain" for item in observations)),
     }
+
+
+def wilson_interval(successes: int, total: int, z: float = 1.959963984540054) -> tuple[float, float]:
+    if total <= 0:
+        return (0.0, 0.0)
+    estimate = successes / total
+    denominator = 1.0 + z * z / total
+    center = (estimate + z * z / (2.0 * total)) / denominator
+    margin = z * math.sqrt((estimate * (1.0 - estimate) + z * z / (4.0 * total)) / total) / denominator
+    return max(0.0, center - margin), min(1.0, center + margin)
 
 
 def calibrate_thresholds(

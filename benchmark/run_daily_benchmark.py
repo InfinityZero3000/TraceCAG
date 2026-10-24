@@ -13,8 +13,13 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
+from tracecag_bench.catalog import PROFILES
 from tracecag_bench.reporting.json_report import implementation_sha256
 from tracecag_bench.kg.preflight import snapshot_sha256
+
+# One name for the public-QA comparison profile, used by both the command it
+# builds and the modes it expects back in the report.
+PUBLIC_PROFILE = "fair_compare"
 
 MODEL_ROOT = HERE.parent
 DEFAULT_MANIFEST = HERE / "daily_benchmark_manifest.json"
@@ -42,15 +47,18 @@ def write_json(path: Path, value: Any) -> None:
 
 def public_command(entry: dict, defaults: dict, n: int, report: Path) -> list[str]:
     return [sys.executable, str(HERE / "benchmark.py"), "public-qa", "--dataset", entry["dataset"],
-            "--profile", "public_cag_compare",
+            "--profile", PUBLIC_PROFILE,
             "--n", str(n), "--seed", str(defaults["seed"]), "--cache-repeats", str(defaults["cache_repeats"]),
             "--evidence-mode", defaults["evidence_mode"], "--generation-policy", defaults["generation_policy"],
             "--provider", defaults["provider"], "--model", defaults["model"], "--no-allow-fallback",
             "--no-allow-degraded-provider", "--report-json", str(report)]
 
-def drift_command(method: str, dataset: Path, raw: Path, summary: Path, seed: int) -> list[str]:
-    return [sys.executable, "-m", "eval.run_benchmark", "--method", method, "--test", str(dataset),
-            "--out", str(raw), "--summary-out", str(summary), "--seed", str(seed)]
+def drift_command(method: str, dataset: Path, report: Path, defaults: dict, n_clusters: int) -> list[str]:
+    return [sys.executable, str(HERE / "benchmark.py"), "drift-safety", "--split", "test",
+            "--dataset-path", str(dataset), "--n-clusters", str(n_clusters), "--mode", method,
+            "--generation-policy", defaults["generation_policy"], "--provider", defaults["provider"],
+            "--model", defaults["model"], "--no-allow-fallback", "--no-allow-degraded-provider",
+            "--report-json", str(report)]
 
 def build_plan(entry: dict, manifest: dict, day_dir: Path, report_override: Path | None = None, output_root: Path = DEFAULT_OUTPUT) -> list[dict]:
     workflow, defaults = entry["workflow"], manifest["defaults"]
@@ -93,7 +101,10 @@ def build_plan(entry: dict, manifest: dict, day_dir: Path, report_override: Path
                     "cache_repeats": defaults["cache_repeats"],
                     "generation_policy": defaults["generation_policy"],
                     "evidence_mode": defaults["evidence_mode"],
-                    "modes": ["cag_vanilla", "hipporag_proxy", "tracecag_rapid"],
+                    # Derived from the profile, not restated. The literal list that
+                    # stood here named the old profile's arms and silently disagreed
+                    # with PROFILES the moment the arms were renamed.
+                    "modes": sorted(PROFILES[PUBLIC_PROFILE]),
                     "implementation_sha256": implementation_sha256(),
                     "kg_sha256": defaults["kg_sha256"],
                     "kg_source_unchanged": True,
@@ -112,19 +123,34 @@ def build_plan(entry: dict, manifest: dict, day_dir: Path, report_override: Path
     dataset = MODEL_ROOT / manifest["driftbench_test"]
     results = day_dir / "raw"
     if workflow == "drift_methods":
+        rows = [json.loads(line) for line in dataset.read_text().splitlines() if line.strip()]
+        n_clusters = entry.get("n_clusters", len(rows))
+        expected = sum(len(row.get("variants", [])) for row in rows[:n_clusters])
+        kg_snapshot = MODEL_ROOT / defaults["kg_snapshot"]
+        if snapshot_sha256(kg_snapshot) != defaults["kg_sha256"]:
+            raise ValueError("KG snapshot hash mismatch for drift benchmark")
         stages = []
         for method in entry["methods"]:
-            stages.append({"name": method, "command": drift_command(method, dataset, results/f"{method}.jsonl", results/f"{method}.summary.json", defaults["seed"]), "outputs": [results/f"{method}.jsonl", results/f"{method}.summary.json"], "validator": "drift"})
-        if entry.get("optional_embedding"):
-            stages.append({"name": "embedding_preflight", "command": [sys.executable, "-c", "from baselines.embedding_cache import preflight_embedding_model; preflight_embedding_model()"], "outputs": [], "validator": "exit", "optional": True, "gate": "embedding"})
-            stages.append({"name": "embedding_cache", "command": drift_command("embedding_cache", dataset, results/"embedding_cache.jsonl", results/"embedding_cache.summary.json", defaults["seed"]), "outputs": [results/"embedding_cache.jsonl", results/"embedding_cache.summary.json"], "validator": "drift", "optional_gate": "embedding"})
+            report = results / f"{method}.json"
+            stages.append({"name": method, "command": drift_command(method, dataset, report, defaults, n_clusters),
+                           "outputs": [report], "validator": "drift", "expected_drift": {
+                               "mode": method, "observations": expected, "dataset_sha256": sha256(dataset),
+                               "kg_sha256": defaults["kg_sha256"]},
+                           "environment": {"TRACECAG_EXPECTED_KG_SHA256": defaults["kg_sha256"],
+                                           "TRACECAG_KG_SOURCE_SHA256": defaults["kg_sha256"],
+                                           "TRACECAG_BENCHMARK_FAIL_FAST": "true",
+                                           "TRACECAG_BENCHMARK_FAIL_ON_PROVIDER_ERROR": "true",
+                                           "KUZU_USER_MASTERY_WRITES_ENABLED": "false"},
+                           "kg_snapshot_source": kg_snapshot, "kg_snapshot_sha256": defaults["kg_sha256"]})
         return stages
-    if workflow == "threshold_and_aggregation":
-        sweep = day_dir/"raw"/"threshold_sensitivity.json"
-        combined = day_dir/"combined_results"
-        return [{"name": "threshold_sensitivity", "command": [sys.executable, "-m", "eval.threshold_sensitivity", "--test", str(dataset), "--out", str(sweep)], "outputs": [sweep], "validator": "json"},
-                {"name": "collect_results", "action": "collect", "sources": [output_root/"day-05"/"raw", output_root/"day-06"/"raw"], "target": combined, "outputs": [combined], "validator": "directory"},
-                {"name": "aggregate_tables", "command": [sys.executable, "-m", "eval.export_tables", "--results", str(combined), "--out", str(day_dir/"paper_tables")], "outputs": [day_dir/"paper_tables"], "validator": "directory"}]
+    if workflow == "drift_aggregation":
+        reports = [output_root / f"day-{day:02d}" / "raw" / f"{method}.json"
+                   for day in (5, 6) for method in manifest["days"][day - 1]["methods"]]
+        summary = day_dir / "drift_summary.json"
+        table = day_dir / "drift_results.tex"
+        return [{"name": "aggregate_tables", "command": [sys.executable, str(HERE / "aggregate_drift.py"),
+                "--out-json", str(summary), "--out-tex", str(table), *map(str, reports)],
+                "outputs": [summary, table], "validator": "directory"}]
     raise ValueError(f"unknown workflow: {workflow}")
 
 def valid_output(stage: dict) -> bool:
@@ -163,11 +189,19 @@ def valid_output(stage: dict) -> bool:
             }
             return all(actual.get(key) == value for key, value in expected.items())
         if stage["validator"] == "drift":
-            rows = [line for line in stage["outputs"][0].read_text().splitlines() if line.strip()]
-            summary = json.loads(stage["outputs"][1].read_text())
-            return bool(rows) and "metrics" in summary and "run" in summary
+            report = json.loads(stage["outputs"][0].read_text())
+            expected = stage.get("expected_drift") or {}
+            provenance = report.get("kg_runtime_provenance") or {}
+            return (report.get("run_validation", {}).get("passed") is True
+                    and report.get("mode") == expected.get("mode")
+                    and len(report.get("observations") or []) == expected.get("observations")
+                    and report.get("dataset", {}).get("sha256") == expected.get("dataset_sha256")
+                    and (report.get("kg_preflight") or {}).get("source_sha256") == expected.get("kg_sha256")
+                    and provenance.get("working_copy_isolated") is True
+                    and (expected.get("mode") != "tracecag_full"
+                         or report.get("route_coverage_gate", {}).get("passed") is True))
         if stage["validator"] == "json": json.loads(stage["outputs"][0].read_text()); return True
-        if stage["validator"] == "directory": return stage["outputs"][0].is_dir() and any(stage["outputs"][0].iterdir())
+        if stage["validator"] == "directory": return all(path.is_file() and path.stat().st_size for path in stage["outputs"])
     except (OSError, json.JSONDecodeError): return False
     return False
 
@@ -204,7 +238,7 @@ def run_stage(stage: dict, log_path: Path, *, run_id: str | None = None, suite_i
             environment["TRACECAG_SUITE_ID"] = suite_id
         source = stage.get("kg_snapshot_source")
         if not source:
-            return subprocess.run(stage["command"], cwd=MODEL_ROOT/"tracecag_benchmark", env=environment, stdout=log, stderr=subprocess.STDOUT, text=True, check=False).returncode
+            return subprocess.run(stage["command"], cwd=HERE, env=environment, stdout=log, stderr=subprocess.STDOUT, text=True, check=False).returncode
         source = Path(source)
         expected = str(stage.get("kg_snapshot_sha256") or "")
         observed = snapshot_sha256(source)
@@ -244,7 +278,7 @@ def run_stage(stage: dict, log_path: Path, *, run_id: str | None = None, suite_i
             environment["KUZU_DB_PATH"] = str(working_root)
             environment["TRACECAG_KG_STRICT_SNAPSHOT"] = "true"
             environment["TRACECAG_KG_SKIP_SYNC"] = "true"
-            rc = subprocess.run(stage["command"], cwd=MODEL_ROOT/"tracecag_benchmark", env=environment, stdout=log, stderr=subprocess.STDOUT, text=True, check=False).returncode
+            rc = subprocess.run(stage["command"], cwd=HERE, env=environment, stdout=log, stderr=subprocess.STDOUT, text=True, check=False).returncode
             post_hash = snapshot_sha256(working_root)
             source_post_hash = snapshot_sha256(source)
             working_sidecars = sorted(str(path) for path in working_root.parent.glob(working_root.name + ".*") if path.is_file())
@@ -270,7 +304,7 @@ def run_stage(stage: dict, log_path: Path, *, run_id: str | None = None, suite_i
                 "working_sidecars": working_sidecars,
                 "user_mastery_writes_enabled": False,
             }
-            if stage.get("validator") == "public" and stage.get("outputs") and stage["outputs"][0].exists():
+            if stage.get("validator") in {"public", "drift"} and stage.get("outputs") and stage["outputs"][0].exists():
                 report = json.loads(stage["outputs"][0].read_text())
                 report["kg_runtime_provenance"] = provenance
                 if not working_copy_isolated:

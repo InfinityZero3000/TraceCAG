@@ -50,6 +50,7 @@ def _request(row: dict, *, expected_route: str, safety_label: str, drift_type: s
     state_keys = (
         "intent", "level", "concepts", "graph_neighborhood", "profile_epoch",
         "policy_version", "kg_version", "answer_target", "relation_path", "evidence_hash",
+        "source_version", "freshness_class",
     )
     state = {key: row.get(key) for key in state_keys}
     perturbed_key = _DRIFT_STATE_PERTURBATIONS.get(drift_type)

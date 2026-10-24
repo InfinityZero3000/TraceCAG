@@ -14,6 +14,32 @@ from ..reporting.figure_summary import rate
 from ..metrics.safety import _actual_route
 
 
+def route_coverage_gate(observations: list[RunObservation]) -> dict:
+    actual_routes = {_actual_route(item) for item in observations}
+    rejection_observed = any(
+        item.safety_label == "unsafe" and item.cache_decision == "full"
+        for item in observations
+    )
+    recheck_observed = any(
+        any(str(reason).startswith("snapshot_changed_before_serve") for reason in item.cache_gate_meta.get("reasons", []))
+        for item in observations
+    )
+    checks = {
+        "safe_cache_reuse": any(
+            item.safety_label == "safe" and item.cache_decision == "reuse"
+            for item in observations
+        ),
+        "l1_patch": "L1_patch" in actual_routes,
+        "unsafe_rejection": rejection_observed,
+        "optimistic_recheck": recheck_observed,
+    }
+    return {
+        "passed": all(checks.values()),
+        "checks": checks,
+        "missing": [name for name, passed in checks.items() if not passed],
+    }
+
+
 async def run_drift_safety_protocol(
     clusters: list[DriftCluster],
     mode: ModeSpec,
@@ -58,6 +84,7 @@ async def run_drift_safety_protocol(
             "methods": [drift_figure_method(mode, observations, by_drift)],
             "thresholds": [],
         },
+        "route_coverage_gate": route_coverage_gate(observations),
     }
     if split == "calibration":
         result["calibration"] = {

@@ -9,6 +9,9 @@ from pathlib import Path
 from ..config import BenchmarkConfig, MODEL_DEV, REPO_ROOT
 from .figure_summary import build_figure_summary
 
+# A run is evidence only if each arm answered at least 95% of its samples (CLAUDE.md §2).
+MAX_ERROR_RATE = 0.05
+
 
 def dataset_sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -83,14 +86,24 @@ def validate_run(report: dict, config: BenchmarkConfig) -> dict:
     observations = report.get("observations") or []
     violations = []
     if config.require_primary_provider and config.generation_policy != "extractive":
+        # An answer from another provider is a different system: one is enough to invalidate the run. A sample the
+        # provider never answered is an error instead, scored 0 and judged by the error-rate rule below; counting it as
+        # a violation failed a 500-question run over 2 silent requests (0.4%) and made the campaign repeat it.
+        errors: dict[str, list[int]] = {}
         for item in observations:
             if item.get("cache_hit"):
                 continue
-            if item.get("observed_provider") != config.provider:
+            unanswered = bool(item.get("error")) and not item.get("observed_provider")
+            if not item.get("is_warm"):
+                errors.setdefault(str(item.get("mode")), []).append(int(unanswered))
+            if not unanswered and item.get("observed_provider") != config.provider:
                 violations.append(
                     f"{item.get('sample_id')}: expected {config.provider}, observed "
                     f"{item.get('observed_provider') or 'none'}"
                 )
+        for mode, flags in errors.items():
+            if sum(flags) > MAX_ERROR_RATE * len(flags):
+                violations.append(f"{mode}: {sum(flags)}/{len(flags)} samples unanswered (> {MAX_ERROR_RATE:.0%})")
     kg = report.get("kg_preflight") or {}
     expected_kg_sha256 = os.getenv("TRACECAG_EXPECTED_KG_SHA256", "").strip()
     observed_kg_source = kg.get("source_sha256") or kg.get("sha256")
@@ -98,6 +111,8 @@ def validate_run(report: dict, config: BenchmarkConfig) -> dict:
         violations.append(
             f"KG snapshot hash mismatch: expected {expected_kg_sha256}, observed {observed_kg_source or 'none'}"
         )
+    if os.getenv("TRACECAG_KG_STRICT_SNAPSHOT", "").lower() == "true" and kg.get("status") != "ready":
+        violations.append(f"KG snapshot preflight failed: {kg.get('status') or 'unknown'}")
     if config.evidence_mode == "kg_only" and not config.allow_degraded_kg and not kg.get("available"):
         violations.append("KG-only run requires an available Kuzu database")
     return {"passed": not violations, "violations": violations}

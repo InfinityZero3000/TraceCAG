@@ -98,6 +98,10 @@ class BenchmarkConfig:
         os.environ.setdefault("BENCHMARK_REDIS_FAIL_FAST", "true")
         os.environ.setdefault("TRACECAG_ENABLE_JIT_MINIGRAPH", "false")
         os.environ.setdefault("TRACECAG_KG_SKIP_SYNC", "true")
+        # Token pacing is opt-in in llm_client: no Redis here, so nothing else keeps
+        # a run under Groq's input-token-per-minute limit.
+        os.environ.setdefault("TRACECAG_GROQ_TPM", "6000")
+        os.environ.setdefault("TRACECAG_GEMINI_TPM", "32000")
         if self.require_primary_provider and self.generation_policy != "extractive":
             os.environ["TRACECAG_USE_LEARNED_RANKER"] = "false"
             os.environ["TRACECAG_BENCHMARK_FAIL_FAST"] = "true"

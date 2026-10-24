@@ -39,7 +39,14 @@ def _parse_sample(row: dict, dataset: str, path: Path) -> PublicQASample:
     output = row.get("output") or {}
     metadata = dict(row.get("metadata") or {})
     primary = output.get("answer", row.get("answer", ""))
-    aliases = output.get("answers") or metadata.get("answers") or []
+    # `answer_aliases` is where download_musique.py writes them, and the official
+    # MuSiQue scorer takes the max over answer + aliases. Reading only `answers`
+    # silently dropped them: 139 of 500 questions carry aliases, and re-scoring
+    # the best run with them moved F1 0.5737 -> 0.5954 and EM 0.4573 -> 0.4925.
+    aliases = (
+        output.get("answers") or output.get("answer_aliases")
+        or metadata.get("answers") or metadata.get("answer_aliases") or []
+    )
     answers = tuple(dict.fromkeys(str(item).strip() for item in [primary, *aliases] if str(item).strip()))
     docs_raw = metadata.get("context_docs") or row.get("context_docs") or []
     docs = tuple(

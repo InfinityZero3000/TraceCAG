@@ -21,7 +21,13 @@ def snapshot_sha256(root: Path) -> str:
 
 
 def run_kg_preflight(titles: Iterable[str] = ()) -> dict:
-    default_path = REPO_ROOT / "data" / "kuzu_db"
+    # Must match api/core/config.py's KUZU_DB_PATH default. It used to read
+    # "kuzu_db", so every run that did not export KUZU_DB_PATH reported
+    # status="missing" with sha256=None while the service was in fact using a
+    # healthy graph — kg_expand_node returned seed concepts in the same runs.
+    # That also made TRACECAG_EXPECTED_KG_SHA256 pinning impossible, since the
+    # observed hash was always None.
+    default_path = REPO_ROOT / "data" / "kuzu_runtime.db"
     root = Path(os.getenv("KUZU_DB_PATH", str(default_path)))
     exists = root.exists()
     title_list = [item for item in titles if item]
@@ -40,4 +46,6 @@ def run_kg_preflight(titles: Iterable[str] = ()) -> dict:
         except ImportError as exc:
             snapshot["status"] = "driver_missing"
             snapshot["driver_error"] = str(exc)
+        if not os.access(root, os.W_OK):
+            snapshot["status"] = "not_writable"
     return snapshot
