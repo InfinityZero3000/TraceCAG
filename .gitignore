@@ -122,3 +122,31 @@ docs/*.pdf
 
 # Duplicate — copy lives in parent ai-service/
 stt_streaming_final_prompt.txt
+
+# Rebuildable caches, a vendored venv, HippoRAG index stores and third-party papers: not source
+.cache/
+benchmark/.cache/
+baselines/hipporag_real/.venv/
+baselines/hipporag_real/__pycache__/
+baselines/hipporag_real/runs/saves_*/
+rag_benchmark_pack/**/*.pdf
+qwen3_graphcag_benchmark/qwen3_lora_english
+
+# Raw benchmark run output, kept as local archives (see each project's RUN_INDEX.md / SUMMARY.md)
+writing_outputs/**/runs.tar.gz
+# writing_outputs: the repo tracks the LaTeX, BibTeX and scripts; compiled PDFs, rendered figures
+# and page previews are reproducible from them (same rule as docs/report-KLCN in the parent repo).
+# final/ is NOT ignored: it holds paper.tex and a newer kientruc.tex that drafts/ lacks.
+writing_outputs/**/*.pdf
+writing_outputs/**/figures/
+writing_outputs/**/review/
+
+# Promptfoo local runtime output; keep configs and deterministic test cases tracked
+promptfoo/.promptfoo/
+promptfoo/results/
+writing_outputs/**/report_figures/png/
+writing_outputs/**/report_figures/chia_se/
+writing_outputs/**/*.docx
+
+# Office lock files
+~$*
