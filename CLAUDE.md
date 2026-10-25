@@ -224,6 +224,7 @@ ALREADY_USED_TODAY=300000 ./benchmark/run_campaign.sh   # nếu hôm nay đã ch
 | `cost_per_question`, `paired_cost_forest` | token mỗi câu (mọi lần gọi) và hiệu token / hiệu thời gian provider, kèm CI |
 | `latency_provider` | thời gian trong các lần gọi provider, p50 và p95 (hợp lệ dù chạy song song) |
 | `cache_effect` | pass lạnh so với pass ấm: token, độ trễ, tỉ lệ trúng cache và tỉ lệ **đáp án giống lần sinh gốc** (Wilson CI) |
+| `reuse_vs_fresh` | (tập `controller`) lượt đầu của từng nhánh cache so với nhánh luôn dựng lại `l2_only`: token, tỉ lệ phục vụ bằng tái dùng, và tỉ lệ đáp án **giống đáp án dựng mới** (Wilson CI). Đây là hình để đọc bộ điều khiển; `cache_effect` lượt ấm là lặp lại y hệt nên các nhánh có L0 luôn trùng nhau |
 | `drift_unsafe_acceptance`, `drift_route_accuracy` | từng biến thể bộ điều khiển trên probe drift, Wilson CI 95% |
 | `quota_by_day`, `quota_cumulative`, `quota_estimate_accuracy` | **quota đã dùng** mỗi ngày theo nhóm (đo thật, vẽ từ trạng thái chiến dịch nên có cả khi chưa nhánh nào đo được chi phí mỗi câu), kế hoạch các ngày tới (nhạt, gạch chéo), tổng tích luỹ, và ước lượng lệch bao nhiêu so với số đo thật. Cũng có biểu đồ trực tiếp trên giao diện |
 
@@ -250,7 +251,7 @@ Tập: `main` (so sánh cuối), `ladder`, `sweep` (CAG theo cỡ ngữ cảnh),
 - **Reader `qwen3.8-27b` không dừng suy luận khi đoạn truy hồi thiếu đáp án** (chạm trần 1.000 token, ~46% câu): vì vậy luôn có cả bản gốc và bản ép kết luận.
 - **Mọi nhánh F1 đang tắt cache** (`cache_policy="off"`); không có "nạp trước KV cache" trong code. Cache chỉ trúng ở lượt hai và chỉ với đáp án qua cổng chất lượng.
 - **IRCoT nhiều vòng tăng độ phủ nhưng làm reader nhiễu** (đoạn hạng 2 chỉ đúng 17% so với 37% của hạng 1): thêm vòng/đoạn phải đo F1, không chỉ độ phủ.
-- Chạy pytest **tách theo cây** (`model-development/benchmark/tests` 149 test, `tests/benchmark` 67, `tracecag_benchmark/tests` 80, và `ai-service/tests/trace_cag` 373 test, mất ~2 phút: bắt buộc khi sửa `api/services/trace_cag/`, vì các double ở đó phản chiếu chữ ký của hàm thật): trùng tên file, và trong cây test `benchmark` bị phân giải thành `benchmark.py`.
+- Chạy pytest **tách theo cây** (`model-development/benchmark/tests` 153 test, `tests/benchmark` 72, `tracecag_benchmark/tests` 80, và `ai-service/tests/trace_cag` 373 test, mất ~2 phút: bắt buộc khi sửa `api/services/trace_cag/`, vì các double ở đó phản chiếu chữ ký của hàm thật): trùng tên file, và trong cây test `benchmark` bị phân giải thành `benchmark.py`.
 - Một câu (`2hop__57638_615257`) bị provider "không phản hồi" lặp lại qua nhiều run; chưa rõ nguyên nhân.
 
 ## 7. Quy ước làm việc
