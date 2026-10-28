@@ -76,7 +76,11 @@ Thumbs.db
 # Research papers, submission documents, and rendered figures
 paper/
 pdf/
-docs/
+docs/*
+!docs/TRACE_CAG.md
+!docs/TONG_KET_BENCHMARK.md
+!docs/figures/
+docs/figures/**/*.png
 reports/
 
 # Runtime databases and benchmark snapshots
