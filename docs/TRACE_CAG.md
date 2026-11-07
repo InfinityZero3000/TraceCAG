@@ -541,6 +541,40 @@ khoảng 0,03; số báo cáo là n=500.
 lần gọi). CI loại 0 ở n=500 nên đạt tiêu chí đặt trước; hiệu nhỏ (gần mức MDE 0,059 của n=500) và **NOT attributable** (khác nhiều field). So với `ours` nguyên công thức: +0,181
 [+0,137; +0,225], token 0,95×.
 
+### 4.13 So với hai baseline chính cùng chính sách đọc (2026-11-04, CHƯA qua `gold-readiness-gate`)
+
+Cùng reader, cùng mẫu lồng nhau seed 42, ΔF1 ghép cặp bootstrap, bỏ câu lỗi ở một trong hai vế. Chi phí tính mọi lần gọi; HippoRAG gồm một lần gọi nhận diện fact khi truy hồi (≈3.100 token, đo trên 499 câu). CI lấy từ `reporting/paired.py`; thứ tự câu đổi thì cận CI lệch ±0,001 (nhiễu Monte Carlo).
+
+| Nhánh | n | F1 [CI 95%] | EM | Token/câu | Hệ thống − nhánh: ΔF1 [CI 95%] | Δ token/câu [CI 95%] |
+|---|---:|---|---:|---:|---|---|
+| TRACE-CAG, cache tắt (`final-n500`) | 500 | 0,522 [0,481; 0,562] | 0,442 | 2.006 | | |
+| `hipporag_forced` (`hippo-reader-n500`) | 500 | 0,484 [0,443; 0,523] | 0,392 | 6.135 | **+0,038 [−0,009; +0,084]**, p=0,117 (n=498, thắng/thua 112/94) | −4.123 [−4.250; −3.998] |
+| `ours_forced` | 500 | 0,457 [0,417; 0,496] | 0,356 | 3.253 | +0,066 [+0,022; +0,109] (n=498) | −1.240 [−1.362; −1.117] |
+| `contriever_forced` | 500 | 0,371 | 0,276 | | +0,152 [+0,103; +0,199] (n=497) | |
+| `cag_longcontext_think_guess`, **tạm n=180** | 180 | 0,504 [0,438; 0,571] | 0,406 | 6.386 | **+0,038 [−0,020; +0,098]**, p=0,196 (n=179, 30/21) | −4.349 [−4.619; −4.063] |
+
+**CI so với cả hai baseline chính đều chứa 0: không viết "F1 cao hơn HippoRAG/CAG".** Điều đo được là F1 chưa phân biệt được với một phần ba token mỗi câu, và HippoRAG còn tốn **16.317.246 token index một lần** (23.918 lần gọi). Trên cùng 180 câu, hệ thống F1 0,548, HippoRAG ép 0,494; mức +0,30 so với CAG "được trả unknown" gần như hoàn toàn do chính sách đọc (§4.11), đúng như đã cảnh báo.
+
+Theo hop so với `hipporag_forced`: 2-hop (n=254) +0,068 [+0,002; +0,133]; 3-hop (n=169) −0,023 [−0,102; +0,059]; 4-hop (n=75) +0,073 [−0,039; +0,188]. F1 tuyệt đối 2/3/4-hop: hệ thống 0,605 / 0,469 / 0,360; HippoRAG ép 0,537 / 0,492 / 0,288.
+
+Recall@5 từ `published_baseline` (cùng mẫu 500 câu): HippoRAG 59,3; retriever ta 58,7; Contriever 47,5. Cổng độ trung thực đạt (gain +11,8 so với +5 của bài báo; khoảng cách lớn hơn công bố nên phải nêu khi trình bày). Số 61,9 của `public-qa` là bộ đo khác, không đặt cạnh ba số này.
+
+Độ trễ tuần tự (n=30, `is_latency=yes`): TRACE-CAG wall p50/p95 2.060/2.790 ms, provider 1.393/1.821; RAG top-5 345/830; `ours_forced` 2.817/8.506; CAG công bằng wall 1.790/33.683, provider 1.664/2.241 (đuôi wall là chờ throttle của câu quá lớn); HippoRAG ép wall 3.271/10.151, provider 3.113/4.436. **Wall không so được giữa mọi nhánh:** `public-qa` (TRACE-CAG, RAG, CAG) gồm truy hồi cục bộ; `ours`/`contriever`/`none` chỉ gồm lời gọi mô hình và chờ throttle vì truy hồi tính sẵn; `hipporag` cộng `wall_ms` truy hồi đã ghi từ lượt chạy song song (p50 ≈900 ms). Chỉ cột provider so được. n=30 chỉ cho biết bậc độ lớn.
+
+**Drift sau khi sửa rò rỉ token phụ thuộc** (`test`, 123 probe: 62 unsafe, 60 safe, 1 uncertain; hiện `exploratory`, nhãn chưa duyệt, `route_coverage_gate` thiếu `optimistic_recheck`):
+
+| Biến thể | Unsafe acceptance | Safe reuse precision | Admissible recall | Route accuracy | p50 ms | Token ghi nhận |
+|---|---|---|---|---|---:|---:|
+| `l2_only` | 0/62 | n/a (không tái dùng) | 0 | 0,508 | 424 | 19.156 |
+| `exact_cache` | 0/62 | 1,000 | 0,667 | 0,836 | 261 | 13.326 |
+| `l0_l1_no_certificate` | **56/62 = 90,3%** [80,5; 95,5] | 0,517 | 1,000 | 0,541 | 4 | 2.825 |
+| `l0_l1_certificate` | 0/62 | 1,000 | 0,667 | 0,836 | 296 | 13.620 |
+| `tracecag_cached` | **0/62**, cận trên Wilson 5,8% | 1,000 | 1,000 | 1,000 | 227 | 10.789 |
+
+Bản không chứng chỉ trước khi sửa chỉ là 15/62 vì harness chặn nhầm 70% cụm (§7); số 56/62 mới phản ánh đúng. Route accuracy 1,000 là trên bộ probe tự dựng, chưa khái quát được.
+
+Báo cáo: `fair-cag-n180` và `hippo-n30-seq`, `fair-cag-n30-seq` chạy tay ngoài daemon vì lịch tới 05/11; câu đã trả tiền nằm ở `checkpoints/fair-cag-n500.jsonl` nên đơn vị chính dùng lại, không tốn hai lần.
+
 ---
 
 ## 5. Phương thức đo
@@ -706,6 +740,366 @@ Vẽ lại từ một report đã lưu theo style hiện tại, kèm bản sao t
 | `model-development/benchmark/tracecag_bench/protocols/public_qa.py` | vòng chạy, abort guard, report |
 | `model-development/tracecag_benchmark/tracecag/pcc.py` | định nghĩa PCC |
 
+### 5.7 Đặt trước: benchmark đồ thị tri thức (đóng băng 2026-11-06, trước mọi phép đo)
+
+Viết khi **chưa có kết quả nào**: chưa mở tệp M2, chưa chạy đồ thị, rule hay hạt giống trên câu người học. Ba tệp ghim trong `benchmark/data/`; `kg_offline.py` và các đơn vị tutor phải kiểm sha256 rồi mới chạy:
+
+| tệp | sha256 |
+|---|---|
+| `errant_concept_map.json` | `953cf44327ab7514284cbbc4ef5498daa0c610e5f126603967c1c909937e4747` |
+| `grammar_rule_classes.json` | `4a2e2328d6d1a038aface114f3a611f7586f52090be4d9511db48c585a1a84a4` |
+| `concept_mention_markers.json` | `3762e228b15316de6ba476dec5890796c7f82ebb80d25e299e94e0c1552c08a4` |
+
+Đổi bất cứ điều gì sau khi đã có số: tăng `schema_version`, chạy lại mọi đơn vị bị ảnh hưởng, ghi vào mục "Lệch khỏi đặt trước" của báo cáo; số cũ giữ nguyên, không xoá. Mọi đơn vị KG có `evidence_role: exploratory`, không vào `gold-package`. Đồ thị đo: `kg-filtered-20261106.db` (`d6a35c7e…`); nhánh so sánh `kg-stale-20261106.db` (`570acf8d…`), ghim ở `benchmark/data/kg_snapshots.json`.
+
+#### 5.7.1 Dữ liệu và mẫu
+
+- **Nguồn:** W&I+LOCNESS v2.1, M2, `{A,B,C}.train.gold.bea19.m2`, chỉ annotator 0. Bộ `N` (người bản ngữ) và các tệp `dev` không dùng. Gặp loại lỗi không có trong `map` lẫn `excluded` thì parser **dừng**, không bỏ qua.
+- **Loại khỏi mọi tập:** câu < 5 hoặc > 60 token; câu trùng sau chuẩn hoá (giữ id nhỏ nhất); câu có sửa `UNK`.
+- **Tập lỗi:** có ≥1 sửa thuộc `map` và **dùng được** (định nghĩa ở 5.7.3). **Tập sạch:** đúng một dòng `noop`. Câu chỉ có sửa thuộc `excluded` không vào tập nào.
+- **Lấy mẫu:** với mỗi cặp (tập, mức), sắp id `<mức>.train.<thứ tự trong tệp>`, xáo bằng `random.Random(42)` mới, rồi xen kẽ A, B, C thành một danh sách. Mẫu là **tiền tố** của danh sách đó nên lồng nhau và cân bằng theo mức (30 ⊂ 100 ⊂ 500 ⊂ 1.000 ⊂ 3.000). Một mức hết câu thì xen kẽ tiếp hai mức còn lại và ghi rõ. Không phân tầng theo loại lỗi: phân bố loại là của dữ liệu, phân tích theo loại chỉ để mô tả.
+- **Cỡ:** tầng 1: 3.000 câu lỗi và 1.500 câu sạch; cá nhân hoá: 1.000 câu lỗi đầu. Tầng 2: 500 câu lỗi đầu và 100 câu sạch đầu (câu sạch chỉ chạy ở `tutor_kg_off`, `tutor_kg_on`).
+- **Trình độ giả lập:** A→`A2`, B→`B1`, C→`C1`.
+- **Khử token (`S` → đầu vào):** nối bằng một dấu cách; bỏ dấu cách trước `, . ; : ! ? ) ] } %` và trước `n't 's 're 've 'll 'd 'm '`; bỏ dấu cách sau `( [ { $ #`; dấu `"` lần lượt mở rồi đóng. Không sửa hoa thường, không dùng thư viện. Dấu `-` giữ nguyên như M2.
+- **Câu đã sửa:** áp mọi sửa của annotator 0 (kể cả loại `excluded`), nên ngữ cảnh ±1 lấy từ câu đúng hoàn toàn.
+- **Khái niệm đúng khi câu có nhiều sửa:** mỗi **loại** được ánh xạ khác nhau trong câu là một đơn vị nhãn (hai `R:DET` tính một). Tập chấp nhận trong một loại là **các lựa chọn thay thế**: trúng một id là đủ. `G(s)` = hợp các tập chấp nhận. Sửa `excluded` không phải nhãn đúng.
+
+#### 5.7.2 Tầng 1 (0 token, chạy mỗi ngày)
+
+Danh sách xếp hạng `R(s)` = hạt giống theo đúng thứ tự sản phẩm (`collect_seed_concepts`: TF-IDF, từ khoá, regex), rồi `kg_expanded_nodes` theo thứ tự trả về, khử trùng. Id ngoài `diagnostic_namespace` vẫn giữ chỗ nhưng không bao giờ trúng, vì `retrieve` lấy `[:5]` của chính danh sách đó.
+
+| chỉ số | định nghĩa (trung bình theo câu trừ khi ghi khác) |
+|---|---|
+| `recall@k`, k∈{1,3,5,10} | (số loại trong câu có ≥1 id chấp nhận nằm trong top-k của `R`) / (số loại) |
+| `recall@all` | như trên, trên cả `R`; để đo mở rộng, vì hạt giống có thể đẩy nút mở rộng ra sau hạng 10 |
+| `expansion_gain` | `recall@all`(có mở rộng) − `recall@all`(không), ghép cặp |
+| `mrr@10` | 1/hạng của id đầu tiên thuộc `G(s)`, 0 nếu ngoài top 10 |
+| `diag_precision@k` | trong top-k của `R` lọc còn id thuộc `diagnostic_namespace` và `precision_prefixes`: tỉ lệ thuộc `G(s)`. Câu không còn id nào không vào mẫu số, và báo `namespace_share@k` |
+| `clean_false_rule` | trên câu sạch: tỉ lệ có ≥1 `error_rule` nổ. `presence_rule` nổ không phải báo nhầm |
+| `clean_false_diag@5` | trên câu sạch: tỉ lệ có ≥1 `concept:error.*` trong top 5 |
+| bảng từng rule (42 dòng) | lớp, đích, số lần nổ trên câu lỗi và câu sạch (kèm tỉ lệ trên 1.000 câu), và trên câu lỗi tỉ lệ đích ∈ `G(s)`. Rule có đích không nằm trong bất kỳ tập chấp nhận nào ghi `n/a`, không ghi 0 |
+| toàn vẹn | số nút; cạnh theo quan hệ và nguồn; nút trong namespace không có cạnh ra; lệch id giữa JSON và DB; cặp id trùng nghĩa theo tiêu đề; đích rule và đích `concept_map` chẩn đoán (`nodes_v2.py`) không tồn tại; số dòng `Mastery` |
+| độ trễ | p50/p95 ms mỗi câu của tìm hạt giống và mở rộng, chạy tuần tự; chỉ mô tả, vì phụ thuộc máy |
+| kiểm chạy | `llm_calls=0`; cùng sha và cùng mã thì cùng kết quả |
+
+Độ nhạy: `recall@k` tính lại với `sensitivity_extra`, ghi nhãn "độ nhạy", không dùng để kết luận.
+
+Nhánh, mỗi nhánh khác `t1_full` đúng một trường (`compare_to: t1_full`):
+
+| nhánh | trường đổi |
+|---|---|
+| `t1_full` | gốc: `seed_sources=(semantic,keyword,regex)`, mở rộng bật, CEFR bật, đồ thị đã lọc |
+| `t1_regex`, `t1_tfidf`, `t1_keyword` | `seed_sources` còn một nguồn |
+| `t1_no_expansion` | `expansion=off` |
+| `t1_no_cefr` | `cefr_weight=off` (`ped_weight` = 1) |
+| `t1_stale_graph` | `graph=kg-stale-20261106.db` |
+
+CI: Δ theo câu dùng bootstrap ghép cặp 10.000 lần, `seed=42` (`reporting/paired.py`); tỉ lệ đơn dùng Wilson 95%. Tầng 1 không có kết luận đạt/không đạt: nó mô tả và cấp cổng 5.7.5.
+
+#### 5.7.3 Tầng 2 (có gọi mô hình, chạy một lần)
+
+Chạy qua đường gia sư thật (`benchmark_task="tutor"`), reader `qwen/qwen3.8-27b`. Chỉ chấm `tutor_response`, không chấm `native_hint`. Mỗi cặp khác đúng một trường, do `kg_enabled=False` đã cắt `kg_expand_node` bất kể `kg_expansion`:
+
+| nhánh | `kg_enabled` | `kg_expansion` | `learner_state_mode` | `kg_mastery_traversal` | `learner` | `compare_to` | đơn vị |
+|---|---|---|---|---|---|---|---|
+| `tutor_kg_off` | F | T | off | F | `opp_a` | | `kg-tutor-onoff-n500` |
+| `tutor_kg_on` | T | T | off | F | `opp_a` | `tutor_kg_off` | `kg-tutor-onoff-n500` |
+| `tutor_kg_dense` | T | F | off | F | `opp_a` | `tutor_kg_on` | `kg-tutor-dense-n500` |
+| `tutor_overlay` | T | T | read | F | `opp_a` | `tutor_kg_on` | `kg-tutor-learner-n500` |
+| `tutor_traversal` | T | T | read | T | `opp_a` | `tutor_overlay` | `kg-tutor-learner-n500` |
+| `tutor_traversal_b` | T | T | read | T | `opp_b` | `tutor_traversal` | `kg-tutor-learner-n500`, n=100, chỉ thăm dò |
+
+**Hai phép so để kết luận:** `tutor_kg_on − tutor_kg_off` và `tutor_traversal − tutor_overlay`. Hai phép còn lại (`dense`, `overlay`) chỉ để phân rã. `KG_ENABLED=False` tắt cả tầng vector khái niệm (`retrieve.py`), nên phép so thứ nhất đo "đồ thị cộng tầng vector", phải viết đúng như vậy. `KG_EXPANSION_ENABLED=False` chỉ tắt `expand_best_first`, nên `tutor_kg_dense` không phải "không dùng cấu trúc đồ thị" mà là "không duyệt best-first": `query_concepts`, định tuyến chủ đề (`get_topic_members`) và xếp hạng theo centrality/cộng đồng trong tầng vector vẫn còn. `retrieval_service_v3` vẫn gọi `kg.expand(hops=1)`, nhưng kết quả (`kg_hits`) bị bỏ trên đường này, nên chỉ tốn thời gian Kuzu và không đổi lời nhắc.
+
+**`correction_hit` (chỉ số chính 1).**
+- *Chuẩn hoá:* NFKC, chữ thường, `’` thành `'`. Token là khớp của `[^\W_]+(?:'[^\W_]+)*`. Phía M2: gộp `n't 's 're 've 'll 'd 'm` vào token trước, rồi áp cùng regex; token sinh ra thuộc span của sửa nếu một phần của nó nằm trong span. **Không dùng `metrics/text.py`**: `normalize_answer` xoá a/an/the nên sẽ làm hỏng đúng các lỗi mạo từ.
+- *Cửa sổ của một sửa:* gọi `c` là token đã sửa trong câu đúng, `l` và `r` là token ngay trước và sau nó. Thay thế hoặc thêm: `{l c, c r}`, trong đó `c` là cả span. Xoá (`c` rỗng): `{l r}`. Bỏ cửa sổ thiếu một vế ở đầu hoặc cuối câu, và bỏ cửa sổ đã có sẵn trong câu gốc của người học, vì chép lại câu gốc không phải là sửa.
+- *Dùng được:* sửa thuộc `map` còn ≥1 cửa sổ. Trúng: ≥1 cửa sổ xuất hiện liền nhau trong token phản hồi.
+- `correction_hit(s)` = số sửa dùng được bị trúng / số sửa dùng được của câu; lấy trung bình theo câu. Câu lỗi nào cũng có ≥1 sửa dùng được, do điều kiện vào mẫu.
+
+**`concept_mention` (chỉ số chính 2).** `concept_mention(s)` = 1 nếu phản hồi chứa ≥1 từ đánh dấu của ≥1 loại được ánh xạ trong câu, theo `match_rule` của `concept_mention_markers.json` (từ đó không được có trong chính câu của người học); ngược lại 0.
+
+**Phụ, chỉ mô tả:** `correction_any` (≥1 sửa bị trúng), vì lời nhắc giới hạn mỗi phản hồi một lỗi nên `correction_hit` có trần 1/N ở câu N sửa; `clean_marker_rate` (câu sạch có từ đánh dấu bất kỳ, n=100, Wilson); số token phản hồi; tỉ lệ `finish_reason=length`; từng chỉ số theo mức A/B/C và theo loại lỗi.
+
+**Ba trục, cùng một bảng (`three_axis`):** độ chính xác = hai chỉ số chính; chi phí = token thật mỗi câu từ sổ usage, gồm token chẩn đoán dùng chung (báo riêng, giống nhau mọi nhánh, nên không vào Δ); tốc độ = `provider_ms` p50/p95, ghi rõ mức song song ở n≥500, và `wall_ms` chỉ từ n=30 tuần tự. Mọi Δ kèm CI ghép cặp. Chi phí và tốc độ chưa có ngưỡng đạt: chỉ báo Δ.
+
+**Luật quyết định**, áp cho từng chỉ số chính trong từng phép so:
+- Bootstrap ghép cặp 10.000 lần, `seed=42`, ≥500 cặp hợp lệ. Holm với họ m=2 (hai chỉ số chính của **một** phép so), không gộp giữa các phép so; đó là lý do chỉ hai phép so được kết luận. `_holm_correct` hiện gộp mọi dòng của báo cáo, nên phải gọi riêng cho từng họ.
+- "Cải thiện" khi p Holm < 0,05 **và** CI 95% nằm trọn trên 0; "xấu đi" đối xứng; còn lại "không phát hiện hiệu ứng ở n=…, CI […]". Không viết "không có tác dụng" cho trường hợp này.
+- Một chỉ số cải thiện và chỉ số kia xấu đi thì báo là đổi chác, không kết luận thắng. Kết luận luôn kèm Δ token.
+
+**Dòng lỗi:** còn lỗi sau **một** lần hỏi lại, gồm: `error` khác rỗng; `tutor_response` rỗng hoặc là câu "temporarily unable"; `models_used` không có lời gọi Groq đúng reader; chẩn đoán dùng lại bị thiếu hoặc đã rơi về rule. Dòng lỗi bị loại khỏi **cả hai** vế của cặp, không chấm 0. Nhánh có > 5% dòng lỗi thì không hợp lệ và không báo số. Nếu < 500 cặp hợp lệ: nạp tiếp câu theo thứ tự danh sách, mọi nhánh, tới 500 cặp hoặc tối đa 525 câu. Việc nạp thêm chỉ phụ thuộc lỗi provider, không phụ thuộc điểm. Vẫn < 500 thì ghi "thăm dò". `tutor_traversal_b` và câu sạch không phải số báo cáo.
+
+#### 5.7.4 Cá nhân hoá
+
+**Người học giả lập** (`fake_learner_state`, không gọi mạng). Với `h = sha256(concept_id)`:
+
+| người học | mức nắm vững |
+|---|---|
+| `opp_a` | `h[4]&1 = 0`: 0,2 (yếu); `h[4]&1 = 1`: 0,8 (vững) |
+| `opp_b` | ngược lại trên cùng id |
+| mật độ `d` | id có bản ghi khi `int(h[:4])/2³² < d`; id khác không có bản ghi nên rơi về quy tắc láng giềng → cha → 0,5. `d` ∈ {100%, 10%} |
+| `oracle` | yếu đúng trên `G(s)`, vững trên mọi id khác, d=100%. **Nhãn "cận trên, dùng nhãn đúng"**; chỉ ở tầng 1, không phải hành vi sản phẩm, không làm tiêu đề |
+
+Gán theo hash của id nên `opp_a`/`opp_b` không lộ nhãn đúng và không liên quan đến lỗi trong câu. Trường cố định của mỗi bản ghi: `stability_days=30`, `last_interacted_at` = lúc yêu cầu (forgetting = 0, nên chỉ mức nắm vững khác nhau), `error_count` = 3 khi yếu và 0 khi vững, `state_epoch=1`, `degraded=False`.
+
+**Hằng số đóng băng, không quét:** `_MASTERY_BETA = 0.5`, prior 0,5 (hệ số 1,3 khi m=0,2; 0,7 khi m=0,8).
+
+Trên 1.000 câu lỗi đầu, 0 token, mỗi người học ở cả hai mật độ:
+
+| chỉ số | định nghĩa |
+|---|---|
+| `expansion_jaccard` | J(tập `kg_expanded_nodes` của `opp_a`, của `opp_b`) cùng câu, cùng d; hai tập rỗng tính 1 và báo tỉ lệ rỗng. Tắt cờ thì đúng bằng 1,0 |
+| `weak_share` | trong nút mở rộng có bản ghi: tỉ lệ yếu. So bật cờ với tắt cờ, cùng người học, ghép cặp. Câu mẫu số 0 bị bỏ và được đếm |
+| `gold_rank_weak_vs_strong` | với mỗi (s, g), g∈`G(s)`, g không phải hạt giống, g có mặt trong tập mở rộng của ≥1 người học, ở d=100%: hạng(vững) − hạng(yếu), hạng tính trong tập mở rộng, vắng mặt = 11. Dương là tốt. Lấy trung bình theo câu, bootstrap theo câu; < 30 câu thì ghi "không ước lượng được" |
+| `prompt_diff_rate` | tỉ lệ câu có sha256 system prompt khác giữa `tutor_traversal` và `tutor_overlay`, cùng người học, cùng chẩn đoán |
+| `hint_rate` | tỉ lệ prompt chứa "persistent track record of struggling". Gợi ý này chỉ nổ từ `diagnosis_root_causes`, nên có thể gần 0: báo đúng số đó |
+
+#### 5.7.5 Cổng `kg-traversal-gate` (0 token)
+
+n = 500 câu lỗi đầu; `opp_a`, d=100%; `prompt_diff_rate` giữa `tutor_traversal` và `tutor_overlay`; dựng prompt nhưng không gọi sinh, chẩn đoán bằng `diagnosis_policy="rules"` để không tốn token. CI Wilson 95%. **Cận dưới < 5% ⇒ bỏ `kg-tutor-learner-n500` và báo "no prompt effect"**; ở n=500 nghĩa là cần ≥35 câu khác (35/500 cho cận dưới 0,0508; 34/500 cho 0,0491). Bỏ đơn vị thì mất luôn `tutor_overlay`, và báo là chưa đo. Trước khi đọc cổng: chạy `tutor_overlay` hai lần phải có `prompt_diff_rate=0`, nếu không thì harness sai và cổng không hợp lệ. Không có chỗ nới: không đổi d, β, người học hay chính sách chẩn đoán để qua cổng.
+
+#### 5.7.6 Lệch khỏi hành vi sản phẩm (giữ giống nhau ở mọi nhánh, in trong báo cáo)
+
+| lệch | sản phẩm | benchmark | vì sao, và cái giá |
+|---|---|---|---|
+| temperature | 0,7 | `TRACECAG_TUTOR_TEMPERATURE=0` | giảm nhiễu ghép cặp. Hai lượt `tutor_kg_on` trên n=30 báo tỉ lệ phản hồi giống hệt |
+| chẩn đoán | mỗi lượt một lần | một lần mỗi câu, rồi dùng lại ở mọi nhánh | lời nhắc chẩn đoán không đọc KG nên không mất đường tác động nào; hệ quả là không đo được ảnh hưởng tới chẩn đoán |
+| L2 | `query_l2` khi < 3 bằng chứng hoặc có từ như *yesterday*, *today* | stub trả rỗng | nguồn ngoài không tất định và sẽ âm thầm bù cho nhánh tắt KG. Nhánh `off` vì thế nghèo hơn sản phẩm nếu nó có công tắc đó |
+| ngân sách vector | 80 ms | `TRACECAG_RETRIEVE_BUDGET_VECTOR_MS=5000` | tránh để tốc độ máy quyết định tầng vector có chạy không. Tổng ngân sách cũng tăng, nên fusion gần như luôn chạy |
+| Gemini | dự phòng | `GEMINI_API_KEY` để trống | chỉ một provider; Groq lỗi là dòng lỗi |
+| gợi ý tiếng Việt | LLM cục bộ qua gateway | không có gateway thì `native_fallback` cố định | mức A có lỗi được đưa cùng một chuỗi cố định vào prompt, mọi nhánh; không bị chấm |
+| model và cờ | `.env` khác nhau | ghim `GROQ_MODEL`, `LEARNER_STATE_MODE` theo nhánh | `ai-service/.env` đặt `read` và `compound-mini`; không được kế thừa |
+| hội thoại | nhiều lượt, có cache | một lượt, `cache_policy=off`, không tên, không mục tiêu, reset cache giữa các nhánh | đo một quyết định, không đo hội thoại |
+| ranker học trực tuyến | `TRACECAG_USE_LEARNED_RANKER` mặc định bật | tắt | ranker cập nhật theo từng lượt sinh, nên thứ tự nhánh và thứ tự câu sẽ làm nhiễu phép ghép cặp |
+| đồ thị mềm JIT | `TRACECAG_ENABLE_JIT_MINIGRAPH` | tắt | cờ này không phụ thuộc `KG_ENABLED`, nên nếu bật thì `[JIT_SOFT_GRAPH]` vẫn vào lời nhắc của nhánh tắt đồ thị |
+| phân tích đồ thị | `V3_ENABLE_GRAPH_ANALYTICS` mặc định bật | ghim bật, in trong báo cáo | là một phần của tầng vector mà `tutor_kg_dense` giữ lại |
+| cách chạy | một tiến trình phục vụ | các nhánh chạy tuần tự, mỗi nhánh đặt cờ riêng | `settings` là biến toàn tiến trình; không chạy song song hai nhánh |
+
+Hiệu chỉnh ngày 2026-11-06, trước mọi phép đo, sau rà soát G1: chi phí chỉ lấy từ sổ usage (`source="provider"`), không bao giờ từ ước lượng; hạt giống được đẩy vào hàng đợi ở mức ưu tiên `-(1+β)` khi bật cờ, để mọi hạt giống được mở rộng trước nút láng giềng (công thức và `β` không đổi).
+
+#### 5.7.7 Kết quả âm và mối đe dọa
+
+**Kết quả âm** dùng đúng bảng và luật trên, ghi vào §6 và vào khoá luận. Không chạy lại với ngưỡng, map, từ đánh dấu hay β khác để đổi kết luận; phân tích nghĩ ra sau khi thấy số phải ghi "thăm dò". Hiệu `correction_hit` gần 0 là kết quả có thể có: việc sửa lỗi đến từ chẩn đoán.
+
+**Mối đe dọa:**
+- Người học quốc tế, trong khi nhiều rule và `03_errors_vietnamese.json` nhắm lỗi của người Việt: kết quả rule ở đây **không** khái quát cho người Việt, và ngược lại.
+- Map và từ đánh dấu do chính người xây đồ thị viết, một người, không có người chấm thứ hai. Giảm nhẹ: viết trước khi đo, đọc từ loại lỗi và tiêu đề, công bố tệp, có `sensitivity_extra`; **không loại bỏ được**.
+- Map theo loại lỗi không thấy câu cụ thể: nút thì hoặc nút giới từ cụ thể có thể đúng mà không tính, hoặc tính rộng. 10 đích của `error_rule` không nằm trong tập chấp nhận nào, nên phần trúng của chúng không được đo.
+- Id nằm ngoài 240 id viết tay (ví dụ `concept:grammar.<hash>` của tệp 09) không bao giờ tính là trúng, dù có thể liên quan: recall bị đánh giá thấp.
+- M2 là một cách sửa; sửa khác vẫn đúng hoặc đổi ngôi (`you went`) có thể trượt cửa sổ. Câu là văn viết, tách khỏi bài luận, đưa vào gia sư hội thoại.
+- `correction_hit` bị chặn bởi "mỗi phản hồi một lỗi" và chẩn đoán tối đa 2 lỗi, nên độ nhạy với đồ thị thấp.
+- Người học giả lập đo **cơ chế**, không đo lợi ích học tập; mức nắm vững thật thưa hơn và lệch mã `vocab:x` / `concept:vocab.word.x` khiến nút từ vựng không có bản ghi.
+- Lệch ở 5.7.6, nhất là temperature 0 và L2 stub, có nghĩa con số không phải là con số sản phẩm.
+
+#### 5.7.8 Cầu nối lỗi → khái niệm (đặt trước hậu kiểm; chỉ đánh giá trên dev)
+
+Viết 2026-11-06, **sau** báo cáo tầng 1 đầu tiên (`reports/kg_offline_first/kg_offline/2026-11-06.json`, tập train) và **trước** mọi dòng mã của cầu nối, mọi lời gọi mô hình cho nó, và trước khi bất kỳ hệ thống nào đọc câu trong tệp dev. Từ `{A,B,C}.dev.gold.bea19.m2` mới chỉ đếm số câu (1.037 / 1.290 / 1.069) và loại sửa của annotator 0 (55 / 54 / 51 loại; không loại nào ngoài `map` ∪ `excluded`, nên parser không dừng).
+
+**Công khai (giữ nguyên ý trong khoá luận).** Phần này được thiết kế *sau khi* thấy kết quả tầng 1 trên train. Vì vậy: (1) số train ngày 2026-11-06 là **lý do** làm cầu nối, không phải bằng chứng cho nó; nhãn, đích và ngưỡng dưới đây không dùng số train theo từng loại lỗi, chỉ dùng các số tổng hợp nêu ở đoạn sau; (2) mọi bằng chứng cho cầu nối chỉ lấy trên dev; (3) các nhánh và số của §5.7.1–5.7.7 giữ nguyên, báo cáo như đã đo, không tính lại, không thay; khoá `tier1` của báo cáo tầng 1 vẫn tính đúng như cũ để lịch sử so được. Câu khoá luận phải giữ: *"Kết quả đo đầu tiên là âm: trên 3.000 câu lỗi (train), bộ tìm hạt giống của sản phẩm đưa khái niệm đúng của lỗi vào top 5 ở 0,07% loại lỗi (recall@all 0,86%), vì hạt giống bám theo chủ đề của câu chứ không theo lỗi. Cầu nối từ chẩn đoán tới khái niệm được thiết kế sau khi thấy kết quả này và chỉ được đánh giá trên tập dev chưa hệ thống nào đọc; kết quả âm ban đầu được giữ nguyên trong khoá luận."*
+
+**Hiện trạng đã kiểm trong mã (worktree `LexiLingo-kg`).**
+- Lời nhắc chẩn đoán (`nodes_v2.py:578`) xin `"type": "error_type (grammar, spelling, vocabulary, etc.)"`, còn `concept_map` (`:711`) chỉ khớp nguyên văn sau `lower()` năm chuỗi `subject_verb_agreement`, `tense`, `article`, `preposition`, `plural` (không chuẩn hoá gạch nối hay dấu cách), và 3/5 đích không có trong đồ thị (`grammar.tenses`, `.articles`, `.prepositions`). `_rule_based_diagnosis` (`:766`) có 6 rule, 5 loại, 2 đích không tồn tại (`grammar.article`, `grammar.past_tense`).
+- Chẩn đoán chạy song song với `kg_expand_node` và JIT trong `asyncio.gather` (`kg_diagnose_node`, `:807`), nên nguyên nhân gốc không thể là hạt giống của lần mở rộng đó.
+- Nguyên nhân gốc đi vào: bằng chứng độ sâu 0 dạng `Grammar concept: <id>` (`retrieve.py:298`), lượt đọc trạng thái người học (`_load_learner_concept_overlay`), gợi ý "persistent track record" (`generate.py:110-134`), `suggested_practice` (`lexi_chat_service.py:198`, lấy tiêu đề khái niệm, nên id hỏng hiện ra dưới dạng chính id), `weak_concepts` (`graph.py:302`), cổng ghi L1 (`cache_utils.py:508`) và spool quan sát (`learner_observation_spool.py:594`). **Thêm một điều bản tóm tắt chưa nêu:** spool ghi mọi `kg_seed_concepts` (trung bình 16,85 id chủ đề mỗi câu) là `incorrect` khi câu có lỗi; cầu nối không sửa việc này (ngoài phạm vi, xem câu hỏi mở).
+
+**Quyết định.**
+
+| # | vấn đề | quyết định | vì sao |
+|---|---|---|---|
+| 1 | cầu nối là gì | **nhánh chính:** chẩn đoán chọn nhãn từ danh mục đóng 24 nhãn (`closed`), ánh xạ qua bảng ghim một nhãn → một id viết tay. **Nhánh 0 token:** cùng bảng áp lên chuỗi `type` tự do của lời nhắc cũ (`map`). **Thăm dò:** linker TF-IDF trên `type + explanation`, giới hạn trong 20 đích của bảng, chỉ phía benchmark, không vào mã sản phẩm | lời nhắc cũ xin một loại tự do mà bảng không đọc được: sửa ở nguồn chứ không đoán từ văn bản giải thích. Bảng ghim cho ra id truy vết được (đúng chữ "Traceable"). Linker TF-IDF dễ trượt (TF-IDF bỏ token < 3 ký tự nên mất "a", "an"; giải thích kiểu "vowel sound" không có trong từ khoá khái niệm). Cái giá của `closed`: lời nhắc chẩn đoán đổi (≈ +110 token vào mỗi câu) và có thể đổi chính danh sách lỗi; vì thế có chỉ số canh `diag_correction_hit` |
+| 2 | thứ tự | giữ `gather`; thêm **một lượt mở rộng thứ hai sau `gather`**, hạt giống là nguyên nhân gốc đã ánh xạ, sau cờ riêng; **chỉ viết mã sau khi cổng cầu nối đạt** | sắp chẩn đoán trước thì đổi thứ tự mọi lượt kể cả khi tắt cờ; lượt hai giữ nguyên lần mở rộng thứ nhất byte-for-byte |
+| 3 | regex lên trước; sửa đích hỏng | **không** đưa regex lên trước (trần đo được: nhánh `t1_regex` recall@5 1,5% trên train; và rule kiểu `this|that \w+`, `'s \w+` nổ trên mọi câu nên sẽ chiếm 5 hạt giống của tầng vector vốn đang tìm đúng chủ đề 90,8%). **Có** sửa 2 đích của rule và 3 đích của `concept_map`, nhưng chỉ khi bật cờ cầu nối (thay đổi id làm đổi lời nhắc gia sư, nên không được là mặc định) | |
+| 4 | hạt giống tệp 09 (69,5%); mặc định B1 cho 2.852 khái niệm không nhãn | ngoài phạm vi lần này | một nhánh "loại tệp 09 khỏi hạt giống" là một trường, 0 token, nhưng đổi hạt giống của tầng vector nên sẽ chạm số định tuyến chủ đề đang tốt; cần đo truy hồi chủ đề (`eval_kg_retrieval.py`) cùng lúc, tức một câu hỏi khác. Mặc định B1 chỉ đổi trọng số CEFR, mà `t1_no_cefr` đã cho thấy không đổi recall@5. Ghi vào câu hỏi mở |
+
+**Tệp ghim mới** (kiểm bằng chương trình lúc ghim: 24 nhãn, 20 có đích, 4 `null`; mọi đích thuộc 240 id viết tay, đều có trong đồ thị, đôi một khác nhau; `aliases` đúng bằng các khoá của `concept_map` cũ không trùng tên nhãn; dòng bị thay có đúng một lần trong `nodes_v2.py`). Độ phủ của bảng lên `map` ERRANT, tính **sau** khi ghim và không sửa theo nó: 30/31 loại có ≥1 nhãn trỏ vào tập chấp nhận (thiếu `U:PRON`). Độ phủ cao một phần vì cùng một người viết hai bảng: đó không phải bằng chứng độc lập, chỉ là trần.
+
+| tệp | sha256 |
+|---|---|
+| `benchmark/data/diagnosis_label_map.json` | `034ba554ef52117ea89083e4dd4c9b06af20fb9f31a2be8f911c5e8f71807324` |
+
+Ba tệp ở §5.7 không đổi (sha đã kiểm lại cùng lúc). Mã sản phẩm giữ bản sao của bảng; benchmark kiểm bản sao đó bằng đúng tệp ghim (như `load_rules` với `GRAMMAR_SEED_PATTERNS`), lệch thì dừng.
+
+**Mã sản phẩm** (worktree A; mọi mặc định giữ lời nhắc chẩn đoán, lời nhắc gia sư và khoá Redis byte-for-byte; mọi giá trị khác mặc định được ghi vào `policy_version_token()`):
+
+| cờ | mặc định | làm gì | thêm vào token |
+|---|---|---|---|
+| `KG_DIAGNOSIS_BRIDGE` | `off` | `off`: như cũ. `map`: chuẩn hoá `type` rồi tra `labels`, rồi `aliases`, ra id hoặc không gì; đổi 2 id rule theo `rule_id_fixes`; khử trùng giữ thứ tự. `closed`: như `map`, và lời nhắc thay dòng `type` + chèn dòng `TYPES` đúng như `closed_prompt` | `+diag_bridge:<giá trị>` |
+| `KG_ROOT_CAUSE_EXPANSION` | `False` | sau `gather`, trước `_load_learner_concept_overlay`: hạt giống = tối đa **2** nguyên nhân gốc có trong đồ thị; `expand_best_first(max_hops=1, max_nodes=5)`; `mastery` lấy qua `_traversal_mastery` (rỗng khi tắt `KG_MASTERY_TRAVERSAL`, nên mặc định là lượt không phụ thuộc người học); nút mới (khác hạt giống, nguyên nhân gốc và nút đã có) **đặt trước** `kg_expanded_nodes`; không thêm vào `kg_seed_concepts`; mọi lỗi thì không làm gì. Không có hiệu lực khi `KG_ENABLED` hay `KG_EXPANSION_ENABLED` tắt | `+rcx` |
+
+Hằng số 2 / 1 / 5 cố định, không quét. Cách ly: lượt hai có `mastery` không đọc, không ghi `kg:subgraph:v2:*` (cùng điều kiện `if not mastery and cefr_weight` đã qua G1); lượt không phụ thuộc người học dùng khoá chung theo (hạt giống, mức, 1, 5), không mang dữ liệu người học. Độ trễ: lượt hai nằm trên đường găng (thêm một lần mở rộng 1 bước từ ≤2 hạt giống, và khi bật duyệt theo mức nắm vững thêm một lần `batch_get` trong `LEARNER_STATE_DEADLINE_MS`); lần mở rộng đầy đủ hiện là p50 68 ms / p95 97 ms trên máy này; lượt hai chỉ được mô tả (p50/p95, tuần tự), không có ngưỡng. Hàm cần tách để đo không gọi mạng: `build_diagnosis_prompt(text, level, closed)` và `root_causes_for(errors, mode)`; ở `off` cả hai cho đúng kết quả cũ, kể cả nguyên nhân gốc trùng lặp.
+
+**Dữ liệu dev.** `build()` nhận thêm `split` (mặc định `train`) và cỡ mỗi tập (`None` = toàn bộ, theo thứ tự tiền tố). Bộ lọc giữ nguyên, thêm một loại trừ được đếm riêng: câu dev có chuỗi token chuẩn hoá trùng một câu train đã parse. Id là `<mức>.dev.<thứ tự>`; ra `splits-dev/{error,clean}.jsonl` và `benchmark/data/wi_locness_dev_dataset.json` (sha của 3 tệp dev và 2 tệp split). Kiểm tra bắt buộc: chạy lại train ra đúng `a126306c…` / `ee5d3494…`; `verify_frozen_files` vẫn qua; không id và không câu nào chung giữa dev và train. Ước lượng từ tỉ lệ train (chưa đọc câu dev): ≈1.400 câu lỗi (C chỉ ≈300, nên C hết ở khoảng hàng 900 và được ghi như §5.7.1). Mẫu: tiền tố của danh sách xen kẽ, như §5.7.1.
+
+**Đơn vị `kg-diag-bridge-dev` (có gọi mô hình; thước đo trực tiếp của cầu nối).** Chỉ gọi `diagnose_node` thật (đường `diagnosis_policy="auto"`, reader `qwen/qwen3.8-27b`, temperature 0 như mã), một lần mỗi câu cho mỗi biến thể lời nhắc. 500 câu lỗi dev đầu tiên (nạp thêm tới 525 theo luật dòng lỗi §5.7.3) và 200 câu sạch dev đầu tiên.
+
+| nhánh | `diagnosis_prompt` | `root_cause_mapper` | `compare_to` | token |
+|---|---|---|---|---|
+| `diag_v1_shipped` | v1 | shipped | | gọi mới |
+| `diag_v1_map` | v1 | label_map | `diag_v1_shipped` | 0 (cùng chẩn đoán) |
+| `diag_closed_map` | closed | label_map | `diag_v1_map` | gọi mới |
+| `diag_v1_linker` | v1 | linker | `diag_v1_map` | 0; **thăm dò**, không bao giờ qua cổng |
+
+Chỉ số, với `L(s)` là các loại ERRANT đã ánh xạ của câu (tập chấp nhận như §5.7.1) và `RC(s)` là nguyên nhân gốc đã khử trùng:
+- **`rc_recall` (chính):** số loại trong `L(s)` có ≥1 id chấp nhận thuộc `RC(s)` / số loại; trung bình theo câu. Chính là `label_recall(RC, L, k=None)` của `kg_offline.py`.
+- `rc_precision`: |`RC(s)` ∩ `G(s)`| / |`RC(s)`|, chỉ trên câu có `RC` khác rỗng; báo kèm `rc_nonempty_rate`.
+- `clean_rc_rate`: trên câu sạch, tỉ lệ có `RC` khác rỗng (Wilson). Đây là quan sát sai sẽ vào trạng thái người học.
+- **canh** `diag_correction_hit`: câu đã sửa theo chẩn đoán = thay lần xuất hiện đầu (không phân biệt hoa thường) của mỗi `span` giữ lại bằng `correction`; chấm như `correction_hit` §5.7.3 với câu đó thay cho phản hồi. Đo xem lời nhắc mới có làm chẩn đoán tìm sai chỗ hơn không.
+- mô tả: `error_found_rate` (câu lỗi và câu sạch), `label_valid_rate` (lỗi của `closed` có `type` chuẩn hoá thuộc 24 nhãn), bảng theo loại ERRANT và theo mức, token mỗi câu và `provider_ms` p50/p95 từ sổ usage, trong cùng bảng ba trục.
+
+Thống kê: Δ ghép cặp theo câu, bootstrap 10.000 lần, `seed=42`, ≥500 cặp hợp lệ; Wilson cho tỉ lệ đơn. Phép so kết luận duy nhất của đơn vị: **P1 = `rc_recall(diag_closed_map) − rc_recall(diag_v1_map)`** (m=1, không cần Holm). Dòng lỗi: chẩn đoán rơi về rule, không có lời gọi Groq đúng reader, hoặc không có đối tượng JSON, còn lỗi sau một lần hỏi lại; loại khỏi cả hai vế; nhánh > 5% dòng lỗi thì không hợp lệ.
+
+**Kho chẩn đoán dùng chung** (mở rộng `DiagnosisStore` của T10): khoá = (id câu, reader, sha256 của lời nhắc chẩn đoán đã dựng cho câu đó); một bản của biến thể này không bao giờ được phát lại cho biến thể kia. Lưu thêm nội dung thô; nguyên nhân gốc **tính lại lúc phát lại** bằng `root_causes_for(errors, mode)`, nên một chẩn đoán v1 phục vụ cả `shipped`, `map`, `linker` và mọi nhánh tầng 2 dùng v1. Tầng 2 và tầng 1 dev dùng cùng tệp kho; tầng 1 chỉ đọc (kho thiếu câu là lỗi toàn vẹn, không phải lời gọi), nên `llm_calls=0` vẫn đúng.
+
+**Quota (ước lượng từ mã, chưa đo).** Lời nhắc v1 ≈1.260 ký tự (≈300 token) + hệ thống + câu ≈25 token ⇒ ≈360 token vào; ra ≈80 (câu sạch) đến ≈150 (hai lỗi, JSON thụt lề), trần 400. ⇒ v1 ≈500 token mỗi câu lỗi, ≈440 mỗi câu sạch; `closed` thêm ≈110 token vào (≈610 / ≈550). Đơn vị: v1 500×500 + 200×440 ≈ 0,34M; `closed` 500×610 + 200×550 ≈ 0,42M; **tổng ≈0,76M ghi nhận, nhân đôi theo §4 ≈1,5M**. Phần v1 (0,34M) thay cho lần chẩn đoán mà tầng 2 dù sao cũng phải trả, nên phần mới thật của cầu nối ≈0,42M (≈0,83M nhân đôi). Ước lượng 410 token/câu được nêu trước đây thấp hơn số này; chạy 30 câu lỗi đầu trước (≈35k token, câu nằm trong kho nên không phải trả lại), hiệu chỉnh, rồi mới chạy tiếp.
+
+**Cổng `kg-bridge-gate` (đặt trước, đọc sau đơn vị trên, 0 token thêm).** Một nhánh **đạt** khi cả năm điều kiện đúng:
+(a) cận dưới CI 95% của trung bình `rc_recall` ≥ 0,20; (b) cận dưới CI 95% của trung bình `rc_precision` ≥ 0,50; (c) cận trên Wilson 95% của `clean_rc_rate` ≤ 0,20; (d) chỉ với `closed`: cận dưới CI 95% của Δ `diag_correction_hit` (`closed − v1`) ≥ −0,03; (e) ≤ 5% dòng lỗi.
+- Chọn `closed` nếu nó đạt và (CI của P1 nằm trọn trên 0, hoặc `diag_v1_map` không đạt (a)-(c),(e)).
+- Nếu không, chọn `map` nếu `diag_v1_map` đạt (a)-(c),(e) (không đổi lời nhắc, tầng 2 phát lại chẩn đoán v1).
+- Nếu không: báo **"cầu nối không hoạt động"** kèm mọi số, bỏ mọi đơn vị `tutor_bridge*`, không viết `KG_ROOT_CAUSE_EXPANSION`. Không nới ngưỡng, không đổi bảng nhãn hay lời nhắc để qua cổng; làm lại thì là một đặt trước mới, tập dev mới.
+
+Lý do của ngưỡng, viết trước khi có số dev: (a) một trong năm loại lỗi được nối đúng, gấp hơn 13 lần trần 0 token tốt nhất trên train (1,5%); (b) khi đã nối thì đúng nhiều hơn sai, vì id sai sẽ thành gợi ý "persistent struggle" sai và quan sát sai; (c) không quá một trong năm câu đúng sinh quan sát sai; (d) lời nhắc mới không được làm hỏng chính việc sửa lỗi.
+
+**Tầng 1 trên dev (0 token, cùng `kg_offline.py`).** Báo cáo lên `schema_version` 2; khoá `tier1` (train) giữ nguyên định nghĩa và cách tính; thêm khoá `tier1_dev` và `bridge_dev` (`protocol_ref: "docs/TRACE_CAG.md 5.7.8"`). Dòng `history.jsonl` mới thêm `schema_version` và hai khoá con; dòng 2026-11-06 không bị viết lại; bên đọc dùng `.get` nên dòng thiếu khoá nghĩa là "chưa chạy". Cỡ dev: 1.000 câu lỗi, 500 câu sạch, cá nhân hoá và cổng 500 (hoặc toàn bộ nếu ít hơn, ghi rõ).
+
+| nhánh | khác ở | `compare_to` |
+|---|---|---|
+| `d1_full`, `d1_regex`, `d1_tfidf`, `d1_keyword`, `d1_no_expansion`, `d1_no_cefr`, `d1_stale_graph` | như 7 nhánh `t1_*`, trên dev | như §5.7.2 |
+| `d1_rc_rules` | `R` = nguyên nhân gốc của `_rule_based_diagnosis` với `map`, rồi `R` của `d1_full` | `d1_full` |
+| `d1_rc_bridge` | `R` = nguyên nhân gốc của chẩn đoán phát lại theo nhánh cổng đã chọn, rồi `R` của `d1_full` | `d1_full` |
+| `d1_rc_bridge_rcx` | `R` = nguyên nhân gốc, nút của lượt hai, rồi `R` của `d1_full` | `d1_rc_bridge` |
+
+Nguyên nhân gốc đứng đầu `R` vì chúng vào bằng chứng ở độ sâu 0; đây là quy ước của thước đo, ghi rõ trong báo cáo. Cá nhân hoá và cổng §5.7.5 được tính lại trên dev (kết quả train giữ nguyên), cộng thêm phiên bản bật cầu nối để báo `hint_rate`. **Cổng `kg-rcx-gate`** (0 token, chỉ khi `kg-bridge-gate` đạt): `prompt_diff_rate` giữa lời nhắc của `tutor_bridge` và `tutor_bridge_rcx` trên 500 câu lỗi dev đầu, chẩn đoán phát lại; luật như §5.7.5 (cận dưới Wilson < 5% ⇒ bỏ `kg-tutor-bridge-rcx-n500`; `tutor_bridge` chạy hai lần phải ra 0 khác biệt, nếu không cổng vô hiệu).
+
+**Tầng 2 (§5.7.3) đổi gì.** Sửa đặt trước khi tầng 2 **chưa có số nào**: mọi nhánh tầng 2 chạy trên dev thay vì train (500 câu lỗi dev đầu, 100 câu sạch dev đầu), để mọi phép so nằm trên cùng dữ liệu chưa thấy và nhánh cầu nối có gốc so cùng tập; chi phí không đổi. Sáu nhánh cũ giữ nguyên trường, thêm `diagnosis_bridge=off`, `rc_expansion=F`. Thêm, giữ hình sao và khác đúng một trường:
+
+| nhánh | thay đổi so với `compare_to` | `compare_to` | đơn vị | quota nhân đôi |
+|---|---|---|---|---|
+| `tutor_bridge` | `diagnosis_bridge` = nhánh cổng chọn | `tutor_kg_on` | `kg-tutor-bridge-n500` | ≈0,85M |
+| `tutor_bridge_rcx` | `rc_expansion=T` | `tutor_bridge` | `kg-tutor-bridge-rcx-n500`, có cổng rcx | ≈0,85M |
+| `tutor_bridge_overlay` | `learner_state_mode=read` | `tutor_bridge_rcx` | `kg-tutor-bridge-learner-n500`, tuỳ chọn, `last` | ≈0,85M |
+| `tutor_bridge_traversal` | `kg_mastery_traversal=T` | `tutor_bridge_overlay` | như trên | ≈0,85M |
+
+**Phép so để kết luận:** hai phép của §5.7.3 giữ nguyên vai trò, cộng **`tutor_bridge − tutor_kg_on`** (Holm m=2 trên `correction_hit` và `concept_mention`, luật quyết định như §5.7.3). Với `closed`, phép này đo cầu nối **như một khối** (lời nhắc chẩn đoán + bảng): danh sách lỗi có thể đổi, nên một phần Δ có thể đến từ chẩn đoán chứ không từ đồ thị; phải viết đúng như vậy. Với `map`, chẩn đoán giống hệt, nên Δ chỉ đến từ nguyên nhân gốc. `tutor_bridge_rcx`, `tutor_bridge_overlay`, `tutor_bridge_traversal` chỉ để phân rã, không kết luận. Thước đo trực tiếp của cầu nối là P1 của `kg-diag-bridge-dev`; phép so tầng 2 là hiệu ứng xuôi dòng. Mọi đơn vị mới `evidence_role: exploratory`.
+
+**Thứ tự việc** (Haiku chỉ đọc; Sonnet viết mã, test, chạy; Opus thiết kế, rà, đọc số; mỗi cổng G dừng chờ duyệt):
+
+| # | việc | model | cần trước | quota |
+|---|---|---|---|---|
+| B1 | liệt kê mọi nơi đọc `diagnosis_root_causes` / `kg_seed_concepts` và mọi test ghim chuỗi lời nhắc chẩn đoán | Haiku | | 0 |
+| B2 | mở rộng builder cho dev, manifest, test (train ra đúng sha cũ) | Sonnet | | 0 |
+| B3 | A: `KG_DIAGNOSIS_BRIDGE`, `build_diagnosis_prompt`, `root_causes_for`, bản sao bảng, sửa id rule, token chính sách; test mặc định byte-for-byte | Sonnet | B1 | 0 |
+| **GB1** | rà B3: mặc định không đổi, bản sao khớp tệp ghim, token | Opus | B3 | 0 |
+| B4 | khoá kho theo sha lời nhắc, lưu nội dung thô, tính lại nguyên nhân gốc khi phát lại, chế độ chỉ phát lại; giao thức `diag-bridge` + chỉ số + chạy khô bằng `FakeGroq`; đơn vị trong manifest | Sonnet | B2, GB1 | 0 |
+| B5 | `kg_offline.py`: `tier1_dev`, `bridge_dev`, `schema_version` 2; chạy phần không cần kho trên dev | Sonnet | B2, GB1 | 0 |
+| **GB2** | rà B4/B5: một trường, chạy khô, lịch sử giữ cả hai | Opus | B4, B5 | 0 |
+| B6 | `kg-diag-bridge-dev` 30 câu đầu | daemon | GB2 | ≈0,07M nhân đôi |
+| **GB3** | hiệu chỉnh ước lượng; chạy tiếp hay dừng | Opus | B6 | 0 |
+| B7 | `kg-diag-bridge-dev` đủ 500 + 200 | daemon | GB3 | ≈1,5M nhân đôi (0,83M mới) |
+| **GB4** | đọc `kg-bridge-gate`, chọn nhánh hoặc dừng | Opus | B7 | 0 |
+| B8 | A: `KG_ROOT_CAUSE_EXPANSION` + test cách ly Redis (chỉ khi GB4 đạt) | Sonnet | GB4 | 0 |
+| **GB5** | rà B8 như G1 | Opus | B8 | 0 |
+| B9 | tầng 1 dev phần phát lại: `d1_rc_*`, `kg-rcx-gate`, `hint_rate` | Sonnet | GB5 | 0 |
+| B10 | manifest các đơn vị tầng 2 trên dev; daemon chạy | Sonnet / daemon | B9, cổng | như bảng tầng 2 |
+| B11 | lập bảng | Haiku | B10 | 0 |
+| **GB6** | rà số cuối, cập nhật tài liệu này, `RUN_INDEX.md` | Opus | B11 | 0 |
+
+**Trạng thái triển khai (2026-11-07; cập nhật khi có số).** B1–B5 xong. Mã: `benchmark/tracecag_bench/{protocols,metrics,reporting}/diag_bridge.py`, lệnh `python -m benchmark.tracecag_bench.cli diag-bridge` (`--probe 30`, `--dry-run`, `--replay-only`, `--fresh`), kho chẩn đoán khoá theo (id câu, reader, sha256 lời nhắc đã dựng; dòng cũ không có sha **không** được dùng lại, kho trống là bình thường). Hàm cổng `kg-bridge-gate` là hàm thuần (`reporting/diag_bridge.py: arm_conditions / passes / select_bridge / evaluate_gate`), có test từng điều kiện tại biên (53 test trong `benchmark/tests/test_diag_bridge.py`). Manifest có hai đơn vị `kg-diag-bridge-probe30` (≈0,07M, nhân đôi) và `kg-diag-bridge-dev` (≈1,52M, nhân đôi; `needs` đơn vị thăm dò), cả hai `optional`, `evidence_role: exploratory`, `group: kg`, ngoài `HEADLINE_UNITS` của gold; đơn vị lặp `kg-offline` (0 token, 00:20 UTC) ở `config.recurring`. Tập kết quả `kg` (chỉ hình: `kg_bridge_rc_recall`, `kg_bridge_clean_rc`). **Chưa có số nào của cầu nối trên dev**: chưa chạy 30 câu, chưa chạy 500 + 200; cổng chưa đọc. Ước lượng token trong bảng trên vẫn là ước lượng từ mã (chạy khô dùng bộ đếm ký tự/4 của `FakeGroq`, không phải số của nhà cung cấp: lời nhắc đóng thêm ≈78 token vào theo cách đếm đó, không phải ≈110); sẽ hiệu chỉnh bằng đơn vị 30 câu. Lưu ý đọc tài liệu: cổng đặt trước của cầu nối nằm ở §5.7.8 (không phải §5.7.9, vốn nói về quan sát người học gán cho khái niệm chủ đề). Sau khi mã và manifest đổi, `gold-readiness-gate` chạy lại sẽ không còn khớp bản đóng băng (hash triển khai và manifest); các đơn vị gold đã `done` nên không bị chạy lại.
+
+**Lịch chạy KG và chỉ số chứng minh hiệu quả (2026-11-07; ghi trước khi có số).** Chuỗi đơn vị trong manifest, tất cả `optional`, `exploratory`, nhóm `kg`, ngoài gold: `kg-diag-bridge-probe30` → `kg-diag-bridge-dev` → `kg-bridge-gate` (0 token, đọc báo cáo bằng `benchmark/kg_bridge_gate.py`) → `kg-tutor-off-n500` → `kg-tutor-dense-n500` → `kg-tutor-on-n500` (kèm kiểm A/A 30 câu, §5.7.6) → `kg-tutor-overlay-n500` → `kg-tutor-traversal-n500` → `kg-tutor-traversal-b-n100` (người học ngược, 100 câu đầu), cộng `kg-tutor-clean-n100` (100 câu sạch dev trên `tutor_kg_off` và `tutor_kg_on`, đo báo động nhầm). Mỗi nhánh tutor là một đơn vị riêng để vừa ngân sách ngày; chúng chạy trên **dev** (§5.7.8, "Tầng 2 đổi gì") và dùng chung kho chẩn đoán với đơn vị chẩn đoán, nên câu đã chẩn đoán bằng lời nhắc v1 được phát lại (chi phí 0 cho phần chẩn đoán). Ước lượng token (đã nhân đôi theo §4): 0,85M mỗi nhánh 500 câu (0,90M cho `tutor_kg_on` vì có A/A), 0,17M cho `traversal_b`, 0,45M cho đơn vị câu sạch, tổng 4,92M cho chuỗi tutor (kế hoạch gốc 2,15M + 0,85M + 1,87M = 4,87M), cộng 0,07M + 1,52M cho phần chẩn đoán; chưa hiệu chỉnh bằng số đo.
+
+*Điều kiện chạy.* Dùng cơ chế cổng sẵn có của chiến dịch (như cổng HippoRAG): `kg-bridge-gate` có `gate: "kg_bridge"`, mọi đơn vị tutor có `requires_gate: "kg_bridge"`. Cổng chỉ mở khi báo cáo `kg-diag-bridge-dev` qua `run_validation`, là một lượt chạy đủ (≥ 500 cặp hợp lệ, không phải lượt thăm dò 30 câu) và `kg-bridge-gate` của §5.7.8 chọn được một nhánh (`map` hoặc `closed`). Nếu cổng trượt ("cầu nối không hoạt động"), các đơn vị tutor chưa chạy chuyển sang `blocked` với lý do ghi ở ghi chú đơn vị và ở sự kiện "KG bridge gate FAILED"; không nới ngưỡng. Nếu đơn vị chẩn đoán lỗi (không `retries`), cổng không bao giờ chạy và chuỗi tutor đứng yên ở `pending`: báo hiệu đó phải được đọc là "chưa có kết quả", không phải "đạt". Các nhánh `tutor_bridge*` (cần `KG_ROOT_CAUSE_EXPANSION`, B8) **chưa** có đơn vị; chuỗi trên đo tác dụng của đồ thị hiện có (6 nhánh của §5.7.3), và việc chúng nằm sau cổng cầu nối là yêu cầu vận hành, không phải tiền đề thống kê.
+
+*Chỉ số chứng minh hiệu quả của đồ thị* (đặt trước; kết quả có thể âm và sẽ được báo đúng như đo, vào §6 nếu âm): (1) trực tiếp: `rc_recall` và `rc_precision` của cầu nối trên dev (cổng §5.7.8); (2) xuôi dòng: `correction_hit` và `concept_mention` của `tutor_kg_on` so với `tutor_kg_off`, **ghép cặp theo câu, bootstrap 10.000, `seed=42`, chỉ kết luận "có tác dụng" khi CI 95% của hiệu loại 0 ở n ≥ 500 cặp hợp lệ** (Holm m=2, luật quyết định §5.7.3); các phép so khác (`dense − on`, `overlay − on`, `traversal − overlay`, `traversal_b − traversal`) chỉ để phân rã, không kết luận. Vì mỗi nhánh là một đơn vị, nạp thêm câu (tối đa 525) chạy riêng từng nhánh và có thể làm số cặp hợp lệ của một phép so hụt dưới 500; khi đó phép so được ghi "thăm dò", không bị làm tròn. Chưa có số nào của chuỗi này.
+
+#### 5.7.9 Quan sát người học gán cho khái niệm chủ đề (đặt trước bản sửa; chỉ mô phỏng 0 token trên train)
+
+Viết 2026-11-06, **trước** mọi dòng mã của bản sửa và mọi lần chạy mô phỏng. Không đọc câu dev, không gọi mô hình, không dùng mạng.
+
+**Công khai (giữ nguyên ý trong khoá luận).** Lỗi này được tìm ra khi đọc mã *sau* kết quả tầng 1 (lúc viết §5.7.8), **không** phải kết quả của phép đo nào. Hành vi cũ được giữ trong khoá luận như một hạn chế đã nêu, kèm số của mô phỏng dưới đây. Bản sửa nằm sau cờ mặc định tắt và **không** được viết là đã triển khai. Câu khoá luận phải giữ (số điền bằng token, không gõ tay): *"Trước bản sửa, mỗi lượt hội thoại ghi cùng một kết quả cho mọi khái niệm hạt giống của câu (trung bình 16,85 id, phần lớn là chủ đề) chứ không cho khái niệm của lỗi: ở đường stream, câu có lỗi hạ mức nắm vững của mọi khái niệm đó; ở đường không stream, lỗi không tới được bộ ghi nên câu có lỗi lại được tính là nắm vững và điểm kỹ năng của lượt luôn là 100. Trong mô phỏng 0 token trên train, sau 50 lượt có [[KG:learner-attribution-sim:false_struggling]] khái niệm không liên quan tới lỗi nào bị đẩy qua ngưỡng 'đang gặp khó' (đường stream) và [[KG:learner-attribution-sim:false_strong]] khái niệm bị tính là vững (đường không stream). Bản sửa nằm sau cờ mặc định tắt và chưa được triển khai."*
+
+**Hiện trạng đã kiểm trong mã (worktree `LexiLingo-kg`).**
+- `persist_trace_observations` (`learner_observation_spool.py:560-640`): `concept_ids = dedupe(linked_concepts + kg_seed_concepts + diagnosis_root_causes)[:60]`, rồi **một** `outcome` (`incorrect` nếu `diagnosis_errors` khác rỗng) và **một** `confidence` (0,8 / 0,6) cho mọi id. Quan sát đầu (vị trí 0) mang `skill`/`score`/`difficulty_level`.
+- **Năm nơi gọi, hai dạng đầu vào.** *Dạng raw* (state của đồ thị, có `kg_seed_concepts`, `diagnosis_errors`, `diagnosis_root_causes`): `stream_lexi_chat` (`lexi_chat_service.py:1202`) và chat chủ đề stream (`topic_chat_service.py:429`). Ở đây lỗi hạ mọi hạt giống. *Dạng đã định dạng* (`graph.py` `_format_response`, trả về từ `orchestrator.process`): `run_lexi_pipeline` (`lexi_chat_service.py:799`), `/chat/messages` (`routes/chat.py:354`), chat chủ đề không stream (`routes/topic_chat.py:497`). Dạng này chỉ có `linked_concepts` (= `kg_seed_concepts`, `graph.py:296`), `corrections` (một dòng mỗi lỗi) và `weak_concepts` (= `diagnosis_root_causes`, `graph.py:302`), **không** có `diagnosis_errors`, nên `errors` luôn rỗng: mọi hạt giống nhận `correct` 0,6, `error_count` 0, nguyên nhân gốc không bao giờ được ghi, và `score` của lượt luôn là 100 (Lexi không stream; chủ đề không stream với `skill="writing"`). Hai kiểu hỏng ngược chiều nhau.
+- App: hai trang chat gọi bản stream (`lexi_chat_page.dart:364` → `/lexi/stream`; `topic_chat_page.dart:247` → `.../messages/stream`). Bản không stream vẫn được gọi từ `lexi_chat_provider.dart:466` và `:908`, hàng đợi đồng bộ ngoại tuyến (`sync_queue_lifecycle_runner.dart:89`, `/lexi/chat`) và `/chat/messages` (`chat_api_data_source.dart:220`). Tỉ lệ dùng giữa hai bên không đọc được từ mã.
+- `linked_concepts` **không** phải "khái niệm người học nhắc tới": ở cả hai dạng nó chính là hạt giống. Chat chủ đề luôn chẩn đoán bằng `diagnosis_policy="rules"` (`topic_chat_service.py:143, 185, 314`), nên nguyên nhân gốc ở đó chỉ đến từ 6 rule của `_rule_based_diagnosis`.
+- Backend: không kiểm id có trong đồ thị nào (chỉ kiểm độ dài), nên id hỏng như `concept:grammar.tenses` vẫn có dòng. `confidence` của spool dùng nguyên (`FORMAT_CONFIDENCE` chỉ áp ở `record_concept_observation`). `error_count` trong payload chỉ được lưu, không ai đọc; `LearnerConceptState.error_count` tăng 1 mỗi quan sát `incorrect` trong `evolve_state`. `event_id` không chứa `outcome`, nên phát lại cùng lượt với kết quả khác bị khử trùng về bản đầu. Mọi quan sát đều tạo/đổi dòng và lịch FSRS, kể cả `confidence=0` (với `incorrect`: `error_count` +1 và stability bị kéo về ≤ 1 ngày), nên **không có quan sát "trung tính"** nếu không đổi schema. Dòng có `next_review_at` hiện ở `/concepts/due` (`routes/concepts.py:64`) và `due_concepts` của gợi ý (`recommendation_service.py:111`).
+- Nơi đọc: gợi ý "persistent track record" (`generate.py:110-134`, chỉ xét `diagnosis_root_causes`, ngưỡng `error_count >= 2 and mastery < 0.55`), `_load_learner_concept_overlay`, `_traversal_mastery` (hạt giống + nút mở rộng). Kiểm tay hàm thật (đầu vào tổng hợp, không phải kết quả): từ dòng mới, hai `incorrect` 0,8 cách nhau 2 phút cho mastery 0,249 và `error_count` 2, tức hai lượt có lỗi là đủ vượt ngưỡng.
+- Cùng mẫu, ngoài phạm vi: `kg_service_v3.record_interaction` trừ 0,05 `Mastery` Kuzu cho mọi `linked_concepts` khi có lỗi (`KUZU_USER_MASTERY_WRITES_ENABLED=True` mặc định; `Mastery` không có nơi đọc, §5.7); `topic_chat_service.py:166` đọc `diagnosis_errors` từ dạng đã định dạng nên `record_learner_errors` của chat chủ đề không stream không nhận lỗi nào.
+
+**Quyết định.**
+
+| # | vấn đề | quyết định | vì sao |
+|---|---|---|---|
+| 1 | gửi gì | **(a) chỉ nguyên nhân gốc**, `incorrect` 0,8. Hạt giống và `linked_concepts` không gửi gì; câu không lỗi không ghi khái niệm nào. Loại (b) `correct` yếu cho hạt giống và (c) "tiếp xúc" độ tin thấp | câu không lỗi về "fire" không phải bằng chứng nắm "fire". (b), (c) vẫn tạo dòng, dời lịch FSRS và đổi mastery mà traversal đọc (giảm trọng số nút vững); backend không có kênh "tiếp xúc", thêm thì là đổi schema |
+| 2 | có lỗi nhưng không nguyên nhân gốc nào | không ghi khái niệm nào (hôm nay hạt giống hứng). Lỗi vẫn vào điểm kỹ năng qua neo | nối lỗi → khái niệm là việc của cầu nối §5.7.8, không đoán ở bộ ghi |
+| 3 | lọc "có trong đồ thị" | **không** | spool không có tay cầm đồ thị; gợi ý đọc trạng thái theo đúng id nguyên nhân gốc (kể cả id hỏng), lọc sẽ làm gợi ý mất dữ liệu cho tới khi `KG_DIAGNOSIS_BRIDGE` sửa id |
+| 4 | neo kỹ năng | quan sát riêng `skill:<skill>` (ví dụ `skill:writing`) ở vị trí 0, **chỉ khi có `skill`**; `outcome`, `confidence`, payload đúng như neo cũ cho cùng đầu vào | giữ neo trên hạt giống đầu thì một nút chủ đề vẫn nhận nhãn của cả lượt; bỏ neo khi không có khái niệm thì mất điểm của mọi lượt không lỗi (điểm kỹ năng lệch xuống). Id ngoài `concept:` nên không vào đồ thị, overlay, gợi ý hay traversal; `deterministic_event_id(user, session, turn, "skill:<skill>", kind)` không phụ thuộc chẩn đoán nên idempotent; `is_correct = outcome == "correct"` của backend giữ nghĩa cũ. Cái giá: một dòng `LearnerConceptState` mỗi kỹ năng, hiện ở `/concepts/due` với nhãn "Writing". Khác biệt cố ý: lượt không có khái niệm nào nay vẫn có điểm kỹ năng (docstring cũ nói không) |
+| 5 | dạng đã định dạng | **đọc khoá có sẵn**, không đổi `_format_response`: raw nếu có khoá `diagnosis_errors` (lỗi = nó, nguyên nhân gốc = `diagnosis_root_causes`); không thì đã định dạng nếu có khoá `corrections` (lỗi = `corrections`, nguyên nhân gốc = `weak_concepts`); không có cả hai thì **không gửi gì, kể cả neo** (lượt lỗi pipeline không phải bằng chứng) | spool chỉ dùng `len(errors)` và độ rỗng, mà `corrections` là một dòng mỗi lỗi; nên không cần thêm khoá. Thêm khoá vào `_format_response` là đổi hình dạng phản hồi, chạy cả khi cờ tắt nếu không gác, và lộ thêm dữ liệu chẩn đoán; truyền raw state song song thì sửa ba nơi gọi. Đọc khoá có sẵn là thay đổi nhỏ nhất, nằm trọn trong nhánh có cờ. Cái giá: bật cờ thì điểm kỹ năng ở đường không stream đổi từ luôn 100 sang điểm thật, tức điểm CEFR thật đổi |
+| 6 | schema | không đổi | chỉ đổi **những quan sát nào** được gửi; khoá payload ⊆ `_ALLOWED_PAYLOAD_KEYS` hai bên; không tệp backend nào bị sửa |
+
+**Cờ.** `LEARNER_OBSERVATION_DIAGNOSED_ONLY: bool = False` trong `api/core/config.py`, cạnh `LEARNER_STATE_*`. Không vào `policy_version_token()`: spool chạy sau lượt, không đổi lời nhắc hay khoá cache. Bảo đảm khi cờ tắt: các dòng cũ chạy nguyên văn (mã mới chỉ là một nhánh `if` dựng danh sách quan sát); với mọi fixture của **cả hai dạng**, danh sách `LearnerObservation` bằng nhau từng trường (user, session, turn, concept, kind, outcome, confidence, payload), cùng thứ tự, cùng `deterministic_event_id`, cùng dict trả về và cùng tài liệu đánh dấu đối soát. `observed_at` là `datetime.now(UTC)` ở cả hai bản nên test cố định đồng hồ. Bản vàng chụp từ mã **chưa sửa**, trước dòng sửa đầu tiên. Quy tắc ghim ở `benchmark/data/learner_attribution_sim.json` (`cac6fb3a…`, sha đầy đủ ở bảng dưới).
+
+**Mô phỏng 0 token (đặt trước).** Đo một tính chất của **quy tắc**, không của hệ thống. Dữ liệu: tập train đã dùng (không phải bằng chứng ở đâu khác), 1.000 câu lỗi và 500 câu sạch đầu (tiền tố như §5.7.1; mỗi mức 334/333/333 và 167/167/166). Hạt giống: `collect_seed_concepts` thật trên `kg-filtered-20261106.db`, nguồn như `t1_full`, mức `simulated_level`, chạy trong `kg_offline.isolated` (`llm_calls=0`). Khái niệm đúng: `gold_labels` của §5.7.1. Chẩn đoán giả lập, hai kịch bản: **`D_oracle` (chính)**: lỗi = một dòng mỗi sửa dùng được, nguyên nhân gốc = `accept[0]` của mỗi nhãn theo thứ tự, khử trùng (chẩn đoán hoàn hảo, trường hợp tốt nhất cho quy tắc cũ); **`D_norc`**: cùng lỗi, nguyên nhân gốc rỗng (gần với hôm nay, khi `concept_map` chỉ khớp năm chuỗi). Câu sạch: không lỗi. Mỗi câu dựng một raw state; dạng đã định dạng lấy bằng `_format_response` thật (không viết tay). Gọi `persist_trace_observations` thật với spool giả ghi lại (`LEARNER_STATE_MODE=read`, `skill="writing"`, `difficulty_level=simulated_level`), cờ tắt rồi bật, trên cả hai dạng. Giai đoạn hai chạy bằng venv backend, nhập `evolve_state` thật từ `LexiLingo-kg/backend-service` (không cơ sở dữ liệu; chỉ cần `SECRET_KEY=x`, `DATABASE_URL=postgresql+asyncpg://stub/stub` để `Settings` nạp được, đã thử).
+
+Người học giả lập: 300 người (100 mỗi mức), K = 50 lượt; người thứ `j` có mức `A,B,C[j%3]`, `rng = random.Random(f"5.7.9:{q}:{j}")`, rút trước `rng.sample` K câu lỗi và K câu sạch cùng mức, mỗi lượt là câu lỗi nếu `rng.random() < q` (lấy câu kế tiếp chưa dùng). `q` = 2/3 (chính, khớp tỉ lệ của mẫu, không phải ước lượng người học thật) và 1/3 (độ nhạy). Lịch: 10 lượt mỗi ngày cách nhau 2 phút, một phiên mỗi ngày. Trạng thái đầu = `LearnerStateSnapshot()` (bằng mặc định của dòng mới), áp từng quan sát theo thứ tự danh sách với `now = observed_at`. `skill:*` bị loại khỏi mọi chỉ số khái niệm. Gọi `∪G` là hợp `G(s)` trên các lượt của một người.
+
+| chỉ số | đơn vị | định nghĩa |
+|---|---|---|
+| `attr_precision` | câu lỗi | \|id nhận `incorrect` ∩ `G(s)`\| / \|id nhận `incorrect`\|; câu mẫu số 0 không vào trung bình, báo `no_incorrect_rate` |
+| `attr_recall` | câu lỗi | số nhãn có ≥1 id chấp nhận nhận `incorrect` / số nhãn (như `label_recall`) |
+| `non_gold_incorrect_per_turn`, `wrong_direction_rate` | câu lỗi | số id ∉ `G(s)` nhận `incorrect`; tỉ lệ quan sát `correct` trong mọi quan sát của câu lỗi |
+| `clean_obs_per_turn` | câu sạch | số quan sát khái niệm trên câu sạch |
+| `anchor_score_error_turns` | câu lỗi | `score` trung bình của neo trên câu lỗi |
+| **`false_struggling`** (chính, dạng raw) | người học | số c ∉ `∪G` có, sau lượt K, `mastery < 0,55` và `error_count ≥ 2` |
+| **`false_strong`** (chính, dạng đã định dạng) | người học | số c ∉ `∪G` có dòng và `mastery > 0,5` (traversal hạ trọng số nút có m > 0,5) |
+| `true_struggling`, `false_weak`, `non_gold_rows`, `false_due` | người học | c ∈ `∪G` đang gặp khó; c ∉ `∪G` có `mastery < 0,5`; c ∉ `∪G` có dòng; c ∉ `∪G` có `next_review_at` ≤ lượt cuối + 1 ngày |
+
+Thống kê: trung bình theo đơn vị; CI 95% bằng `reporting/paired.py::_bootstrap` (10.000 lần, `seed=42`), theo câu cho chỉ số câu và theo người học cho chỉ số quỹ đạo; cũ và mới ghép cặp trên cùng câu, cùng người. Chính: `D_oracle`, `q = 2/3`; `D_norc` và `q = 1/3` ghi nhãn phụ / độ nhạy.
+
+**Luật đọc (đặt trước).**
+- *Bất biến của quy tắc mới* (sai một cái là mã hay harness sai, sửa rồi chạy lại, không phải kết quả): không `incorrect` nào ngoài nguyên nhân gốc; với `D_oracle`, `attr_precision = attr_recall = 1` trên mọi câu lỗi; 0 quan sát khái niệm dưới `D_norc` và trên mọi câu sạch; đúng một neo mỗi lượt, payload bằng payload neo cũ của dạng raw; hai dạng cho danh sách quan sát giống hệt; `false_struggling = false_weak = false_strong = non_gold_rows = 0` ở mọi người học. Vì các số của quy tắc mới đúng **theo cấu tạo**, chúng không được báo là "cải thiện": mô phỏng đo độ lớn của việc gán sai theo quy tắc cũ và kiểm bất biến của quy tắc mới.
+- *Đáng kể*: cận dưới CI của `false_struggling` cũ (raw) ≥ 1,0 mỗi người học, hoặc của `false_strong` cũ (đã định dạng) ≥ 1,0. Không đạt thì khoá luận viết "có nhưng nhỏ: X [CI]" cho dạng đó. Đạt hay không, hạn chế vẫn được nêu kèm số.
+- *Sai nhiều hơn đúng*: cận trên CI của `attr_precision` cũ (`D_oracle`, raw) < 0,5.
+- Hai khẳng định trên là mô tả về quy tắc cũ, mỗi cái đọc trên CI của chính nó; không kiểm định giả thuyết nên không có Holm. Cái giá của quy tắc mới được báo: dưới `D_norc`, `attr_recall` cũ > 0 (hạt giống trúng nhãn đúng một cách tình cờ) so với 0.
+- Không có ngưỡng "bật cờ": triển khai là quyết định của người dùng.
+
+**Ngoài phạm vi, nói thẳng:** bản dùng chẩn đoán thật là đánh giá xuôi dòng, cần cầu nối (§5.7.8) và lời gọi mô hình, nên không có ở đây. `D_oracle` giả định phát hiện lỗi hoàn hảo; chẩn đoán bỏ sót lỗi sẽ giảm `incorrect` trên hạt giống nhưng tăng `correct`. `q`, K, lịch và 100 người mỗi mức là lựa chọn thiết kế, không ước lượng từ người dùng thật; câu lấy từ bài luận. Hạt giống tính trên đồ thị đã lọc, còn runtime hiện vẫn là đồ thị cũ. Hiện chưa có số nào.
+
+| tệp | sha256 |
+|---|---|
+| `benchmark/data/learner_attribution_sim.json` | `cac6fb3a6cf6d3c7eefb11ee666efaacdfbeefb64a9cc746914ede58dcce339b` |
+
+Kiểm bằng chương trình lúc ghim (25/25 đạt): hằng số cũ khớp mã (0,8/0,6, `[:60]`, công thức `score`), ngưỡng của `generate.py`, mặc định `LearnerStateSnapshot` bằng mặc định dòng mới, hình dạng của `_format_response` (ba khoá ánh xạ, không có `diagnosis_errors`, không dùng `self`), đúng 5 nơi gọi, `event_id` không chứa `outcome`, sha hai tệp split, cỡ kho mỗi mức ≥ K, đồ thị đã ghim, cờ chưa có trong `config.py`.
+
+**Test bắt buộc** (A: `tests/test_learner_observation_spool.py`; N: test của harness):
+1. **Cờ tắt giống hệt**, bản vàng chụp từ mã chưa sửa, đồng hồ cố định, fixture: raw có lỗi + nguyên nhân gốc; raw có lỗi không nguyên nhân gốc; raw sạch; đã định dạng có lỗi; đã định dạng sạch; dict lỗi pipeline (`{"tutor_response", "error", "metadata"}`); dict rỗng; > 60 id; có và không `skill`. So danh sách quan sát, `event_id`, dict trả về, tài liệu đối soát.
+2. Cờ bật: không `incorrect` ngoài nguyên nhân gốc; hạt giống và `linked_concepts` không bao giờ xuất hiện.
+3. Neo: đúng một quan sát mang `skill` khi có `skill` (lượt sạch, lỗi không nguyên nhân gốc, không khái niệm), id `skill:<skill>`, payload bằng neo cũ của dạng raw, `incorrect` khi và chỉ khi có lỗi; không neo khi `skill=None` hoặc dict không thuộc dạng nào.
+4. Idempotent: gọi lại cùng lượt cho cùng `event_id`; `event_id` của neo không đổi khi nguyên nhân gốc đổi; spool giả khử trùng theo `event_id`.
+5. Schema backend không đổi: mọi khoá payload ⊆ `_ALLOWED_PAYLOAD_KEYS`, `_sanitized_payload` không bỏ gì, id ≤ 255 ký tự, `outcome`/`confidence` hợp lệ; ở cổng rà, `git diff` trên `backend-service/` rỗng.
+6. Nhiều lượt: 3 lượt cho 3 `event_id` neo khác nhau; một quỹ đạo nhỏ qua `evolve_state` cho thấy nút chủ đề không có dòng khi cờ bật.
+7. Trần 60: neo + 70 nguyên nhân gốc cho 60 quan sát, neo giữ ở vị trí 0.
+8. Hai dạng: cùng state cho cùng danh sách khi cờ bật (`_format_response` thật).
+9. `LEARNER_STATE_MODE=off`, thiếu user hay turn: 0 quan sát với cả hai giá trị cờ.
+10. Harness: `llm_calls = 0`, mạng 0; giai đoạn một với cờ tắt cho đúng danh sách của hàm thật; chạy lại cùng sha cho cùng báo cáo; bất biến là `assert`.
+
+**Thứ tự việc** (mã sản phẩm chỉ trong worktree A; backend chỉ đọc và nhập; mỗi cổng dừng chờ duyệt):
+
+| # | việc | model | cần trước | quota |
+|---|---|---|---|---|
+| L1 | (= B1) liệt kê nơi đọc `diagnosis_root_causes` / `kg_seed_concepts` và nơi gọi spool | Haiku | | 0 |
+| **GL0** | đọc B1: không nơi nào cần dòng trạng thái của hạt giống; không nơi ghi nào khác dùng spool | Opus | L1 | 0 |
+| L2 | test 1 (bản vàng) trên mã **chưa sửa** | Sonnet | | 0 |
+| L3 | cờ, nhánh mới, test 2-9 | Sonnet | L2, GL0 | 0 |
+| **GL1** | rà diff L3: cờ tắt giống hệt hai dạng, không đổi backend, không đổi `_format_response`, neo, token chính sách | Opus | L3 | 0 |
+| L4 | `benchmark/learner_attribution_sim.py`: `observe` (venv ai-service, `kg_offline.isolated`, kiểm sha tệp ghim) và `replay` (venv backend); chạy khô 30 câu / 9 người học; test 10 | Sonnet | GL1 | 0 |
+| **GL2** | rà harness so với đặt trước | Opus | L4 | 0 |
+| L5 | chạy đủ; báo cáo `reports/learner_attribution/<ngày>.json`, nén vào `writing_outputs/.../data/` | Sonnet | GL2 | 0 |
+| L6 | lập bảng | Haiku | L5 | 0 |
+| **GL3** | đọc số theo luật trên; điền token khoá luận; §6/§7 nếu cần; `RUN_INDEX.md` | Opus | L6 | 0 |
+
 ---
 
 ## 6. Đã thử và đã loại
@@ -717,6 +1111,8 @@ Vẽ lại từ một report đã lưu theo style hiện tại, kèm bản sao t
 | shortlist sâu 100 / 200 | không tăng | cross-encoder là nút thắt, không phải shortlist |
 | ngân sách suy luận 640 | F1 +0,0001, p=0,999; 56 lỗi OTPM | fallback là triệu chứng câu khó, không phải nguyên nhân |
 | nới hợp đồng cầu nối | sẽ đổi 2 đoạn đúng lấy 19 đoạn sai | hợp đồng đang lọc đúng |
+| ưu tiên đoạn có tiêu đề khớp đúng thực thể cầu nối; bỏ rerank ở bước cầu nối; k=1 *(phát lại offline, 481 câu, 0 token)* | đoạn đúng/câu 0,360 → 0,358 / 0,310 / 0,299; độ phủ đủ bằng chứng 49,3% → 49,1% / 47,0% / 45,1% | bước chọn đoạn đã gần tối ưu với thực thể LLM trích ra; điểm yếu nằm ở thực thể và ở số vòng (câu thiếu ≥2 đoạn: sửa đủ 0/128) |
+| bỏ qua lần gọi suy luận khi câu hỏi dài *(offline, `final-n500`)* | dự báo cú pháp chỉ đúng ~0,6; tiết kiệm 13,5% token nhưng mất suy luận ở 40% câu bị bỏ | xem §7, mục "Cắt cụt suy luận" |
 | E2G (bằng chứng → đáp án) | EM 46,9% → 39,1% (Run 23, n=64) | ép chuỗi suy luận sai |
 | 2hop expansion | kém cross-encoder khi kết hợp | đắt gấp đôi, không cộng thêm |
 | Ollama cho OpenIE | 113 s / prompt 52 token → ~197 giờ | không khả thi |
@@ -799,6 +1195,15 @@ Thử phía reader, 03–04/10, trên `candidate_pool` (n=269 test giữ riêng)
   báo cáo số đoạn bị `salvaged`/`emptied` cùng chi phí index, vì chúng làm đồ thị thưa đi một chút. Bài học: sửa một ca cụ thể bằng cách tái hiện nó thì chưa đủ khi lỗi nằm ở lớp "định dạng đầu ra của LLM", hãy sửa cả lớp; và một đơn vị `critical` lỗi lặp lại là việc phải xử lý **ngay trong ngày**, vì quota không để dành được.
 - **Số F1 ở n=200 cao hơn ở n=500**: cấu hình cuối 0,549 (n=200) và 0,520 / EM 0,444 (n=500, `ircot-rounds-n500-20261018`,
   2 câu lỗi). 200 câu đầu của mẫu lồng nhau dễ hơn trung bình; số báo cáo là số n=500.
+- **Bộ đo drift từng chặn nhầm 70% yêu cầu an toàn vì `reset_runtime_state()` không xoá token phụ thuộc** (kiểm 2026-11-03). `invalidation._MEM_DEPENDENCY_TOKENS`
+  ghi theo `setdefault` (ghi lần đầu thắng) nên token `learner:anonymous:profile` của cụm đầu (mức B1) bị ghim cho cả tiến trình. Kết quả: cả 6 cụm B1 phục vụ 3/3 yêu cầu an toàn,
+  cả 14 cụm A2/B2/C1 bị chặn 0/3 với lý do `snapshot_changed_before_serve`, tức "30% yêu cầu hợp lệ được phục vụ" (18/60) là sản phẩm của bộ đo, không phải của bộ điều khiển.
+  Unsafe acceptance (0/62) không bị ảnh hưởng vì lỗi chỉ làm chặn thừa. Sửa: `reset_runtime_state()` gọi `clear_reverse_index()`, test ở `tests/benchmark/test_reset_runtime_state.py`.
+  Báo cáo `drift-*` và `latency-*` trước ngày này nằm ở `reports/campaign/archive/superseded-20261103-drift-token-leak/`; freeze cũ ở `provenance/freeze-20261103-0218-before-drift-fix.json`.
+  Bài học: mọi tầng trạng thái toàn cục mà giao thức dựa vào đều phải được `reset` xoá, và một kết quả "trần" tròn (ở đây đúng bằng số cụm cùng mức với cụm đầu) là dấu hiệu của lỗi bộ đo.
+- **Cắt cụt suy luận tốn 25% token mà không dự báo được** (kiểm 2026-11-03, `final-n500`): 204/500 lần gọi reader chạm trần 320 token, trả `content` rỗng rồi rơi về lần gọi không suy luận; 499/1.998 token mỗi câu đi vào những lần gọi đó.
+  Tỉ lệ rơi tăng theo độ khó (24% / 48% / 80% ở 2 / 3 / 4-hop) và theo độ dài câu hỏi (22% → 61% giữa tứ phân vị thấp nhất và cao nhất), nhưng độ dài câu hỏi chỉ dự báo với độ chính xác ~0,6 (≥20 từ: bỏ qua 184 câu, trong đó 77 câu lẽ ra suy luận được với F1 0,67,
+  tiết kiệm 13,5% token). Bỏ qua suy luận theo độ dài **không được thêm**: đổi ~13% token lấy mất suy luận ở 40% số câu bị bỏ qua. Tăng trần lên 640 đã loại ở §6.
 
 ---
 
@@ -872,6 +1277,14 @@ trên bộ công bằng, và đổi reader làm mất khả năng so với mọi
 
 Luôn xem `retrieved_count` trước khi tin một chỉ số @10: cửa sổ 5 đoạn thì
 `precision_at_10` chia cho 5 — nó là P@cửa-sổ, không phải P@10.
+
+### 9.2b Schema gold và sửa recall (2026-11-03)
+
+- Từ schema v3, danh sách truy hồi được khử trùng lặp theo `item_id`/title trước khi tính recall, precision, MAP và nDCG. Vì vậy các metric này luôn nằm trong `[0,1]`; `retrieved_count_raw` và `retrieved_count_unique` cho biết mức trùng.
+- Report cũ được tính lại thành `reports/campaign/reports/*-v3.json`, kèm SHA-256 của report nguồn; không thay đổi observation hay ghi đè artifact gốc.
+- Provenance bắt buộc gồm hash dataset, sample IDs, configuration, prompt và implementation; model/provider/seed/concurrency; reader policy; fairness; `run_validation`.
+- Các p-value trong cùng họ ladder/ablation có thêm Holm correction. Bootstrap ghép cặp vẫn dùng 10.000 mẫu, seed 42.
+- Chi phí HippoRAG index là chi phí offline một lần, báo riêng với chi phí truy vấn. Wall latency chỉ có nghĩa ở concurrency=1; run song song chỉ dùng provider latency.
 
 ### 9.3 Thuật ngữ
 

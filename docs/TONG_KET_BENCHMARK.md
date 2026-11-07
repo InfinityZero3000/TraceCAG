@@ -21,6 +21,8 @@ Gần 3 tuần qua phần lớn công sức dồn vào **B**, vì B dễ đo và
 
 ## 2. Các chỉ số đạt được hiện tại
 
+**Số mới nhất 2026-11-04 (chi tiết `docs/TRACE_CAG.md` §4.13; chờ `gold-readiness-gate`):** F1 0,522 / EM 0,442, 2.006 token/câu (n=500). So với HippoRAG ép kết luận ΔF1 +0,038 [−0,009; +0,084], so với CAG cùng chính sách (tạm n=180) +0,038 [−0,020; +0,098]: **chưa phân biệt được về độ chính xác**, nhưng tốn khoảng 1/3 token mỗi câu và không cần 16,3M token index như HippoRAG. Drift: unsafe acceptance 0/62 có chứng chỉ, 56/62 không chứng chỉ (bộ probe `exploratory`). Các mục dưới là lịch sử ở n=200.
+
 ### 2.1 Phần B — hỏi đáp nhiều bước (MuSiQue, bộ công bằng, 200 câu)
 
 "Bộ công bằng" = đúng 1.000 câu và kho 11.655 đoạn văn của bài HippoRAG 2 (ICML 2025), lấy mẫu 200 câu cố định (seed 42). Mọi nhánh dưới đây
@@ -183,6 +185,12 @@ Vế đầu có số (F1 0,549, +0,076…+0,186). **Vế sau mới ở mức pil
 
 Tổng cộng khoảng **3–4 ngày quota** (chưa tính bước 4), vì mỗi ngày chỉ chạy được ~một phần ba số này (nhớ nhân đôi số token ghi nhận). Sau bước 3 nên **dừng đo**.
 
+### 5.5 Cổng hoàn tất nghiên cứu (cập nhật 2026-11-03)
+
+Trạng thái chuẩn nằm ở web **Research readiness & reruns** và `/api/research-readiness`. Không dùng một report cho headline trước khi `gold-readiness-gate` PASS. Cổng yêu cầu các nhánh headline n=500 có cùng sample hash, lỗi ≤5%, metric truy hồi trong `[0,1]`, đủ provenance schema v3, cost/provider latency đo thật và attempt ledger không vượt quota phiên. `gold-package` là bundle cuối có checksum; trước khi có bundle này, tài liệu chỉ được ghi “đang chờ”, không ghi “gold”.
+
+Lịch còn lại tận dụng index và observation đã trả phí: tính lại offline trước; hoàn thành Hippo retrieval/reader, fair CAG và fair RAG; chỉ chạy lại latency hoặc `final-n500` nếu strict validation kết luận dữ liệu cũ không phục dựng được. Dự kiến khoảng 7,24M token, 3 ngày quota, tối đa 4 ngày nếu phải chạy lại final.
+
 ---
 
 ## 6. Các thuật toán đang sử dụng
@@ -239,3 +247,16 @@ mở rộng 2-hop · OpenIE bằng Ollama (không khả thi) · nhánh dense `bg
 Mục tiêu của TRACE-CAG là **chi phí, tốc độ, độ chính xác**. Về độ chính xác, đường dựng lại đạt **F1 0,549** trên 200 câu MuSiQue công bằng, hơn RAG chuẩn cùng reader **+0,076 đến +0,186**, nhưng **không so thẳng được** với bài báo
 (reader khác, mẫu nhỏ) và tốn khoảng **1,6× token theo số ghi nhận, ≈2,9× nếu tính lần gọi IRCoT**. Về chi phí và tốc độ, mới có pilot cho bộ điều khiển cache (−27% / −73% token, 1735→397 ms) và chưa có số của baseline công bố.
 Phạm vi giữ một luận điểm trên một bộ dữ liệu, cache ở mức gói bằng chứng tối thiểu. Còn lại khoảng 3–4 ngày quota cho độ chính xác (chốt cấu hình, ≥500 câu, bảng đóng góp), cộng gói bằng chứng cache và việc ghi đủ token/độ trễ, rồi dừng đo và viết.
+
+<!-- TRACE_CAG_GOLD:START -->
+## Gold bundle tự động
+
+- Trạng thái: **PASS**; bundle SHA-256 `73c08e57f83519bf7f652da6b594d9823aaf136645f2032e8a959c153c3ffd92`.
+- Sample IDs SHA-256: `c5dbeab7fa0bf174f5e391eeadca30103d7e1b36494796596664012d1a48f628`.
+- Report headline:
+  - `final-n500` → `reports/final-n500-v3.json` (`2e0e094bcc59a262c40d8fd55583386d7a5f119c56d17dbb81642d97efb70609`)
+  - `fair-cag-n500` → `reports/fair-cag-n500.json` (`931cd4eb4d225f9394fcaafbd183301ee2be109e7f52ccfe928b4fa046a0f307`)
+  - `fair-rag-n500` → `reports/fair-rag-n500.json` (`70548329155d3d7433b9296bcebb8c90c45b0e5c7f02b94d75e39395ebda8e21`)
+  - `hippo-reader-n500` → `reports/hippo-reader-n500.json` (`a1931422b154e448218ca907684aefcea846264acc198c6fe36d993386d516db`)
+- Được phép kết luận F1/EM, token/câu và provider latency; wall latency chỉ từ run concurrency=1. Chi phí Hippo index báo riêng.
+<!-- TRACE_CAG_GOLD:END -->

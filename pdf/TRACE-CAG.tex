@@ -83,6 +83,7 @@
 \noindent\small
 Cache-augmented generation (CAG) avoids retrieval at inference time by preloading a small, static knowledge source into a long context. It offers no answer when knowledge, evidence, or user state changes, and it cannot hold a corpus larger than the context window.
 We present \tracecag{}, \emph{Traceable Cache-Augmented Generation}: an application-level controller for grounded generation under state drift in which every cached answer carries an \emph{admissibility certificate} that records the state dimensions and evidence versions it depends on.
+\tracecag{} shares the premise of CAG, that reuse should be the default, but none of its mechanism: nothing is preloaded, no model state is cached, and a request that cannot be served from the cache is answered by retrieval-augmented reconstruction.
 A hard compatibility gate (PCC) and a risk score (\scar{}) route each request to \texttt{reuse}, \texttt{patch}, or \texttt{full} reconstruction; a reverse dependency index evicts exactly the artifacts whose dependency changed; and a patch is accepted only if factual and provenance hashes still match.
 When reconstruction is needed, the system answers multi-hop questions with hybrid retrieval, a cross-encoder, and one corpus-wide IRCoT bridge step, so it does not require the corpus to fit in context.
 
@@ -119,9 +120,9 @@ Existing paradigms address different parts of this problem. \textbf{Cache-Augmen
 
 Throughout the paper, we use learner-language tutoring as a running instantiation because it makes drift concrete: intent, level, progress, and feedback policy can change even when lexical overlap remains high. The framework is state-schema driven, and we use this tutoring setting to motivate the design; the present empirical study, however, relies on public multi-hop QA as a transfer stress test rather than on a tutoring drift benchmark.
 
-We propose \tracecag{}, \emph{Traceable Cache-Augmented Generation}. The name states the design. \emph{Cache-augmented}: generated answers and evidence packages are stored and reused instead of being rebuilt for every request. \emph{Traceable}: each stored artifact carries a certificate that makes every decision to reuse, patch, or evict it explainable and checkable after the fact.
+We propose \tracecag{}, \emph{Traceable Cache-Augmented Generation}. The name states the design. \emph{Cache-augmented}: generated answers and evidence packages are stored and reused instead of being rebuilt for every request. \emph{Traceable}: each stored artifact carries a certificate that makes every decision to reuse, patch, or evict it explainable and checkable after the fact. We use \emph{cache-augmented} for \emph{what} is cached, application-level answers and evidence packages, and not for \emph{how} CAG caches, which is the key-value state of a preloaded context; Section~\ref{sec:cag_relation} states what the two share and where they differ.
 
-The key design is deliberately simple. Each request is a query plus active state. The controller first attempts exact reuse, then searches for a compatible graph-local near hit, and only then reconstructs the answer from the graph and retrieval stack. PCC makes the stop condition explicit: a cached artifact is eligible only if its intent, concept scope, level, freshness, and profile epoch remain compatible with the current request. A risk score then separates reuse, patch, and reconstruction, and a dependency snapshot is rechecked immediately before an artifact is served. Provider-side prompt caching \cite{groq2025promptcaching} is complementary because it operates after prompt assembly; \tracecag{} decides what should be assembled in the first place.
+The key design is deliberately simple. Each request is a query plus active state. The controller first attempts exact reuse, then searches for a compatible graph-local near hit, and only then reconstructs the answer from the graph and retrieval stack. PCC makes the stop condition explicit: a cached artifact is eligible only if its intent, concept scope, level, freshness, and profile epoch remain compatible with the current request. A risk score then separates reuse, patch, and reconstruction, and a dependency snapshot is rechecked immediately before an artifact is served. Provider-side prompt caching \cite{groq2025promptcaching} is complementary because it operates after prompt assembly, and \tracecag{} decides what should be assembled in the first place; it was not active in our runs.
 
 The paper makes four scoped contributions:
 \begin{enumerate}[leftmargin=*]
@@ -132,7 +133,7 @@ The paper makes four scoped contributions:
 \end{enumerate}
 
 \paragraph{What is new.}
-\tracecag{} is not proposed as a new retriever, vector index, or provider-side KV-cache mechanism, and it does not preload or reuse model KV state. Its novelty is the controller boundary: reusable artifacts are organized by graph-local concept state and are admitted only when PCC and \scar{} certify that reuse or bounded patching remains valid under profile, intent, evidence, relation, and policy drift, and every such decision leaves a trace. This positions \tracecag{} between exact caching, which is safe but brittle, and semantic caching, which can be efficient but may over-accept under state changes.
+\tracecag{} is not proposed as a new retriever, vector index, or provider-side KV-cache mechanism, and it does not preload or reuse model KV state; it is not an extension of CAG's mechanism (Section~\ref{sec:cag_relation}). Its novelty is the controller boundary: reusable artifacts are organized by graph-local concept state and are admitted only when PCC and \scar{} certify that reuse or bounded patching remains valid under profile, intent, evidence, relation, and policy drift, and every such decision leaves a trace. This positions \tracecag{} between exact caching, which is safe but brittle, and semantic caching, which can be efficient but may over-accept under state changes.
 
 The remainder of this paper is organized as follows: Section~\ref{sec:concept} defines the concept, the scope, and the method end to end. Section~\ref{sec:related} reviews related work. Section~\ref{sec:architecture} presents the architecture. Section~\ref{sec:algorithms} formalizes the core algorithms. Section~\ref{sec:caching} describes the hierarchical reuse memory and its traceability mechanisms. Section~\ref{sec:implementation} describes the reference instantiation. Section~\ref{sec:experiments} reports the evaluation. Section~\ref{sec:analysis} provides additional analysis and Section~\ref{sec:conclusion} concludes.
 
@@ -147,12 +148,17 @@ The remainder of this paper is organized as follows: Section~\ref{sec:concept} d
 \tracecag{} stands for \textbf{Traceable Cache-Augmented Generation}. A \emph{traceable cache} is a cache in which every artifact $m$ carries a certificate $\kappa(m)$ listing (i) the state dimensions under which $m$ is valid, (ii) the dependency set $\mathcal{K}(m)=\{(k,v)\}$ of keys and versions that $m$ was built from, (iii) the slots that may be patched, and (iv) hashes of its factual and provenance content. Three questions can then be answered at any time: \emph{why} an answer was served (which dimensions matched and what the risk score was), \emph{what} it depends on, and \emph{which} artifacts must be evicted when one dependency changes.
 
 \subsection{Relation to CAG}
+\label{sec:cag_relation}
 
-CAG as proposed by Chan et al.\ \cite{chan2024cag} preloads a whole knowledge source into a long context, caches the resulting model state, and performs no retrieval at inference time. It is designed for knowledge that is small enough to fit and that does not change. \tracecag{} keeps CAG's view that reuse should be the default, but changes what is cached, when it may be reused, and what happens when it may not.
+\paragraph{Statement.} \tracecag{} is not derived from CAG's mechanism and is not an extension of it. CAG as proposed by Chan et al.\ \cite{chan2024cag} preloads a whole knowledge source into a long context, caches the resulting model state (the key-value cache), and performs no retrieval at inference time; it is designed for knowledge that is small enough to fit and that does not change. \tracecag{} preloads nothing, caches no model state, and answers a request that cannot be served from its cache by retrieval-augmented reconstruction. The word \emph{cache-augmented} in its name refers to what is cached (generated answers and evidence packages, at the application level), not to how CAG caches.
+
+\paragraph{What they share.} Two things, both at the level of intent and not of mechanism. First, the premise that reuse should be the default: work that has already been done is not repeated while it can be shown to still apply. Second, the objective that follows from it, lower cost and latency for requests over the same knowledge. Both designs also have to say when a stored result stops being valid; CAG leaves that to recomputing its cache, and \tracecag{} answers it with a certificate (Table~\ref{tab:cag_vs_trace}).
+
+\paragraph{Where they differ.} Table~\ref{tab:cag_vs_trace} lists the differences. The two that matter most for reading the results are the last two rows: where accuracy comes from, and where savings come from.
 
 \begin{table}[h]
 \centering
-\caption{CAG and \tracecag{}. The CAG column paraphrases the setting of \cite{chan2024cag}; the \tracecag{} column describes this implementation.}
+\caption{Differences between CAG and \tracecag{}. The CAG column paraphrases the setting of \cite{chan2024cag}; the \tracecag{} column describes this implementation.}
 \label{tab:cag_vs_trace}
 {\scriptsize
 \setlength{\tabcolsep}{3pt}
@@ -161,14 +167,20 @@ CAG as proposed by Chan et al.\ \cite{chan2024cag} preloads a whole knowledge so
  & \textbf{CAG} & \textbf{\tracecag{}} \\
 \midrule
 Knowledge & small, static, fits the context window & any size; retrieved on reconstruction (the MuSiQue corpus is about 1.2M tokens) \\
-At inference & no retrieval; answer from the preloaded context & gate decision first; retrieval only when reuse is not certified \\
-What is cached & model KV state of the preloaded knowledge & generated answers and evidence packages (application level; no KV state) \\
+Preloading & the whole source is loaded once into the context & nothing is preloaded \\
+Retrieval at inference & none & on every request that is not certified for reuse; a first-time request always retrieves \\
+What is cached & model (KV) state of the preloaded knowledge & generated answers and evidence packages (application level; no KV state) \\
+Provider requirement & control of the model state: a self-hosted model, or an API that exposes the KV cache & any chat API; provider-side prompt caching is complementary and was not active in our runs (the provider reported zero cached tokens) \\
 When knowledge or state changes & recompute the cache & verify the certificate, evict only dependents, patch or rebuild \\
 Why a hit is trusted & the context holds all knowledge & PCC hard gate, \scar{} risk, dependency snapshot recheck \\
+Source of accuracy & the preloaded context & the reconstruction path (hybrid retrieval, cross-encoder, IRCoT bridge, reader policy), which does not depend on the cache \\
+Source of savings & no retrieval or encoding at query time & skipping the whole pipeline on a certified hit; none on a first-time request \\
 \bottomrule
 \end{tabularx}
 }
 \end{table}
+
+\paragraph{Consequence for the evaluation.} The two jobs of the system are measured separately and must not be conflated. Accuracy (F1 and EM) comes from the reconstruction path, a retrieval-augmented pipeline, and every accuracy result in Section~\ref{sec:experiments} was obtained with the cache disabled: it says nothing about CAG or about caching. Cost and speed gains come from the reuse controller and appear only on repeated or paraphrased requests; a first-time request costs more than plain RAG, not less. The nearest runnable CAG arm reads the 50 retrieved passages in one context; it is a retrieval hybrid that the CAG paper lists as future work, and we do not call it CAG.
 
 \subsection{Problem and Scope}
 
@@ -186,7 +198,7 @@ The objectives are three, and they are reported together: \emph{cost} (tokens pe
 \toprule
 \textbf{Claimed (with evidence in Section~\ref{sec:experiments})} & \textbf{Not claimed} \\
 \midrule
-Certified reuse controller: PCC, \scar{}, certificate, targeted invalidation, patch postconditions & a new retriever, vector index, or KV-cache mechanism \\
+Certified reuse controller: PCC, \scar{}, certificate, targeted invalidation, patch postconditions & a new retriever, vector index, or KV-cache mechanism; a derivation or extension of CAG's preloading mechanism \\
 Multi-hop reconstruction path on one dataset (MuSiQue pooled corpus, 1{,}000 questions) with one reader & results on HotpotQA or 2WikiMultihopQA under the fair protocol \\
 Gain over a published standard-RAG recipe rebuilt with the same reader, same retriever & exceeding published MuSiQue numbers, whose readers and settings differ \\
 Reuse safety on labeled drift probes and L1 serving on paraphrase clusters (pilots) & safety of L1 in deployment; learned thresholds \\
@@ -259,7 +271,7 @@ Reconstruction & hybrid retrieval, one IRCoT bridge step, reader & \ref{sec:mult
 RAG \cite{lewis2020rag} grounds generation by retrieving external evidence at query time, and remains the baseline pattern behind most graph and corrective retrieval systems. \tracecag{} keeps the grounded-generation objective but moves one decision earlier: before reconstructing evidence for every request, the controller asks whether a prior state-compatible artifact can be reused safely.
 
 \textbf{Cache-Augmented Generation.}
-Chan et al.\ \cite{chan2024cag} preload the whole knowledge source into a long context, cache the resulting model state, and skip retrieval at inference time; the approach targets knowledge that is small enough to fit and does not change. CAG does not specify how reusable units should be reorganized or invalidated when user state or evidence drifts across requests, and a corpus larger than the context window is outside its regime. \tracecag{} adopts the CAG perspective that reuse should be the default, then adds PCC-based admissibility, a graph-local near-hit layer, and a certificate that makes each reuse decision traceable.
+Chan et al.\ \cite{chan2024cag} preload the whole knowledge source into a long context, cache the resulting model state, and skip retrieval at inference time; the approach targets knowledge that is small enough to fit and does not change. CAG does not specify how reusable units should be reorganized or invalidated when user state or evidence drifts across requests, and a corpus larger than the context window is outside its regime. \tracecag{} shares the CAG premise that reuse should be the default but not its mechanism (Section~\ref{sec:cag_relation}): it caches application-level answers and evidence packages instead of model state, still retrieves whenever reuse is not certified, and adds PCC-based admissibility, a graph-local near-hit layer, and a certificate that makes each reuse decision traceable.
 
 \textbf{Semantic, verified, and stateful caching.}
 Semantic prompt caches reuse responses for embedding-similar prompts, but fixed similarity thresholds can create a hit-rate versus correctness trade-off. vCache \cite{schroeder2026vcache} addresses this by learning per-prompt thresholds with user-defined error bounds. ContextCache \cite{yan2025contextcache} adds dialogue-history awareness for multi-turn queries, and TVCACHE \cite{kumar2026tvcache} shows that cache hits for tool-using agents are valid only when the underlying state induced by prior actions matches. KVShare \cite{yang2025kvshare} studies cross-request KV-cache reuse with selective recomputation. Recent RAG-specific cache work also caches contextual summaries \cite{couturier2025semanticcache} or KGQA retrieval plans and examples \cite{sun2026cacherag}. These systems motivate the same safety concern as \tracecag{}, but they do not use graph-local concept neighborhoods and profile state as the primary admissibility scope for grounded-generation reuse.
@@ -560,7 +572,7 @@ The cache gate is the first decision point after cheap feature extraction. It de
 \end{algorithmic}
 \end{algorithm}
 
-\paragraph{Algorithmic interpretation.} Algorithm~\ref{alg:cache_gate} preserves the CAG fast path and adds one decision before reconstruction. Steps 1--3 return a safe exact hit. Steps 4--10 search a graph-local bucket for a compatible near hit. The best candidate is selected by expected reuse loss rather than similarity alone. If no candidate passes the hard gate or if the expected reuse loss exceeds reconstruction cost, the request falls back to L2. The controller therefore makes reuse a state-aware routing decision rather than a cache lookup side effect.
+\paragraph{Algorithmic interpretation.} Algorithm~\ref{alg:cache_gate} keeps the exact-reuse fast path of any cache and adds one decision before reconstruction. Steps 1--3 return a safe exact hit. Steps 4--10 search a graph-local bucket for a compatible near hit. The best candidate is selected by expected reuse loss rather than similarity alone. If no candidate passes the hard gate or if the expected reuse loss exceeds reconstruction cost, the request falls back to L2. The controller therefore makes reuse a state-aware routing decision rather than a cache lookup side effect.
 
 Operationally, the TRACE Gate asks three questions in order: first, is there a safe exact hit; second, is there a nearby hit whose hard constraints pass and whose expected reuse loss is below L2; and third, must the system pay for full reconstruction.
 
@@ -981,7 +993,7 @@ The implemented system contains hooks for the three routing branches: L0 exact r
 \section{Evaluation Protocol and Results}
 \label{sec:experiments}
 
-We evaluate two things. First, the reconstruction path (Section~\ref{sec:multihop}) on the MuSiQue corpus released with HippoRAG~2, against a standard-RAG recipe rebuilt with the same reader. Second, the reuse controller on labeled drift probes, on paraphrase clusters, and on repeated questions. The first is measured at $n{=}200$ with paired statistics. The second consists of pilots, and we say so wherever a number appears. Earlier pilot runs on HotpotQA, 2WikiMultihopQA and an earlier MuSiQue split were measured with a harness that later turned out to be defective (Section~\ref{sec:threats}); they are not reported here.
+We evaluate two things. First, the reconstruction path (Section~\ref{sec:multihop}) on the MuSiQue corpus released with HippoRAG~2, against a standard-RAG recipe rebuilt with the same reader. Second, the reuse controller on labeled drift probes, on paraphrase clusters, and on repeated questions. The first runs with the cache disabled, so it measures a retrieval-augmented pipeline and contains no cache effect, and it is measured at $n{=}200$ with paired statistics. The second consists of pilots, and we say so wherever a number appears. Earlier pilot runs on HotpotQA, 2WikiMultihopQA and an earlier MuSiQue split were measured with a harness that later turned out to be defective (Section~\ref{sec:threats}); they are not reported here.
 
 \subsection{Dataset, Metrics and Fairness Rules}
 
@@ -1281,7 +1293,8 @@ This agrees with prior work. Self-RAG and CRAG add explicit retrieval judgment a
   \item \textbf{Evidence scale}: the reconstruction result is $n{=}200$ on one dataset with one reader, and the gain is a bundle of four changes. The planned steps are a per-block contribution table and a final run of at least 500 questions with matching baselines.
   \item \textbf{Missing evidence}: 67\% of wrong answers lack the answer in context and 4-hop questions are the hardest; more rounds did not help, and a smaller bridge size is the next measurement.
   \item \textbf{Cache evidence}: drift probes and L1 serving are pilots. A calibration and test split of drift probes, a CAG-style baseline on the fair split, and a measurement of saved tokens on a repeated workload are required before the reuse claims can be made at the same strength as the reconstruction claims.
-  \item \textbf{Cold start}: first requests still pay the full reconstruction cost, and L1 replays earlier errors across a cluster.
+  \item \textbf{Relation to CAG}: \tracecag{} is not derived from CAG's mechanism and is not compared with a preloaded-KV CAG (Section~\ref{sec:cag_relation}); the nearest runnable arm is a retrieval hybrid. A variant that is genuinely derived from CAG, for example preloading the evidence package of a known concept cluster behind a provider-cached prefix, needs a serving stack that exposes prefix or KV caching, which the present provider does not.
+  \item \textbf{Cold start}: first requests still pay the full reconstruction cost, which is higher than plain RAG, and L1 replays earlier errors across a cluster.
   \item \textbf{Cache staleness}: profile evolution can invalidate cached responses if TTLs and profile epochs are not updated carefully.
   \item \textbf{KG coverage}: missing or coarse graph concepts reduce L1 bucket quality, and the graph does not take part in the benchmark ranking.
 \end{enumerate}
@@ -1292,7 +1305,7 @@ This agrees with prior work. Self-RAG and CRAG add explicit retrieval judgment a
 \section{Conclusion and Future Work}
 \label{sec:conclusion}
 
-We presented \tracecag{}, Traceable Cache-Augmented Generation: a controller in which every cached answer carries a certificate, and reuse, patching and eviction are decided by a hard compatibility gate, a risk score, a dependency snapshot and patch postconditions. Compared with CAG, it does not require the knowledge to fit in a context window or to stay unchanged, and each decision can be traced after the fact.
+We presented \tracecag{}, Traceable Cache-Augmented Generation: a controller in which every cached answer carries a certificate, and reuse, patching and eviction are decided by a hard compatibility gate, a risk score, a dependency snapshot and patch postconditions. It shares the CAG premise that reuse should be the default but none of its mechanism: nothing is preloaded and no model state is cached. Compared with CAG, it does not require the knowledge to fit in a context window or to stay unchanged, and each decision can be traced after the fact.
 
 On the MuSiQue corpus of HippoRAG~2 with one reader, the reconstruction path reaches F1 0.549 ($n{=}200$) and, against a published standard-RAG recipe rebuilt with the same reader and retriever, adds $+0.076$ to $+0.186$ F1 depending on how unfinished answers are handled; the rebuilt Contriever baseline reproduces the published recall@5. The gain is a bundle and the system still fails mostly through missing evidence. The reuse controller showed no unsafe acceptance on labeled drift probes and served 75\% of paraphrase clusters from L1 at unchanged EM, both at pilot scale. We make no claim to exceed published MuSiQue numbers and report no preloaded-KV CAG baseline.
 
