@@ -33,6 +33,8 @@ class AIServiceRuntime:
         evidence_mode: str,
         is_warm: bool,
     ) -> RunObservation:
+        if mode.task != "qa":
+            raise ValueError(f"{mode.name} is a {mode.task} arm: use run_tutor")
         metadata = {
             "_benchmark_mode": mode.name,
             "_benchmark_ranker": mode.ranker,
@@ -84,6 +86,14 @@ class AIServiceRuntime:
             learner_profile={"level": str(sample.metadata.get("benchmark_level") or "B1")},
             is_warm=is_warm,
         )
+
+    async def run_tutor(self, row: dict, mode: ModeSpec, *, session_id: str, generation_policy: str, reader: str, markers: dict) -> RunObservation:
+        """One tutor turn (`benchmark_task=None`, the product path) for the W&I+LOCNESS row; see runtime/tutor.py."""
+        if mode.task != "tutor":
+            raise ValueError(f"{mode.name} is a {mode.task} arm: use run_public_qa")
+        from .tutor import run_turn
+
+        return await run_turn(self.pipeline, row, mode, session_id=session_id, generation_policy=generation_policy, reader=reader, markers=markers)
 
     def _retrieve_shortlist(self, sample: PublicQASample, mode: ModeSpec) -> list[dict]:
         """Top-`shortlist` passages for this question, by the arm's retriever.

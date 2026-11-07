@@ -1,0 +1,140 @@
+{
+  "schema_version": 1,
+  "frozen_at": "2026-11-06",
+  "protocol": "docs/TRACE_CAG.md 5.7.9",
+  "note": "Written before any line of the fix and before any simulation run. Train split only; dev is never read. No LLM, no network.",
+  "flag": {
+    "name": "LEARNER_OBSERVATION_DIAGNOSED_ONLY",
+    "location": "ai-service/api/core/config.py",
+    "default": false,
+    "policy_version_token": false
+  },
+  "rules": {
+    "old": {
+      "concepts": "dedupe(linked_concepts + kg_seed_concepts + diagnosis_root_causes)[:60]",
+      "errors_key": "diagnosis_errors",
+      "outcome": "incorrect if errors else correct",
+      "confidence": {
+        "errors": 0.8,
+        "clean": 0.6
+      },
+      "anchor": "first observation carries skill/score/difficulty_level",
+      "call_shapes": {
+        "raw": "stream_lexi_chat (lexi_chat_service.py:1202), stream_tracecag_topic_message (topic_chat_service.py:429): keys kg_seed_concepts, diagnosis_errors, diagnosis_root_causes",
+        "formatted": "run_lexi_pipeline (lexi_chat_service.py:799), /chat/messages (routes/chat.py:354), topic non-stream (routes/topic_chat.py:497): graph.py _format_response, keys linked_concepts (= kg_seed_concepts), corrections, weak_concepts; no diagnosis_errors, so errors is always [] on this shape"
+      }
+    },
+    "new": {
+      "sentinel": "skill:{skill}",
+      "sentinel_only_when_skill": true,
+      "concepts": "dedupe(([sentinel] if skill else []) + root_causes)[:60]",
+      "root_cause_outcome": "incorrect",
+      "root_cause_confidence": 0.8,
+      "sentinel_outcome": "incorrect if errors else correct",
+      "sentinel_confidence": {
+        "errors": 0.8,
+        "clean": 0.6
+      },
+      "payload_every_observation": {
+        "error_count": "len(errors)"
+      },
+      "payload_sentinel_only": [
+        "skill",
+        "score",
+        "difficulty_level"
+      ],
+      "score": "max(0, 100 - 25 * min(len(errors), 4))",
+      "never_sent": [
+        "linked_concepts",
+        "kg_seed_concepts"
+      ],
+      "graph_existence_filter": false,
+      "shape_rule": {
+        "raw": "'diagnosis_errors' in trace_result -> errors = diagnosis_errors, root_causes = diagnosis_root_causes",
+        "formatted": "else 'corrections' in trace_result -> errors = corrections, root_causes = weak_concepts",
+        "neither": "no observations at all, sentinel included (an ungraded turn is not evidence)"
+      },
+      "format_response_changed": false,
+      "shape_independent": "the same graph state yields the same observation list (event ids included) on both shapes"
+    }
+  },
+  "simulation": {
+    "splits_manifest": "benchmark/data/wi_locness_dataset.json",
+    "split": "train",
+    "error_prefix": 1000,
+    "clean_prefix": 500,
+    "graph": "kg-filtered-20261106.db",
+    "seed_arm": "t1_full",
+    "seed_function": "api.services.trace_cag.nodes_v2.collect_seed_concepts(kg, text, simulated_level, ('semantic','keyword','regex'))",
+    "trace_result_shape": "both: raw = the state dict below; formatted = TraceCAGPipeline._format_response(object.__new__(TraceCAGPipeline), raw) (the real projection, not a hand-built dict)",
+    "skill": "writing",
+    "difficulty_level": "row.simulated_level",
+    "diagnosis_scenarios": {
+      "D_oracle": {
+        "primary": true,
+        "errors": "one entry per usable mapped edit of the row; [] for clean rows",
+        "root_causes": "for each label in row.gold_labels order: label.accept[0]; deduplicated"
+      },
+      "D_norc": {
+        "primary": false,
+        "errors": "as D_oracle",
+        "root_causes": "[]"
+      }
+    },
+    "learners": {
+      "per_level": 100,
+      "levels": [
+        "A",
+        "B",
+        "C"
+      ],
+      "learner_level": "levels[j % 3] for j in 0..299",
+      "turns_K": 50,
+      "error_turn_probability_q": {
+        "primary": 0.6667,
+        "sensitivity": 0.3333
+      },
+      "rng": "random.Random(f'5.7.9:{q}:{j}')",
+      "draw": "err_seq = rng.sample(error_pool[level], K); clean_seq = rng.sample(clean_pool[level], K); each turn: error if rng.random() < q, take next unused item of that sequence",
+      "pools": "error_pool[level] = rows of the error prefix with that level; clean_pool likewise from the clean prefix",
+      "schedule": "t0 = 2026-01-01T00:00:00Z; turn t observed_at = t0 + (t // 10) days + (t % 10) * 2 minutes",
+      "initial_state": "backend LearnerStateSnapshot() defaults (equal to a new LearnerConceptState row)",
+      "update": "backend app.services.learner_state.evolve_state, applied per observation in list order, now = observed_at",
+      "backend_import_stub": {
+        "SECRET_KEY": "x",
+        "DATABASE_URL": "postgresql+asyncpg://stub/stub"
+      },
+      "due_check_at": "observed_at of turn K-1 plus 1 day"
+    },
+    "thresholds": {
+      "struggling": "mastery_probability < 0.55 and error_count >= 2 (generate.py)",
+      "weak": "mastery_probability < 0.5 (traversal boosts weight iff m < 0.5)",
+      "strong": "mastery_probability > 0.5 (traversal lowers weight iff m > 0.5)"
+    },
+    "exclude_from_concept_metrics": "concept ids starting with 'skill:'",
+    "bootstrap": {
+      "resamples": 10000,
+      "seed": 42,
+      "function": "benchmark/tracecag_bench/reporting/paired.py::_bootstrap",
+      "unit_sentence_metrics": "sentence",
+      "unit_trajectory_metrics": "learner"
+    },
+    "decision": {
+      "material_defect": {
+        "raw": "old-rule false_struggling (D_oracle, q primary, raw shape) 95% CI lower bound >= 1.0 per learner",
+        "formatted": "old-rule false_strong (D_oracle, q primary, formatted shape) 95% CI lower bound >= 1.0 per learner"
+      },
+      "more_wrong_than_right": "old-rule attr_precision (D_oracle) 95% CI upper bound < 0.5",
+      "invariants_new_rule": [
+        "no incorrect observation on any id outside root_causes",
+        "attr_precision == 1 and attr_recall == 1 on every error sentence under D_oracle",
+        "zero non-sentinel observations under D_norc and on every clean sentence",
+        "exactly one sentinel per turn; its skill/score/difficulty_level equal the old anchor payload for the same input",
+        "false_struggling == 0, false_weak == 0, false_strong == 0, non_gold_rows == 0 on every learner",
+        "raw and formatted shapes give identical observation lists for every sentence"
+      ],
+      "multiplicity": "descriptive claims about the old rule, each read on its own 95% CI; no hypothesis test, no Holm"
+    },
+    "raw_state": "{user_input: row.text, kg_seed_concepts: seeds, diagnosis_errors: [{span, type, correction, explanation: ''} per error], diagnosis_root_causes: rc}"
+  }
+}

@@ -81,6 +81,16 @@ class TestWindowSize:
         assert result["recall_at_5"] == 0.0
         assert result["retrieved_count"] == 0.0
 
+    def test_duplicate_passages_do_not_make_recall_exceed_one(self):
+        trace = [doc("A"), {"item_id": "a#2", "title": "A", "text": "second paragraph"},
+                 doc("B"), {"item_id": "b#2", "title": "B", "text": "second paragraph"}, doc("X")]
+        result = retrieval_metrics(trace, ("A", "B"))
+        assert result["recall_at_5"] == 1.0
+        assert result["recall_at_10"] == 1.0
+        assert result["retrieved_count_raw"] == 5.0
+        assert result["retrieved_count_unique"] == result["retrieved_count"] == 3.0
+        assert all(0.0 <= value <= 1.0 for key, value in result.items() if key.startswith(("recall_", "precision_", "map_", "ndcg_")))
+
 
 class TestRankMetrics:
     def test_mrr_uses_the_first_relevant_rank(self):

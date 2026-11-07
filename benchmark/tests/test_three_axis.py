@@ -135,6 +135,7 @@ def test_paraphrases_sharing_a_sample_id_are_all_kept_in_pairing_and_merging():
             for m, ans in (("a", "paris"), ("a", "rome"), ("a", "paris"), ("a", "rome"),
                            ("b", "paris"), ("b", "paris"), ("b", "paris"), ("b", "paris"))]
     deltas = paired.paired_deltas(rows, {"baseline": "a", "comparisons": [{"from": "a", "to": "b", "varying": {"x": [0, 1]}, "attributable": True}]})
+    assert deltas[0]["p_value_holm"] == deltas[0]["p_value"] and deltas[0]["multiple_testing"] == "holm_family_1"
     assert deltas[0]["n"] == 4 and abs(deltas[0]["mean_delta"] - 0.5) < 1e-9
     merged, _, _ = ta.merge_reports([{"observations": rows}, {"observations": rows}])
     assert len(merged) == 8                      # each paraphrase once, the duplicate report dropped

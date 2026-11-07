@@ -1,0 +1,295 @@
+{
+  "schema_version": 1,
+  "frozen_at": "2026-11-06",
+  "source": "api/services/trace_cag/nodes_v2.py: GRAMMAR_SEED_PATTERNS",
+  "source_rules_sha256": "708ea58f538cdd5af2d6d38fe0b2ab2bae46df52dc4a2230cd18eca8be5b2d3c",
+  "class_definition": {
+    "error_rule": "Written to catch an incorrect form. A firing on a clean sentence counts as a false alarm, even when the pattern can also match correct English.",
+    "presence_rule": "Fires because a structure or topic is present. A firing on a clean sentence is not a false alarm."
+  },
+  "counts": {
+    "total": 42,
+    "error_rule": 27,
+    "presence_rule": 15
+  },
+  "rules": [
+    {
+      "id": "R01",
+      "pattern": "\\bi goes\\b",
+      "target": "concept:grammar.subject_verb_agreement",
+      "class": "error_rule"
+    },
+    {
+      "id": "R02",
+      "pattern": "\\b(you|we|they)\\s+goes\\b",
+      "target": "concept:grammar.subject_verb_agreement",
+      "class": "error_rule"
+    },
+    {
+      "id": "R03",
+      "pattern": "\\bhe go\\b|\\bshe go\\b|\\bit go\\b",
+      "target": "concept:grammar.third_person_s",
+      "class": "error_rule",
+      "note": "Also matches correct English: 'did he go'."
+    },
+    {
+      "id": "R04",
+      "pattern": "\\bhe don't\\b|\\bshe don't\\b|\\bit don't\\b",
+      "target": "concept:grammar.third_person_s",
+      "class": "error_rule"
+    },
+    {
+      "id": "R05",
+      "pattern": "\\byesterday\\b.*\\b(go|want|need|come|eat|buy|see)\\b",
+      "target": "concept:grammar.past_time_markers",
+      "class": "error_rule",
+      "note": "Also matches correct English: 'yesterday I did not go'."
+    },
+    {
+      "id": "R06",
+      "pattern": "\\blast (week|night|month|year).*\\b(go|have|is|are)\\b",
+      "target": "concept:grammar.past_simple",
+      "class": "error_rule",
+      "note": "Also matches correct English: 'last year was ... is'."
+    },
+    {
+      "id": "R07",
+      "pattern": "\\bhave went\\b|\\bhas went\\b|\\bhave came\\b|\\bhas came\\b",
+      "target": "concept:grammar.present_perfect",
+      "class": "error_rule"
+    },
+    {
+      "id": "R08",
+      "pattern": "\\bdid.*\\b(went|came|saw|ate|ran|made|took)\\b",
+      "target": "concept:grammar.past_simple",
+      "class": "error_rule"
+    },
+    {
+      "id": "R09",
+      "pattern": "\\bmore better\\b|\\bmore worse\\b|\\bmore faster\\b",
+      "target": "concept:grammar.comparatives",
+      "class": "error_rule"
+    },
+    {
+      "id": "R10",
+      "pattern": "\\bthe most best\\b|\\bthe most biggest\\b|\\bmore than more\\b",
+      "target": "concept:grammar.superlatives",
+      "class": "error_rule"
+    },
+    {
+      "id": "R11",
+      "pattern": "\\ba apple\\b|\\ba elephant\\b|\\ba hour\\b|\\ba umbrella\\b",
+      "target": "concept:grammar.articles_a_an",
+      "class": "error_rule"
+    },
+    {
+      "id": "R12",
+      "pattern": "\\bgo to school\\b|\\bgo to hospital\\b|\\bgo to market\\b",
+      "target": "concept:error.article_omission",
+      "class": "error_rule",
+      "note": "Also matches correct English: 'go to school' is correct. Kept as error_rule because the target is an error concept, so its clean-sentence firings must count against it."
+    },
+    {
+      "id": "R13",
+      "pattern": "\\bgo to home\\b|\\barrived to\\b|\\bmarried with\\b|\\blisten\\s+music\\b",
+      "target": "concept:error.preposition_confusion",
+      "class": "error_rule"
+    },
+    {
+      "id": "R14",
+      "pattern": "\\bdepend of\\b|\\binterested of\\b|\\bat monday\\b|\\bin the night\\b|\\bon the morning\\b",
+      "target": "concept:error.preposition_confusion",
+      "class": "error_rule",
+      "note": "Also matches correct English: 'in the night' is marginal."
+    },
+    {
+      "id": "R15",
+      "pattern": "\\bI very (like|love|enjoy|want|hate)\\b",
+      "target": "concept:error.word_order_svo",
+      "class": "error_rule"
+    },
+    {
+      "id": "R16",
+      "pattern": "\\balways I\\b|\\bnever I\\b|\\busually I\\b|\\bsometimes I (go|eat|like)\\b",
+      "target": "concept:grammar.adverbs_frequency",
+      "class": "error_rule",
+      "note": "Also matches correct English: 'sometimes I go' is correct."
+    },
+    {
+      "id": "R17",
+      "pattern": "\\bcan to\\b|\\bshould to\\b|\\bmust to\\b|\\bwill to\\b|\\bwould to\\b",
+      "target": "concept:grammar.modal_can_could",
+      "class": "error_rule",
+      "note": "Also matches correct English: 'the will to live'."
+    },
+    {
+      "id": "R18",
+      "pattern": "\\bcan could\\b|\\bshould must\\b",
+      "target": "concept:grammar.modal_must_should",
+      "class": "error_rule"
+    },
+    {
+      "id": "R19",
+      "pattern": "\\bI am go\\b|\\bhe is eat\\b|\\bshe is sleep\\b|\\bwe are go\\b",
+      "target": "concept:grammar.present_continuous",
+      "class": "error_rule"
+    },
+    {
+      "id": "R20",
+      "pattern": "\\b(am|is|are)\\s+\\w+(?<!ing)\\s+(now|currently|at the moment)\\b",
+      "target": "concept:grammar.present_continuous",
+      "class": "error_rule",
+      "note": "Also matches correct English: 'I am happy now'."
+    },
+    {
+      "id": "R21",
+      "pattern": "\\bhave been (working|studying|living|waiting|doing|learning)\\b",
+      "target": "concept:grammar.present_perfect_continuous",
+      "class": "presence_rule",
+      "note": "Matches a well-formed present perfect continuous."
+    },
+    {
+      "id": "R22",
+      "pattern": "\\benjoy to\\b|\\bfinish to\\b|\\bavoid to\\b|\\bkeep to\\b|\\bconsider to\\b",
+      "target": "concept:grammar.gerund_infinitive",
+      "class": "error_rule",
+      "note": "Also matches correct English: 'keep to the plan'."
+    },
+    {
+      "id": "R23",
+      "pattern": "\\bwant (going|eating|sleeping|coming)\\b|\\bneed (going|coming)\\b",
+      "target": "concept:grammar.gerund_infinitive",
+      "class": "error_rule"
+    },
+    {
+      "id": "R24",
+      "pattern": "\\byou like\\?\\s*$|\\bhe like\\?\\s*$|\\bshe like\\?\\s*$|\\byou know\\?\\s*$",
+      "target": "concept:error.missing_auxiliary",
+      "class": "error_rule"
+    },
+    {
+      "id": "R25",
+      "pattern": "\\bif.*\\bwill come\\b|\\bif.*\\bwill be\\b|\\bif.*\\bwill go\\b",
+      "target": "concept:grammar.conditionals_first",
+      "class": "error_rule",
+      "note": "Also matches correct English: 'if he comes, it will be fine'."
+    },
+    {
+      "id": "R26",
+      "pattern": "\\bif (I|he|she) would\\b",
+      "target": "concept:grammar.conditionals_second",
+      "class": "error_rule"
+    },
+    {
+      "id": "R27",
+      "pattern": "\\bif (I|he|she) had\\b.*\\bwould have\\b",
+      "target": "concept:grammar.conditionals_third",
+      "class": "presence_rule",
+      "note": "Matches a well-formed third conditional."
+    },
+    {
+      "id": "R28",
+      "pattern": "\\bi wish (I|he|she|we|they)\\b|\\bif only\\b|\\bi'd rather\\b|\\bwould rather\\b",
+      "target": "concept:grammar.wish_regret",
+      "class": "presence_rule",
+      "note": "Structure present; no error implied."
+    },
+    {
+      "id": "R29",
+      "pattern": "\\bshould have\\b|\\bcould have\\b|\\bwould have\\b",
+      "target": "concept:grammar.wish_regret",
+      "class": "presence_rule",
+      "note": "Structure present; no error implied."
+    },
+    {
+      "id": "R30",
+      "pattern": "\\bsaid that\\b|\\btold (me|him|her|us|them) that\\b",
+      "target": "concept:grammar.reported_speech",
+      "class": "presence_rule",
+      "note": "Structure present; no error implied."
+    },
+    {
+      "id": "R31",
+      "pattern": "\\btell to me\\b|\\bsay to me\\b|\\bhe say\\b|\\bshe say\\b",
+      "target": "concept:error.tell_say_confusion",
+      "class": "error_rule",
+      "note": "Also matches correct English: 'say to me'."
+    },
+    {
+      "id": "R32",
+      "pattern": "\\bmake homework\\b|\\bmake exercise\\b|\\bdo friends\\b|\\bdo a photo\\b",
+      "target": "concept:error.make_do_confusion",
+      "class": "error_rule"
+    },
+    {
+      "id": "R33",
+      "pattern": "\\b(what|where|when|who|why|how)\\s+(do|does|is|are|was|were|did|have|has)\\b",
+      "target": "concept:grammar.question_words",
+      "class": "presence_rule",
+      "note": "Structure present; no error implied."
+    },
+    {
+      "id": "R34",
+      "pattern": "\\b(this|that|these|those)\\s+\\w+\\b",
+      "target": "concept:grammar.demonstratives",
+      "class": "presence_rule",
+      "note": "Fires on any demonstrative plus a word."
+    },
+    {
+      "id": "R35",
+      "pattern": "\\bthere\\s+(is|are|was|were)\\b",
+      "target": "concept:grammar.there_is_are",
+      "class": "presence_rule",
+      "note": "Structure present; no error implied."
+    },
+    {
+      "id": "R36",
+      "pattern": "\\b\\w+'s\\s+\\w+\\b",
+      "target": "concept:grammar.possessive_s",
+      "class": "presence_rule",
+      "note": "Also fires on contractions such as \"it's good\"."
+    },
+    {
+      "id": "R37",
+      "pattern": "\\b(give up|look up|pick up|put off|run out|figure out|turn on|turn off|break down|come across)\\b",
+      "target": "concept:grammar.phrasal_verbs_common",
+      "class": "presence_rule",
+      "note": "Structure present; no error implied."
+    },
+    {
+      "id": "R38",
+      "pattern": "\\b(social media|instagram|tiktok|facebook|twitter|post|hashtag|viral|trending)\\b",
+      "target": "concept:vocab.social_media",
+      "class": "presence_rule",
+      "note": "Topic word; no error implied."
+    },
+    {
+      "id": "R39",
+      "pattern": "\\b(bus|train|metro|subway|taxi|flight|commute|station|platform)\\b",
+      "target": "concept:vocab.transport",
+      "class": "presence_rule",
+      "note": "Topic word; no error implied."
+    },
+    {
+      "id": "R40",
+      "pattern": "\\b(happy|sad|angry|excited|nervous|scared|worried|proud|embarrassed|lonely)\\b",
+      "target": "concept:vocab.emotions_feelings",
+      "class": "presence_rule",
+      "note": "Topic word; no error implied."
+    },
+    {
+      "id": "R41",
+      "pattern": "\\b(job interview|cv|resume|cover letter|salary|hired|applicant)\\b",
+      "target": "concept:conversation.job_interview",
+      "class": "presence_rule",
+      "note": "Topic word; no error implied."
+    },
+    {
+      "id": "R42",
+      "pattern": "\\b(culture|tradition|custom|festival|etiquette|ceremony|heritage)\\b",
+      "target": "concept:vocab.culture_customs",
+      "class": "presence_rule",
+      "note": "Topic word; no error implied."
+    }
+  ]
+}

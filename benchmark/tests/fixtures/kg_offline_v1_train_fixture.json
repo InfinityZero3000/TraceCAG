@@ -1,0 +1,1857 @@
+{
+ "fidelity": {
+  "harness_equals_kg_expand_node": 14,
+  "memo_equals_direct": 14,
+  "n": 14,
+  "ok": true
+ },
+ "gate": {
+  "decision": "no prompt effect: drop kg-tutor-learner-n500, tutor_overlay unmeasured",
+  "density": 1.0,
+  "diagnosis_policy": "rules",
+  "floor": 0.05,
+  "harness_check": {
+   "differing_rows": [],
+   "n": 6,
+   "overlay_run_twice_prompt_diff_count": 0,
+   "valid": true
+  },
+  "learner": "opp_a",
+  "min_count_to_pass_at_n": 2,
+  "n": 6,
+  "name": "kg-traversal-gate",
+  "passed": false,
+  "prompt_diff_count": 0,
+  "prompt_diff_rate": 0.0,
+  "valid": true,
+  "wilson95": [
+   2.7755575615628914e-17,
+   0.3903342879021653
+  ]
+ },
+ "integrity": {
+  "concepts_isolated": {
+   "count": 1,
+   "rate": 0.058823529411764705
+  },
+  "concepts_without_out_edges": {
+   "count": 6,
+   "rate": 0.35294117647058826
+  },
+  "duplicate_titles": {
+   "groups": 0,
+   "ids_in_groups": 0,
+   "namespace_groups": {},
+   "sample": {}
+  },
+  "edges": 12,
+  "edges_per_relation": {
+   "builds_on": 4,
+   "contrasts_with": 1,
+   "has_prerequisite": 3,
+   "related_to": 4
+  },
+  "json_vs_snapshot": {
+   "concepts": {
+    "db": 17,
+    "field_mismatch": 0,
+    "json": 17,
+    "only_in_db": 0,
+    "only_in_db_sample": [],
+    "only_in_json": 0,
+    "only_in_json_sample": []
+   },
+   "edges": {
+    "db": 12,
+    "json": 12,
+    "only_in_db": 0,
+    "only_in_json": 0
+   },
+   "md5_mismatch": [],
+   "missing_files": [],
+   "per_origin_file": {
+    "07_vocabulary_anki.json": {
+     "concepts_declared": 4,
+     "concepts_new": 4,
+     "concepts_without_level": 4,
+     "edges_dangling": 1,
+     "edges_declared": 5,
+     "edges_duplicate": 0,
+     "edges_new": 4,
+     "edges_noisy_dropped": 0
+    },
+    "seed_graph.json": {
+     "concepts_declared": 13,
+     "concepts_new": 13,
+     "concepts_without_level": 0,
+     "edges_dangling": 0,
+     "edges_declared": 8,
+     "edges_duplicate": 0,
+     "edges_new": 8,
+     "edges_noisy_dropped": 0
+    }
+   },
+   "source_root": "data",
+   "sources_verified": true
+  },
+  "level_distribution": {
+   "A1": 3,
+   "A2": 6,
+   "B1": 7,
+   "B2": 1
+  },
+  "mastery_rows": 0,
+  "missing_targets": {
+   "diagnosis_concept_map_targets": {
+    "missing": [
+     "concept:grammar.articles",
+     "concept:grammar.prepositions",
+     "concept:grammar.tenses"
+    ],
+    "of": 5
+   },
+   "diagnosis_rule_based_root_causes": {
+    "missing": [
+     "concept:grammar.article",
+     "concept:grammar.past_tense",
+     "concept:grammar.present_perfect"
+    ],
+    "of": 5
+   },
+   "errant_map_accept_ids": {
+    "missing": [
+     "concept:error.adjective_adverb",
+     "concept:error.article_omission",
+     "concept:error.gender_pronoun",
+     "concept:error.gerund_after_preposition",
+     "concept:error.misplaced_modifier",
+     "concept:error.missing_auxiliary",
+     "concept:error.numeral_plural",
+     "concept:error.object_pronoun",
+     "concept:error.passive_be_omission",
+     "concept:error.preposition_time",
+     "concept:error.question_no_inversion",
+     "concept:error.relative_clause_order",
+     "concept:error.subject_omission",
+     "concept:error.subject_pronoun_drop",
+     "concept:error.topic_comment_structure",
+     "concept:error.word_order_svo",
+     "concept:error.wrong_word_form",
+     "concept:grammar.conjunctions",
+     "concept:grammar.countable_uncountable",
+     "concept:grammar.gerund_infinitive",
+     "concept:grammar.gerund_subject",
+     "concept:grammar.infinitive_purpose",
+     "concept:grammar.phrasal_verbs_common",
+     "concept:grammar.possessive_s",
+     "concept:grammar.superlatives",
+     "concept:grammar.word_order",
+     "concept:wordform.suffixes_adj",
+     "concept:wordform.suffixes_noun",
+     "concept:wordform.word_families"
+    ],
+    "of": 42
+   },
+   "errant_sensitivity_ids": {
+    "missing": [
+     "concept:error.wrong_tense_reported",
+     "concept:grammar.demonstratives",
+     "concept:grammar.future_continuous",
+     "concept:grammar.future_perfect",
+     "concept:grammar.future_will",
+     "concept:grammar.going_to",
+     "concept:grammar.past_continuous",
+     "concept:grammar.past_perfect",
+     "concept:grammar.past_perfect_continuous",
+     "concept:grammar.present_continuous",
+     "concept:grammar.present_perfect",
+     "concept:grammar.present_perfect_continuous",
+     "concept:grammar.present_simple",
+     "concept:grammar.quantifiers"
+    ],
+    "of": 15
+   },
+   "regex_rule_targets": {
+    "missing": [
+     "R05",
+     "R07",
+     "R10",
+     "R12",
+     "R15",
+     "R16",
+     "R17",
+     "R18",
+     "R19",
+     "R20",
+     "R21",
+     "R22",
+     "R23",
+     "R24",
+     "R25",
+     "R26",
+     "R27",
+     "R28",
+     "R29",
+     "R30",
+     "R31",
+     "R32",
+     "R33",
+     "R34",
+     "R35",
+     "R36",
+     "R37",
+     "R38",
+     "R39",
+     "R40",
+     "R41",
+     "R42"
+    ],
+    "of": 42
+   }
+  },
+  "namespace_nodes": 240,
+  "namespace_nodes_missing_from_graph": [
+   "concept:collocation.academic_verbs",
+   "concept:collocation.adj_noun",
+   "concept:collocation.adverb_adj",
+   "concept:collocation.verb_noun",
+   "concept:conversation.asking_clarification",
+   "concept:conversation.asking_directions",
+   "concept:conversation.complaint_feedback",
+   "concept:conversation.disagreeing_politely",
+   "concept:conversation.expressing_feelings",
+   "concept:conversation.expressing_opinions"
+  ],
+  "namespace_without_out_edges": {
+   "count": 6,
+   "ids": [
+    "concept:error.article_the_generic",
+    "concept:error.aspect_vs_tense",
+    "concept:grammar.comparatives",
+    "concept:grammar.plural_nouns",
+    "concept:grammar.prepositions_place",
+    "concept:grammar.prepositions_time"
+   ],
+   "of": 240
+  },
+  "nodes": 17,
+  "user_nodes": 0,
+  "vocab_namespace": {
+   "exact_overlap_with_backend_vocab_ids": 0,
+   "kg_ids_with_backend_prefix_vocab_colon": 0,
+   "kg_vocab_word_ids": 4,
+   "note": "backend ids are vocab:<slug>, KG ids are concept:vocab.word.<slug>; exact overlap is 0 whenever no KG id starts with 'vocab:'"
+  }
+ },
+ "level_defaulted_to_b1": {
+  "b1_total": 7,
+  "by_last_writer_file": {
+   "07_vocabulary_anki.json": 4
+  },
+  "defaulted_in_b1": 4,
+  "defaulted_to_b1": 4,
+  "of_concepts": 17,
+  "share_of_b1": 0.5714285714285714,
+  "share_of_concepts": 0.23529411764705882,
+  "sources_verified": true
+ },
+ "personalisation": {
+  "densities": [
+   1.0,
+   0.1
+  ],
+  "gate": {
+   "decision": "no prompt effect: drop kg-tutor-learner-n500, tutor_overlay unmeasured",
+   "density": 1.0,
+   "diagnosis_policy": "rules",
+   "floor": 0.05,
+   "harness_check": {
+    "differing_rows": [],
+    "n": 6,
+    "overlay_run_twice_prompt_diff_count": 0,
+    "valid": true
+   },
+   "learner": "opp_a",
+   "min_count_to_pass_at_n": 2,
+   "n": 6,
+   "name": "kg-traversal-gate",
+   "passed": false,
+   "prompt_diff_count": 0,
+   "prompt_diff_rate": 0.0,
+   "valid": true,
+   "wilson95": [
+    2.7755575615628914e-17,
+    0.3903342879021653
+   ]
+  },
+  "gold_rank_weak_vs_strong@d=1.0": {
+   "flag_off_sanity": {
+    "ci95": null,
+    "mean": null,
+    "reason": "not estimable: fewer than 30 sentences",
+    "sentences": 7
+   },
+   "flag_on": {
+    "ci95": null,
+    "mean": null,
+    "reason": "not estimable: fewer than 30 sentences",
+    "sentences": 7
+   }
+  },
+  "hyperparameters": {
+   "beta": 0.5,
+   "prior": 0.5,
+   "stability_days": 30.0
+  },
+  "learners": [
+   "opp_a",
+   "opp_b"
+  ],
+  "n": 10,
+  "oracle_upper_bound": {
+   "delta_on_minus_off": {
+    "ci95": [
+     0.0,
+     0.0
+    ],
+    "delta": 0.0,
+    "n": 10,
+    "p": 1.0
+   },
+   "label": "uses gold labels; tier 1 only, not product behaviour",
+   "recall_all_off": 0.8,
+   "recall_all_on": 0.8
+  },
+  "per_density": {
+   "d=0.1": {
+    "evidence_ids_diff_rate": {
+     "opp_a": {
+      "k": 0,
+      "n": 10,
+      "rate": 0.0,
+      "wilson95": [
+       0.0,
+       0.2775327998628892
+      ]
+     },
+     "opp_b": {
+      "k": 0,
+      "n": 10,
+      "rate": 0.0,
+      "wilson95": [
+       0.0,
+       0.2775327998628892
+      ]
+     }
+    },
+    "expanded_ids_diff_rate": {
+     "opp_a": {
+      "k": 0,
+      "n": 10,
+      "rate": 0.0,
+      "wilson95": [
+       0.0,
+       0.2775327998628892
+      ]
+     },
+     "opp_b": {
+      "k": 0,
+      "n": 10,
+      "rate": 0.0,
+      "wilson95": [
+       0.0,
+       0.2775327998628892
+      ]
+     }
+    },
+    "expansion_jaccard": {
+     "flag_off": {
+      "both_empty_rate": 0.0,
+      "mean": 1.0,
+      "min": 1.0,
+      "n": 10
+     },
+     "flag_on": {
+      "both_empty_rate": 0.0,
+      "mean": 1.0,
+      "min": 1.0,
+      "n": 10
+     }
+    },
+    "hint_rate": {
+     "opp_a": {
+      "overlay": {
+       "k": 1,
+       "n": 10,
+       "rate": 0.1,
+       "wilson95": [
+        0.017876213095072896,
+        0.4041500267952385
+       ]
+      },
+      "traversal": {
+       "k": 1,
+       "n": 10,
+       "rate": 0.1,
+       "wilson95": [
+        0.017876213095072896,
+        0.4041500267952385
+       ]
+      }
+     },
+     "opp_b": {
+      "overlay": {
+       "k": 0,
+       "n": 10,
+       "rate": 0.0,
+       "wilson95": [
+        0.0,
+        0.2775327998628892
+       ]
+      },
+      "traversal": {
+       "k": 0,
+       "n": 10,
+       "rate": 0.0,
+       "wilson95": [
+        0.0,
+        0.2775327998628892
+       ]
+      }
+     }
+    },
+    "prompt_diff_rate": {
+     "opp_a": {
+      "k": 0,
+      "n": 10,
+      "rate": 0.0,
+      "wilson95": [
+       0.0,
+       0.2775327998628892
+      ]
+     },
+     "opp_b": {
+      "k": 0,
+      "n": 10,
+      "rate": 0.0,
+      "wilson95": [
+       0.0,
+       0.2775327998628892
+      ]
+     }
+    },
+    "recall_all": {
+     "opp_a": {
+      "flag_off_mean": 0.8,
+      "flag_on_mean": 0.8
+     },
+     "opp_b": {
+      "flag_off_mean": 0.8,
+      "flag_on_mean": 0.8
+     }
+    },
+    "traversal_active_rate": {
+     "opp_a": {
+      "k": 7,
+      "n": 10,
+      "rate": 0.7,
+      "wilson95": [
+       0.39677814746114537,
+       0.8922087325936989
+      ]
+     },
+     "opp_b": {
+      "k": 7,
+      "n": 10,
+      "rate": 0.7,
+      "wilson95": [
+       0.39677814746114537,
+       0.8922087325936989
+      ]
+     }
+    },
+    "weak_share": {
+     "opp_a": {
+      "delta_on_minus_off": {
+       "ci95": [
+        0.0,
+        0.0
+       ],
+       "delta": 0.0,
+       "n": 4,
+       "p": 1.0
+      },
+      "flag_off_mean": 0.0,
+      "flag_on_mean": 0.0,
+      "sentences_dropped_no_denominator": 6
+     },
+     "opp_b": {
+      "delta_on_minus_off": {
+       "ci95": [
+        0.0,
+        0.0
+       ],
+       "delta": 0.0,
+       "n": 4,
+       "p": 1.0
+      },
+      "flag_off_mean": 1.0,
+      "flag_on_mean": 1.0,
+      "sentences_dropped_no_denominator": 6
+     }
+    }
+   },
+   "d=1.0": {
+    "evidence_ids_diff_rate": {
+     "opp_a": {
+      "k": 0,
+      "n": 10,
+      "rate": 0.0,
+      "wilson95": [
+       0.0,
+       0.2775327998628892
+      ]
+     },
+     "opp_b": {
+      "k": 0,
+      "n": 10,
+      "rate": 0.0,
+      "wilson95": [
+       0.0,
+       0.2775327998628892
+      ]
+     }
+    },
+    "expanded_ids_diff_rate": {
+     "opp_a": {
+      "k": 0,
+      "n": 10,
+      "rate": 0.0,
+      "wilson95": [
+       0.0,
+       0.2775327998628892
+      ]
+     },
+     "opp_b": {
+      "k": 1,
+      "n": 10,
+      "rate": 0.1,
+      "wilson95": [
+       0.017876213095072896,
+       0.4041500267952385
+      ]
+     }
+    },
+    "expansion_jaccard": {
+     "flag_off": {
+      "both_empty_rate": 0.0,
+      "mean": 1.0,
+      "min": 1.0,
+      "n": 10
+     },
+     "flag_on": {
+      "both_empty_rate": 0.0,
+      "mean": 1.0,
+      "min": 1.0,
+      "n": 10
+     }
+    },
+    "hint_rate": {
+     "opp_a": {
+      "overlay": {
+       "k": 1,
+       "n": 10,
+       "rate": 0.1,
+       "wilson95": [
+        0.017876213095072896,
+        0.4041500267952385
+       ]
+      },
+      "traversal": {
+       "k": 1,
+       "n": 10,
+       "rate": 0.1,
+       "wilson95": [
+        0.017876213095072896,
+        0.4041500267952385
+       ]
+      }
+     },
+     "opp_b": {
+      "overlay": {
+       "k": 0,
+       "n": 10,
+       "rate": 0.0,
+       "wilson95": [
+        0.0,
+        0.2775327998628892
+       ]
+      },
+      "traversal": {
+       "k": 0,
+       "n": 10,
+       "rate": 0.0,
+       "wilson95": [
+        0.0,
+        0.2775327998628892
+       ]
+      }
+     }
+    },
+    "prompt_diff_rate": {
+     "opp_a": {
+      "k": 0,
+      "n": 10,
+      "rate": 0.0,
+      "wilson95": [
+       0.0,
+       0.2775327998628892
+      ]
+     },
+     "opp_b": {
+      "k": 0,
+      "n": 10,
+      "rate": 0.0,
+      "wilson95": [
+       0.0,
+       0.2775327998628892
+      ]
+     }
+    },
+    "recall_all": {
+     "opp_a": {
+      "flag_off_mean": 0.8,
+      "flag_on_mean": 0.8
+     },
+     "opp_b": {
+      "flag_off_mean": 0.8,
+      "flag_on_mean": 0.8
+     }
+    },
+    "traversal_active_rate": {
+     "opp_a": {
+      "k": 10,
+      "n": 10,
+      "rate": 1.0,
+      "wilson95": [
+       0.7224672001371107,
+       0.9999999999999999
+      ]
+     },
+     "opp_b": {
+      "k": 10,
+      "n": 10,
+      "rate": 1.0,
+      "wilson95": [
+       0.7224672001371107,
+       0.9999999999999999
+      ]
+     }
+    },
+    "weak_share": {
+     "opp_a": {
+      "delta_on_minus_off": {
+       "ci95": [
+        0.0,
+        0.0
+       ],
+       "delta": 0.0,
+       "n": 10,
+       "p": 1.0
+      },
+      "flag_off_mean": 0.4333333333333333,
+      "flag_on_mean": 0.4333333333333333,
+      "sentences_dropped_no_denominator": 0
+     },
+     "opp_b": {
+      "delta_on_minus_off": {
+       "ci95": [
+        0.0,
+        0.0
+       ],
+       "delta": 0.0,
+       "n": 10,
+       "p": 1.0
+      },
+      "flag_off_mean": 0.5666666666666667,
+      "flag_on_mean": 0.5666666666666667,
+      "sentences_dropped_no_denominator": 0
+     }
+    }
+   }
+  },
+  "pipeline": {
+   "clock": "retrieve.datetime frozen and records stamped at that instant, so forgetting is exactly 0",
+   "embedder": {
+    "fallback_mode": false,
+    "fallback_reason": null,
+    "model": "sentence-transformers/all-MiniLM-L6-v2"
+   },
+   "evidence_budget": "production default (_compute_evidence_budget, no declared budget)",
+   "l2": "stubbed to []",
+   "memoised": [
+    "neighbour query rows",
+    "RetrievalServiceV3.retrieve per (query, seeds, user)"
+   ],
+   "prompt_builder": "generate.build_generation_prompt"
+  }
+ },
+ "tier1": {
+  "arms": {
+   "t1_full": {
+    "clean_false_diag@5": {
+     "k": 5,
+     "n": 6,
+     "rate": 0.8333333333333334,
+     "wilson95": [
+      0.43649717781352987,
+      0.9699466302516935
+     ]
+    },
+    "fields": {
+     "cefr_weight": true,
+     "expansion": true,
+     "graph": "filtered",
+     "seed_sources": [
+      "semantic",
+      "keyword",
+      "regex"
+     ]
+    },
+    "metrics": {
+     "diag_precision@1": 0.6,
+     "diag_precision@10": 0.5134353741496599,
+     "diag_precision@3": 0.4880952380952381,
+     "diag_precision@5": 0.5428571428571428,
+     "in_denominator@1": 0.35714285714285715,
+     "in_denominator@10": 1.0,
+     "in_denominator@3": 1.0,
+     "in_denominator@5": 1.0,
+     "mean_seeds": 3.5,
+     "mrr@10": 0.4880952380952381,
+     "namespace_share@1": 0.35714285714285715,
+     "namespace_share@10": 0.8320578231292517,
+     "namespace_share@3": 0.7261904761904762,
+     "namespace_share@5": 0.8011904761904762,
+     "recall@1": 0.17857142857142858,
+     "recall@10": 0.8571428571428571,
+     "recall@3": 0.7142857142857143,
+     "recall@5": 0.8571428571428571,
+     "recall@all": 0.8571428571428571,
+     "sens_recall@1": 0.17857142857142858,
+     "sens_recall@10": 0.8571428571428571,
+     "sens_recall@3": 0.7142857142857143,
+     "sens_recall@5": 0.8571428571428571,
+     "sens_recall@all": 0.8571428571428571
+    },
+    "recall_by_level@5": {
+     "A": 1.0,
+     "B": 0.8,
+     "C": 0.75
+    }
+   },
+   "t1_keyword": {
+    "clean_false_diag@5": {
+     "k": 5,
+     "n": 6,
+     "rate": 0.8333333333333334,
+     "wilson95": [
+      0.43649717781352987,
+      0.9699466302516935
+     ]
+    },
+    "fields": {
+     "cefr_weight": true,
+     "expansion": true,
+     "graph": "filtered",
+     "seed_sources": [
+      "keyword"
+     ]
+    },
+    "metrics": {
+     "diag_precision@1": 0.7142857142857143,
+     "diag_precision@10": 0.48945578231292514,
+     "diag_precision@3": 0.42857142857142855,
+     "diag_precision@5": 0.49404761904761907,
+     "in_denominator@1": 0.5,
+     "in_denominator@10": 1.0,
+     "in_denominator@3": 1.0,
+     "in_denominator@5": 1.0,
+     "mean_seeds": 3.0714285714285716,
+     "mrr@10": 0.5083333333333333,
+     "namespace_share@1": 0.5,
+     "namespace_share@10": 0.8251133786848073,
+     "namespace_share@3": 0.7261904761904762,
+     "namespace_share@5": 0.8011904761904762,
+     "recall@1": 0.32142857142857145,
+     "recall@10": 0.7857142857142857,
+     "recall@3": 0.6428571428571429,
+     "recall@5": 0.7857142857142857,
+     "recall@all": 0.7857142857142857,
+     "sens_recall@1": 0.32142857142857145,
+     "sens_recall@10": 0.7857142857142857,
+     "sens_recall@3": 0.7142857142857143,
+     "sens_recall@5": 0.7857142857142857,
+     "sens_recall@all": 0.7857142857142857
+    },
+    "recall_by_level@5": {
+     "A": 1.0,
+     "B": 0.8,
+     "C": 0.5
+    }
+   },
+   "t1_no_cefr": {
+    "clean_false_diag@5": {
+     "k": 5,
+     "n": 6,
+     "rate": 0.8333333333333334,
+     "wilson95": [
+      0.43649717781352987,
+      0.9699466302516935
+     ]
+    },
+    "fields": {
+     "cefr_weight": false,
+     "expansion": true,
+     "graph": "filtered",
+     "seed_sources": [
+      "semantic",
+      "keyword",
+      "regex"
+     ]
+    },
+    "metrics": {
+     "diag_precision@1": 0.6,
+     "diag_precision@10": 0.5134353741496599,
+     "diag_precision@3": 0.4880952380952381,
+     "diag_precision@5": 0.5428571428571428,
+     "in_denominator@1": 0.35714285714285715,
+     "in_denominator@10": 1.0,
+     "in_denominator@3": 1.0,
+     "in_denominator@5": 1.0,
+     "mean_seeds": 3.5,
+     "mrr@10": 0.4880952380952381,
+     "namespace_share@1": 0.35714285714285715,
+     "namespace_share@10": 0.8320578231292517,
+     "namespace_share@3": 0.7261904761904762,
+     "namespace_share@5": 0.8011904761904762,
+     "recall@1": 0.17857142857142858,
+     "recall@10": 0.8571428571428571,
+     "recall@3": 0.7142857142857143,
+     "recall@5": 0.8571428571428571,
+     "recall@all": 0.8571428571428571,
+     "sens_recall@1": 0.17857142857142858,
+     "sens_recall@10": 0.8571428571428571,
+     "sens_recall@3": 0.7142857142857143,
+     "sens_recall@5": 0.8571428571428571,
+     "sens_recall@all": 0.8571428571428571
+    },
+    "recall_by_level@5": {
+     "A": 1.0,
+     "B": 0.8,
+     "C": 0.75
+    }
+   },
+   "t1_no_expansion": {
+    "clean_false_diag@5": {
+     "k": 5,
+     "n": 6,
+     "rate": 0.8333333333333334,
+     "wilson95": [
+      0.43649717781352987,
+      0.9699466302516935
+     ]
+    },
+    "fields": {
+     "cefr_weight": true,
+     "expansion": false,
+     "graph": "filtered",
+     "seed_sources": [
+      "semantic",
+      "keyword",
+      "regex"
+     ]
+    },
+    "metrics": {
+     "diag_precision@1": 0.6,
+     "diag_precision@10": 0.5371794871794872,
+     "diag_precision@3": 0.5641025641025641,
+     "diag_precision@5": 0.5705128205128205,
+     "in_denominator@1": 0.35714285714285715,
+     "in_denominator@10": 0.9285714285714286,
+     "in_denominator@3": 0.9285714285714286,
+     "in_denominator@5": 0.9285714285714286,
+     "mean_seeds": 3.5,
+     "mrr@10": 0.4880952380952381,
+     "namespace_share@1": 0.35714285714285715,
+     "namespace_share@10": 0.748469387755102,
+     "namespace_share@3": 0.6785714285714286,
+     "namespace_share@5": 0.7321428571428571,
+     "recall@1": 0.17857142857142858,
+     "recall@10": 0.8571428571428571,
+     "recall@3": 0.7142857142857143,
+     "recall@5": 0.8571428571428571,
+     "recall@all": 0.8571428571428571,
+     "sens_recall@1": 0.17857142857142858,
+     "sens_recall@10": 0.8571428571428571,
+     "sens_recall@3": 0.7142857142857143,
+     "sens_recall@5": 0.8571428571428571,
+     "sens_recall@all": 0.8571428571428571
+    },
+    "recall_by_level@5": {
+     "A": 1.0,
+     "B": 0.8,
+     "C": 0.75
+    }
+   },
+   "t1_regex": {
+    "clean_false_diag@5": {
+     "k": 0,
+     "n": 6,
+     "rate": 0.0,
+     "wilson95": [
+      2.7755575615628914e-17,
+      0.3903342879021653
+     ]
+    },
+    "fields": {
+     "cefr_weight": true,
+     "expansion": true,
+     "graph": "filtered",
+     "seed_sources": [
+      "regex"
+     ]
+    },
+    "metrics": {
+     "diag_precision@1": 0.8,
+     "diag_precision@10": 0.7666666666666667,
+     "diag_precision@3": 0.7666666666666667,
+     "diag_precision@5": 0.7666666666666667,
+     "in_denominator@1": 0.7142857142857143,
+     "in_denominator@10": 0.7142857142857143,
+     "in_denominator@3": 0.7142857142857143,
+     "in_denominator@5": 0.7142857142857143,
+     "mean_seeds": 0.9285714285714286,
+     "mrr@10": 0.5714285714285714,
+     "namespace_share@1": 1.0,
+     "namespace_share@10": 1.0,
+     "namespace_share@3": 1.0,
+     "namespace_share@5": 1.0,
+     "recall@1": 0.5357142857142857,
+     "recall@10": 0.5357142857142857,
+     "recall@3": 0.5357142857142857,
+     "recall@5": 0.5357142857142857,
+     "recall@all": 0.5357142857142857,
+     "sens_recall@1": 0.5357142857142857,
+     "sens_recall@10": 0.5357142857142857,
+     "sens_recall@3": 0.5357142857142857,
+     "sens_recall@5": 0.5357142857142857,
+     "sens_recall@all": 0.5357142857142857
+    },
+    "recall_by_level@5": {
+     "A": 0.7,
+     "B": 0.4,
+     "C": 0.5
+    }
+   },
+   "t1_stale_graph": {
+    "clean_false_diag@5": {
+     "k": 5,
+     "n": 6,
+     "rate": 0.8333333333333334,
+     "wilson95": [
+      0.43649717781352987,
+      0.9699466302516935
+     ]
+    },
+    "fields": {
+     "cefr_weight": true,
+     "expansion": true,
+     "graph": "stale",
+     "seed_sources": [
+      "semantic",
+      "keyword",
+      "regex"
+     ]
+    },
+    "metrics": {
+     "diag_precision@1": 0.6,
+     "diag_precision@10": 0.502891156462585,
+     "diag_precision@3": 0.4880952380952381,
+     "diag_precision@5": 0.5428571428571428,
+     "in_denominator@1": 0.35714285714285715,
+     "in_denominator@10": 1.0,
+     "in_denominator@3": 1.0,
+     "in_denominator@5": 1.0,
+     "mean_seeds": 3.5,
+     "mrr@10": 0.4880952380952381,
+     "namespace_share@1": 0.35714285714285715,
+     "namespace_share@10": 0.7966269841269842,
+     "namespace_share@3": 0.7261904761904762,
+     "namespace_share@5": 0.7904761904761904,
+     "recall@1": 0.17857142857142858,
+     "recall@10": 0.8571428571428571,
+     "recall@3": 0.7142857142857143,
+     "recall@5": 0.8571428571428571,
+     "recall@all": 0.8571428571428571,
+     "sens_recall@1": 0.17857142857142858,
+     "sens_recall@10": 0.8571428571428571,
+     "sens_recall@3": 0.7142857142857143,
+     "sens_recall@5": 0.8571428571428571,
+     "sens_recall@all": 0.8571428571428571
+    },
+    "recall_by_level@5": {
+     "A": 1.0,
+     "B": 0.8,
+     "C": 0.75
+    }
+   },
+   "t1_tfidf": {
+    "clean_false_diag@5": {
+     "k": 5,
+     "n": 6,
+     "rate": 0.8333333333333334,
+     "wilson95": [
+      0.43649717781352987,
+      0.9699466302516935
+     ]
+    },
+    "fields": {
+     "cefr_weight": true,
+     "expansion": true,
+     "graph": "filtered",
+     "seed_sources": [
+      "semantic"
+     ]
+    },
+    "metrics": {
+     "diag_precision@1": 0.6,
+     "diag_precision@10": 0.48945578231292514,
+     "diag_precision@3": 0.4642857142857143,
+     "diag_precision@5": 0.5178571428571429,
+     "in_denominator@1": 0.35714285714285715,
+     "in_denominator@10": 1.0,
+     "in_denominator@3": 1.0,
+     "in_denominator@5": 1.0,
+     "mean_seeds": 2.9285714285714284,
+     "mrr@10": 0.4642857142857143,
+     "namespace_share@1": 0.35714285714285715,
+     "namespace_share@10": 0.8251133786848073,
+     "namespace_share@3": 0.7261904761904762,
+     "namespace_share@5": 0.8011904761904762,
+     "recall@1": 0.17857142857142858,
+     "recall@10": 0.7857142857142857,
+     "recall@3": 0.6428571428571429,
+     "recall@5": 0.7857142857142857,
+     "recall@all": 0.7857142857142857,
+     "sens_recall@1": 0.17857142857142858,
+     "sens_recall@10": 0.7857142857142857,
+     "sens_recall@3": 0.6428571428571429,
+     "sens_recall@5": 0.7857142857142857,
+     "sens_recall@all": 0.7857142857142857
+    },
+    "recall_by_level@5": {
+     "A": 1.0,
+     "B": 0.8,
+     "C": 0.5
+    }
+   }
+  },
+  "by_error_type_t1_full": {
+   "R:ADJ:FORM": {
+    "recall@5": 1.0,
+    "recall@all": 1.0,
+    "sentences": 1
+   },
+   "R:DET": {
+    "recall@5": 1.0,
+    "recall@all": 1.0,
+    "sentences": 2
+   },
+   "R:PREP": {
+    "recall@5": 1.0,
+    "recall@all": 1.0,
+    "sentences": 3
+   },
+   "R:VERB:SVA": {
+    "recall@5": 1.0,
+    "recall@all": 1.0,
+    "sentences": 5
+   },
+   "R:VERB:TENSE": {
+    "recall@5": 0.3333333333333333,
+    "recall@all": 0.3333333333333333,
+    "sentences": 3
+   },
+   "U:DET": {
+    "recall@5": 1.0,
+    "recall@all": 1.0,
+    "sentences": 1
+   }
+  },
+  "clean_false_rule": {
+   "k": 0,
+   "n": 6,
+   "rate": 0.0,
+   "wilson95": [
+    2.7755575615628914e-17,
+    0.3903342879021653
+   ]
+  },
+  "definitions": {
+   "clean_false_diag@5": "clean sentences with a concept:error.* id in the top 5; expansion is skipped when five seeds already fill the top 5, which cannot change it",
+   "diag_precision@k": "top-k filtered to ids in diagnostic_namespace that start with a precision prefix; sentences left with none are excluded from the mean",
+   "label_unit": "each distinct mapped ERRANT type in a sentence; a unit is hit when any accepted id is in the list",
+   "namespace_share@k": "size of that filtered set over k, averaged over sentences with a non-empty top-k; in_denominator@k is the share of sentences kept",
+   "ranked_list": "seeds (collect_seed_concepts order) then kg_expanded_nodes, de-duplicated; ids outside the namespace keep their slot",
+   "sens_recall": "labelled sensitivity only: accept sets extended with sensitivity_extra; never used for a decision"
+  },
+  "expansion_gain": {
+   "ci95": [
+    0.0,
+    0.0
+   ],
+   "definition": "recall@all(t1_full) - recall@all(t1_no_expansion)",
+   "delta": 0.0,
+   "n": 14,
+   "p": 1.0
+  },
+  "n_clean": 6,
+  "n_error": 14,
+  "paired_vs_t1_full": {
+   "t1_keyword": {
+    "differs_from_t1_full_in": [
+     "seed_sources"
+    ],
+    "mrr@10": {
+     "ci95": [
+      -0.08928571428571429,
+      0.14285714285714285
+     ],
+     "delta": 0.02023809523809524,
+     "n": 14,
+     "p": 0.782
+    },
+    "recall@5": {
+     "ci95": [
+      -0.21428571428571427,
+      0.0
+     ],
+     "delta": -0.07142857142857142,
+     "n": 14,
+     "p": 0.7028
+    },
+    "recall@all": {
+     "ci95": [
+      -0.21428571428571427,
+      0.0
+     ],
+     "delta": -0.07142857142857142,
+     "n": 14,
+     "p": 0.7028
+    }
+   },
+   "t1_no_cefr": {
+    "differs_from_t1_full_in": [
+     "cefr_weight"
+    ],
+    "mrr@10": {
+     "ci95": [
+      0.0,
+      0.0
+     ],
+     "delta": 0.0,
+     "n": 14,
+     "p": 1.0
+    },
+    "recall@5": {
+     "ci95": [
+      0.0,
+      0.0
+     ],
+     "delta": 0.0,
+     "n": 14,
+     "p": 1.0
+    },
+    "recall@all": {
+     "ci95": [
+      0.0,
+      0.0
+     ],
+     "delta": 0.0,
+     "n": 14,
+     "p": 1.0
+    }
+   },
+   "t1_no_expansion": {
+    "differs_from_t1_full_in": [
+     "expansion"
+    ],
+    "mrr@10": {
+     "ci95": [
+      0.0,
+      0.0
+     ],
+     "delta": 0.0,
+     "n": 14,
+     "p": 1.0
+    },
+    "recall@5": {
+     "ci95": [
+      0.0,
+      0.0
+     ],
+     "delta": 0.0,
+     "n": 14,
+     "p": 1.0
+    },
+    "recall@all": {
+     "ci95": [
+      0.0,
+      0.0
+     ],
+     "delta": 0.0,
+     "n": 14,
+     "p": 1.0
+    }
+   },
+   "t1_regex": {
+    "differs_from_t1_full_in": [
+     "seed_sources"
+    ],
+    "mrr@10": {
+     "ci95": [
+      -0.1130952380952381,
+      0.27976190476190477
+     ],
+     "delta": 0.08333333333333334,
+     "n": 14,
+     "p": 0.4404
+    },
+    "recall@5": {
+     "ci95": [
+      -0.5714285714285714,
+      -0.10714285714285714
+     ],
+     "delta": -0.32142857142857145,
+     "n": 14,
+     "p": 0.0046
+    },
+    "recall@all": {
+     "ci95": [
+      -0.5714285714285714,
+      -0.10714285714285714
+     ],
+     "delta": -0.32142857142857145,
+     "n": 14,
+     "p": 0.0046
+    }
+   },
+   "t1_stale_graph": {
+    "differs_from_t1_full_in": [
+     "graph"
+    ],
+    "mrr@10": {
+     "ci95": [
+      0.0,
+      0.0
+     ],
+     "delta": 0.0,
+     "n": 14,
+     "p": 1.0
+    },
+    "recall@5": {
+     "ci95": [
+      0.0,
+      0.0
+     ],
+     "delta": 0.0,
+     "n": 14,
+     "p": 1.0
+    },
+    "recall@all": {
+     "ci95": [
+      0.0,
+      0.0
+     ],
+     "delta": 0.0,
+     "n": 14,
+     "p": 1.0
+    }
+   },
+   "t1_tfidf": {
+    "differs_from_t1_full_in": [
+     "seed_sources"
+    ],
+    "mrr@10": {
+     "ci95": [
+      -0.07142857142857142,
+      0.0
+     ],
+     "delta": -0.023809523809523808,
+     "n": 14,
+     "p": 0.7028
+    },
+    "recall@5": {
+     "ci95": [
+      -0.21428571428571427,
+      0.0
+     ],
+     "delta": -0.07142857142857142,
+     "n": 14,
+     "p": 0.7028
+    },
+    "recall@all": {
+     "ci95": [
+      -0.21428571428571427,
+      0.0
+     ],
+     "delta": -0.07142857142857142,
+     "n": 14,
+     "p": 0.7028
+    }
+   }
+  },
+  "rule_summary": {
+   "error_rule": {
+    "fired_clean": 0,
+    "fired_error": 11,
+    "rules": 27
+   },
+   "error_rule_targets_in_no_accept_set": {
+    "distinct_targets": 10,
+    "rules": 11
+   },
+   "presence_rule": {
+    "fired_clean": 2,
+    "fired_error": 2,
+    "rules": 15
+   }
+  },
+  "rules": [
+   {
+    "class": "error_rule",
+    "fired_clean": 0,
+    "fired_error": 0,
+    "id": "R01",
+    "pattern": "\\bi goes\\b",
+    "per_1000_clean": 0.0,
+    "per_1000_error": 0.0,
+    "target": "concept:grammar.subject_verb_agreement",
+    "target_in_any_accept_set": true,
+    "target_in_gold_when_fired": null
+   },
+   {
+    "class": "error_rule",
+    "fired_clean": 0,
+    "fired_error": 0,
+    "id": "R02",
+    "pattern": "\\b(you|we|they)\\s+goes\\b",
+    "per_1000_clean": 0.0,
+    "per_1000_error": 0.0,
+    "target": "concept:grammar.subject_verb_agreement",
+    "target_in_any_accept_set": true,
+    "target_in_gold_when_fired": null
+   },
+   {
+    "class": "error_rule",
+    "fired_clean": 0,
+    "fired_error": 2,
+    "id": "R03",
+    "pattern": "\\bhe go\\b|\\bshe go\\b|\\bit go\\b",
+    "per_1000_clean": 0.0,
+    "per_1000_error": 142.85714285714286,
+    "target": "concept:grammar.third_person_s",
+    "target_in_any_accept_set": true,
+    "target_in_gold_when_fired": 1.0
+   },
+   {
+    "class": "error_rule",
+    "fired_clean": 0,
+    "fired_error": 0,
+    "id": "R04",
+    "pattern": "\\bhe don't\\b|\\bshe don't\\b|\\bit don't\\b",
+    "per_1000_clean": 0.0,
+    "per_1000_error": 0.0,
+    "target": "concept:grammar.third_person_s",
+    "target_in_any_accept_set": true,
+    "target_in_gold_when_fired": null
+   },
+   {
+    "class": "error_rule",
+    "fired_clean": 0,
+    "fired_error": 1,
+    "id": "R05",
+    "pattern": "\\byesterday\\b.*\\b(go|want|need|come|eat|buy|see)\\b",
+    "per_1000_clean": 0.0,
+    "per_1000_error": 71.42857142857143,
+    "target": "concept:grammar.past_time_markers",
+    "target_in_any_accept_set": false,
+    "target_in_gold_when_fired": "n/a"
+   },
+   {
+    "class": "error_rule",
+    "fired_clean": 0,
+    "fired_error": 0,
+    "id": "R06",
+    "pattern": "\\blast (week|night|month|year).*\\b(go|have|is|are)\\b",
+    "per_1000_clean": 0.0,
+    "per_1000_error": 0.0,
+    "target": "concept:grammar.past_simple",
+    "target_in_any_accept_set": true,
+    "target_in_gold_when_fired": null
+   },
+   {
+    "class": "error_rule",
+    "fired_clean": 0,
+    "fired_error": 0,
+    "id": "R07",
+    "pattern": "\\bhave went\\b|\\bhas went\\b|\\bhave came\\b|\\bhas came\\b",
+    "per_1000_clean": 0.0,
+    "per_1000_error": 0.0,
+    "target": "concept:grammar.present_perfect",
+    "target_in_any_accept_set": false,
+    "target_in_gold_when_fired": "n/a"
+   },
+   {
+    "class": "error_rule",
+    "fired_clean": 0,
+    "fired_error": 0,
+    "id": "R08",
+    "pattern": "\\bdid.*\\b(went|came|saw|ate|ran|made|took)\\b",
+    "per_1000_clean": 0.0,
+    "per_1000_error": 0.0,
+    "target": "concept:grammar.past_simple",
+    "target_in_any_accept_set": true,
+    "target_in_gold_when_fired": null
+   },
+   {
+    "class": "error_rule",
+    "fired_clean": 0,
+    "fired_error": 1,
+    "id": "R09",
+    "pattern": "\\bmore better\\b|\\bmore worse\\b|\\bmore faster\\b",
+    "per_1000_clean": 0.0,
+    "per_1000_error": 71.42857142857143,
+    "target": "concept:grammar.comparatives",
+    "target_in_any_accept_set": true,
+    "target_in_gold_when_fired": 1.0
+   },
+   {
+    "class": "error_rule",
+    "fired_clean": 0,
+    "fired_error": 0,
+    "id": "R10",
+    "pattern": "\\bthe most best\\b|\\bthe most biggest\\b|\\bmore than more\\b",
+    "per_1000_clean": 0.0,
+    "per_1000_error": 0.0,
+    "target": "concept:grammar.superlatives",
+    "target_in_any_accept_set": true,
+    "target_in_gold_when_fired": null
+   },
+   {
+    "class": "error_rule",
+    "fired_clean": 0,
+    "fired_error": 2,
+    "id": "R11",
+    "pattern": "\\ba apple\\b|\\ba elephant\\b|\\ba hour\\b|\\ba umbrella\\b",
+    "per_1000_clean": 0.0,
+    "per_1000_error": 142.85714285714286,
+    "target": "concept:grammar.articles_a_an",
+    "target_in_any_accept_set": true,
+    "target_in_gold_when_fired": 1.0
+   },
+   {
+    "class": "error_rule",
+    "fired_clean": 0,
+    "fired_error": 2,
+    "id": "R12",
+    "pattern": "\\bgo to school\\b|\\bgo to hospital\\b|\\bgo to market\\b",
+    "per_1000_clean": 0.0,
+    "per_1000_error": 142.85714285714286,
+    "target": "concept:error.article_omission",
+    "target_in_any_accept_set": true,
+    "target_in_gold_when_fired": 0.0
+   },
+   {
+    "class": "error_rule",
+    "fired_clean": 0,
+    "fired_error": 2,
+    "id": "R13",
+    "pattern": "\\bgo to home\\b|\\barrived to\\b|\\bmarried with\\b|\\blisten\\s+music\\b",
+    "per_1000_clean": 0.0,
+    "per_1000_error": 142.85714285714286,
+    "target": "concept:error.preposition_confusion",
+    "target_in_any_accept_set": true,
+    "target_in_gold_when_fired": 1.0
+   },
+   {
+    "class": "error_rule",
+    "fired_clean": 0,
+    "fired_error": 1,
+    "id": "R14",
+    "pattern": "\\bdepend of\\b|\\binterested of\\b|\\bat monday\\b|\\bin the night\\b|\\bon the morning\\b",
+    "per_1000_clean": 0.0,
+    "per_1000_error": 71.42857142857143,
+    "target": "concept:error.preposition_confusion",
+    "target_in_any_accept_set": true,
+    "target_in_gold_when_fired": 1.0
+   },
+   {
+    "class": "error_rule",
+    "fired_clean": 0,
+    "fired_error": 0,
+    "id": "R15",
+    "pattern": "\\bI very (like|love|enjoy|want|hate)\\b",
+    "per_1000_clean": 0.0,
+    "per_1000_error": 0.0,
+    "target": "concept:error.word_order_svo",
+    "target_in_any_accept_set": true,
+    "target_in_gold_when_fired": null
+   },
+   {
+    "class": "error_rule",
+    "fired_clean": 0,
+    "fired_error": 0,
+    "id": "R16",
+    "pattern": "\\balways I\\b|\\bnever I\\b|\\busually I\\b|\\bsometimes I (go|eat|like)\\b",
+    "per_1000_clean": 0.0,
+    "per_1000_error": 0.0,
+    "target": "concept:grammar.adverbs_frequency",
+    "target_in_any_accept_set": false,
+    "target_in_gold_when_fired": "n/a"
+   },
+   {
+    "class": "error_rule",
+    "fired_clean": 0,
+    "fired_error": 0,
+    "id": "R17",
+    "pattern": "\\bcan to\\b|\\bshould to\\b|\\bmust to\\b|\\bwill to\\b|\\bwould to\\b",
+    "per_1000_clean": 0.0,
+    "per_1000_error": 0.0,
+    "target": "concept:grammar.modal_can_could",
+    "target_in_any_accept_set": false,
+    "target_in_gold_when_fired": "n/a"
+   },
+   {
+    "class": "error_rule",
+    "fired_clean": 0,
+    "fired_error": 0,
+    "id": "R18",
+    "pattern": "\\bcan could\\b|\\bshould must\\b",
+    "per_1000_clean": 0.0,
+    "per_1000_error": 0.0,
+    "target": "concept:grammar.modal_must_should",
+    "target_in_any_accept_set": false,
+    "target_in_gold_when_fired": "n/a"
+   },
+   {
+    "class": "error_rule",
+    "fired_clean": 0,
+    "fired_error": 0,
+    "id": "R19",
+    "pattern": "\\bI am go\\b|\\bhe is eat\\b|\\bshe is sleep\\b|\\bwe are go\\b",
+    "per_1000_clean": 0.0,
+    "per_1000_error": 0.0,
+    "target": "concept:grammar.present_continuous",
+    "target_in_any_accept_set": false,
+    "target_in_gold_when_fired": "n/a"
+   },
+   {
+    "class": "error_rule",
+    "fired_clean": 0,
+    "fired_error": 0,
+    "id": "R20",
+    "pattern": "\\b(am|is|are)\\s+\\w+(?<!ing)\\s+(now|currently|at the moment)\\b",
+    "per_1000_clean": 0.0,
+    "per_1000_error": 0.0,
+    "target": "concept:grammar.present_continuous",
+    "target_in_any_accept_set": false,
+    "target_in_gold_when_fired": "n/a"
+   },
+   {
+    "class": "presence_rule",
+    "fired_clean": 0,
+    "fired_error": 0,
+    "id": "R21",
+    "pattern": "\\bhave been (working|studying|living|waiting|doing|learning)\\b",
+    "per_1000_clean": 0.0,
+    "per_1000_error": 0.0,
+    "target": "concept:grammar.present_perfect_continuous",
+    "target_in_any_accept_set": false,
+    "target_in_gold_when_fired": "n/a"
+   },
+   {
+    "class": "error_rule",
+    "fired_clean": 0,
+    "fired_error": 0,
+    "id": "R22",
+    "pattern": "\\benjoy to\\b|\\bfinish to\\b|\\bavoid to\\b|\\bkeep to\\b|\\bconsider to\\b",
+    "per_1000_clean": 0.0,
+    "per_1000_error": 0.0,
+    "target": "concept:grammar.gerund_infinitive",
+    "target_in_any_accept_set": true,
+    "target_in_gold_when_fired": null
+   },
+   {
+    "class": "error_rule",
+    "fired_clean": 0,
+    "fired_error": 0,
+    "id": "R23",
+    "pattern": "\\bwant (going|eating|sleeping|coming)\\b|\\bneed (going|coming)\\b",
+    "per_1000_clean": 0.0,
+    "per_1000_error": 0.0,
+    "target": "concept:grammar.gerund_infinitive",
+    "target_in_any_accept_set": true,
+    "target_in_gold_when_fired": null
+   },
+   {
+    "class": "error_rule",
+    "fired_clean": 0,
+    "fired_error": 0,
+    "id": "R24",
+    "pattern": "\\byou like\\?\\s*$|\\bhe like\\?\\s*$|\\bshe like\\?\\s*$|\\byou know\\?\\s*$",
+    "per_1000_clean": 0.0,
+    "per_1000_error": 0.0,
+    "target": "concept:error.missing_auxiliary",
+    "target_in_any_accept_set": true,
+    "target_in_gold_when_fired": null
+   },
+   {
+    "class": "error_rule",
+    "fired_clean": 0,
+    "fired_error": 0,
+    "id": "R25",
+    "pattern": "\\bif.*\\bwill come\\b|\\bif.*\\bwill be\\b|\\bif.*\\bwill go\\b",
+    "per_1000_clean": 0.0,
+    "per_1000_error": 0.0,
+    "target": "concept:grammar.conditionals_first",
+    "target_in_any_accept_set": false,
+    "target_in_gold_when_fired": "n/a"
+   },
+   {
+    "class": "error_rule",
+    "fired_clean": 0,
+    "fired_error": 0,
+    "id": "R26",
+    "pattern": "\\bif (I|he|she) would\\b",
+    "per_1000_clean": 0.0,
+    "per_1000_error": 0.0,
+    "target": "concept:grammar.conditionals_second",
+    "target_in_any_accept_set": false,
+    "target_in_gold_when_fired": "n/a"
+   },
+   {
+    "class": "presence_rule",
+    "fired_clean": 0,
+    "fired_error": 0,
+    "id": "R27",
+    "pattern": "\\bif (I|he|she) had\\b.*\\bwould have\\b",
+    "per_1000_clean": 0.0,
+    "per_1000_error": 0.0,
+    "target": "concept:grammar.conditionals_third",
+    "target_in_any_accept_set": false,
+    "target_in_gold_when_fired": "n/a"
+   },
+   {
+    "class": "presence_rule",
+    "fired_clean": 0,
+    "fired_error": 0,
+    "id": "R28",
+    "pattern": "\\bi wish (I|he|she|we|they)\\b|\\bif only\\b|\\bi'd rather\\b|\\bwould rather\\b",
+    "per_1000_clean": 0.0,
+    "per_1000_error": 0.0,
+    "target": "concept:grammar.wish_regret",
+    "target_in_any_accept_set": false,
+    "target_in_gold_when_fired": "n/a"
+   },
+   {
+    "class": "presence_rule",
+    "fired_clean": 0,
+    "fired_error": 0,
+    "id": "R29",
+    "pattern": "\\bshould have\\b|\\bcould have\\b|\\bwould have\\b",
+    "per_1000_clean": 0.0,
+    "per_1000_error": 0.0,
+    "target": "concept:grammar.wish_regret",
+    "target_in_any_accept_set": false,
+    "target_in_gold_when_fired": "n/a"
+   },
+   {
+    "class": "presence_rule",
+    "fired_clean": 0,
+    "fired_error": 1,
+    "id": "R30",
+    "pattern": "\\bsaid that\\b|\\btold (me|him|her|us|them) that\\b",
+    "per_1000_clean": 0.0,
+    "per_1000_error": 71.42857142857143,
+    "target": "concept:grammar.reported_speech",
+    "target_in_any_accept_set": false,
+    "target_in_gold_when_fired": "n/a"
+   },
+   {
+    "class": "error_rule",
+    "fired_clean": 0,
+    "fired_error": 0,
+    "id": "R31",
+    "pattern": "\\btell to me\\b|\\bsay to me\\b|\\bhe say\\b|\\bshe say\\b",
+    "per_1000_clean": 0.0,
+    "per_1000_error": 0.0,
+    "target": "concept:error.tell_say_confusion",
+    "target_in_any_accept_set": false,
+    "target_in_gold_when_fired": "n/a"
+   },
+   {
+    "class": "error_rule",
+    "fired_clean": 0,
+    "fired_error": 0,
+    "id": "R32",
+    "pattern": "\\bmake homework\\b|\\bmake exercise\\b|\\bdo friends\\b|\\bdo a photo\\b",
+    "per_1000_clean": 0.0,
+    "per_1000_error": 0.0,
+    "target": "concept:error.make_do_confusion",
+    "target_in_any_accept_set": false,
+    "target_in_gold_when_fired": "n/a"
+   },
+   {
+    "class": "presence_rule",
+    "fired_clean": 0,
+    "fired_error": 0,
+    "id": "R33",
+    "pattern": "\\b(what|where|when|who|why|how)\\s+(do|does|is|are|was|were|did|have|has)\\b",
+    "per_1000_clean": 0.0,
+    "per_1000_error": 0.0,
+    "target": "concept:grammar.question_words",
+    "target_in_any_accept_set": false,
+    "target_in_gold_when_fired": "n/a"
+   },
+   {
+    "class": "presence_rule",
+    "fired_clean": 1,
+    "fired_error": 1,
+    "id": "R34",
+    "pattern": "\\b(this|that|these|those)\\s+\\w+\\b",
+    "per_1000_clean": 166.66666666666666,
+    "per_1000_error": 71.42857142857143,
+    "target": "concept:grammar.demonstratives",
+    "target_in_any_accept_set": false,
+    "target_in_gold_when_fired": "n/a"
+   },
+   {
+    "class": "presence_rule",
+    "fired_clean": 0,
+    "fired_error": 0,
+    "id": "R35",
+    "pattern": "\\bthere\\s+(is|are|was|were)\\b",
+    "per_1000_clean": 0.0,
+    "per_1000_error": 0.0,
+    "target": "concept:grammar.there_is_are",
+    "target_in_any_accept_set": false,
+    "target_in_gold_when_fired": "n/a"
+   },
+   {
+    "class": "presence_rule",
+    "fired_clean": 0,
+    "fired_error": 0,
+    "id": "R36",
+    "pattern": "\\b\\w+'s\\s+\\w+\\b",
+    "per_1000_clean": 0.0,
+    "per_1000_error": 0.0,
+    "target": "concept:grammar.possessive_s",
+    "target_in_any_accept_set": true,
+    "target_in_gold_when_fired": null
+   },
+   {
+    "class": "presence_rule",
+    "fired_clean": 0,
+    "fired_error": 0,
+    "id": "R37",
+    "pattern": "\\b(give up|look up|pick up|put off|run out|figure out|turn on|turn off|break down|come across)\\b",
+    "per_1000_clean": 0.0,
+    "per_1000_error": 0.0,
+    "target": "concept:grammar.phrasal_verbs_common",
+    "target_in_any_accept_set": true,
+    "target_in_gold_when_fired": null
+   },
+   {
+    "class": "presence_rule",
+    "fired_clean": 0,
+    "fired_error": 0,
+    "id": "R38",
+    "pattern": "\\b(social media|instagram|tiktok|facebook|twitter|post|hashtag|viral|trending)\\b",
+    "per_1000_clean": 0.0,
+    "per_1000_error": 0.0,
+    "target": "concept:vocab.social_media",
+    "target_in_any_accept_set": false,
+    "target_in_gold_when_fired": "n/a"
+   },
+   {
+    "class": "presence_rule",
+    "fired_clean": 0,
+    "fired_error": 0,
+    "id": "R39",
+    "pattern": "\\b(bus|train|metro|subway|taxi|flight|commute|station|platform)\\b",
+    "per_1000_clean": 0.0,
+    "per_1000_error": 0.0,
+    "target": "concept:vocab.transport",
+    "target_in_any_accept_set": false,
+    "target_in_gold_when_fired": "n/a"
+   },
+   {
+    "class": "presence_rule",
+    "fired_clean": 1,
+    "fired_error": 0,
+    "id": "R40",
+    "pattern": "\\b(happy|sad|angry|excited|nervous|scared|worried|proud|embarrassed|lonely)\\b",
+    "per_1000_clean": 166.66666666666666,
+    "per_1000_error": 0.0,
+    "target": "concept:vocab.emotions_feelings",
+    "target_in_any_accept_set": false,
+    "target_in_gold_when_fired": "n/a"
+   },
+   {
+    "class": "presence_rule",
+    "fired_clean": 0,
+    "fired_error": 0,
+    "id": "R41",
+    "pattern": "\\b(job interview|cv|resume|cover letter|salary|hired|applicant)\\b",
+    "per_1000_clean": 0.0,
+    "per_1000_error": 0.0,
+    "target": "concept:conversation.job_interview",
+    "target_in_any_accept_set": false,
+    "target_in_gold_when_fired": "n/a"
+   },
+   {
+    "class": "presence_rule",
+    "fired_clean": 0,
+    "fired_error": 0,
+    "id": "R42",
+    "pattern": "\\b(culture|tradition|custom|festival|etiquette|ceremony|heritage)\\b",
+    "per_1000_clean": 0.0,
+    "per_1000_error": 0.0,
+    "target": "concept:vocab.culture_customs",
+    "target_in_any_accept_set": false,
+    "target_in_gold_when_fired": "n/a"
+   }
+  ],
+  "seed_origin_t1_full": {
+   "mean_share_per_sentence": {
+    "07_vocabulary_anki.json": 0.251530612244898,
+    "diagnostic_namespace(hand_curated_allowlist)": 0.748469387755102,
+    "seed_graph.json": 0.6933673469387756,
+    "unknown": 0.055102040816326525
+   },
+   "note": "origin = last file whose entry persisted in the snapshot; the namespace row overlaps the file rows",
+   "pooled_share": {
+    "07_vocabulary_anki.json": 0.22448979591836735,
+    "diagnostic_namespace(hand_curated_allowlist)": 0.7755102040816326,
+    "seed_graph.json": 0.673469387755102,
+    "unknown": 0.10204081632653061
+   },
+   "seeds_per_sentence_mean": 3.5,
+   "seeds_total": 49,
+   "sentences": 14,
+   "sentences_with_seeds": 14
+  }
+ }
+}

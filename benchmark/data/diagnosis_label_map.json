@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "frozen_at": "2026-11-06",
+  "protocol": "docs/TRACE_CAG.md 5.7.8",
+  "note": "Product-side bridge from a diagnosed error to a curated concept id. Authored by the same person who wrote errant_concept_map.json, from the titles and keywords of the 240 curated ids in its diagnostic_namespace and a teacher's view of what each label teaches: one target per label, the concept a teacher would name for that label, and null where no curated concept teaches it. Written after the 2026-11-06 train Tier-1 report (aggregate numbers only; no per-type result was used) and before any dev sentence was read by any system; only sentence counts and edit-type counts of the dev M2 files were read. The ERRANT accept sets were visible to the author, so agreement between the two maps is not independent evidence. Not edited after its coverage of the ERRANT map was computed.",
+  "normalisation": "NFKC, lower case, strip, every run of spaces, hyphens or slashes becomes one underscore; then look up `labels`, then `aliases`; anything else maps to no concept",
+  "labels": {
+    "article_missing": {"concept": "concept:error.article_omission", "teaches": "a needed article (a, an, the) is missing"},
+    "article_a_an": {"concept": "concept:grammar.articles_a_an", "teaches": "choice or form of a/an"},
+    "article_the": {"concept": "concept:grammar.article_the_specific", "teaches": "use or overuse of the"},
+    "preposition": {"concept": "concept:error.preposition_confusion", "teaches": "wrong, missing or extra preposition"},
+    "subject_verb_agreement": {"concept": "concept:grammar.subject_verb_agreement", "teaches": "verb does not agree with its subject, including third-person -s"},
+    "verb_tense": {"concept": "concept:error.tense_confusion", "teaches": "wrong tense or aspect"},
+    "verb_form": {"concept": "concept:grammar.gerund_infinitive", "teaches": "wrong verb form after a verb, modal or preposition (to-infinitive, -ing, bare infinitive)"},
+    "irregular_verb": {"concept": "concept:grammar.past_simple", "teaches": "wrong inflection of a verb (buyed, goed)"},
+    "missing_auxiliary": {"concept": "concept:error.missing_auxiliary", "teaches": "missing do, does, did or another auxiliary"},
+    "missing_be": {"concept": "concept:error.missing_copula", "teaches": "missing be as the main verb"},
+    "passive_voice": {"concept": "concept:grammar.passive_voice", "teaches": "wrong or missing passive"},
+    "noun_number": {"concept": "concept:grammar.plural_nouns", "teaches": "singular/plural or countable/uncountable noun"},
+    "possessive": {"concept": "concept:grammar.possessive_s", "teaches": "possessive 's or possessive form"},
+    "pronoun_case": {"concept": "concept:error.object_pronoun", "teaches": "subject/object pronoun case (I/me, he/him)"},
+    "pronoun_missing": {"concept": "concept:error.subject_pronoun_drop", "teaches": "missing subject pronoun"},
+    "word_order": {"concept": "concept:grammar.word_order", "teaches": "words in the wrong order"},
+    "word_form": {"concept": "concept:error.wrong_word_form", "teaches": "wrong word class or derivation (noun, adjective, adverb)"},
+    "comparison": {"concept": "concept:grammar.comparatives", "teaches": "comparative or superlative form"},
+    "conjunction": {"concept": "concept:grammar.conjunctions", "teaches": "wrong, missing or extra linking word"},
+    "particle": {"concept": "concept:grammar.phrasal_verbs_common", "teaches": "particle of a phrasal verb"},
+    "spelling": {"concept": null, "teaches": "spelling; no curated concept"},
+    "punctuation": {"concept": null, "teaches": "punctuation or capitalisation; no curated concept"},
+    "word_choice": {"concept": null, "teaches": "lexical choice; no curated concept"},
+    "other": {"concept": null, "teaches": "anything else; no concept"}
+  },
+  "aliases": {
+    "_use": "Only the keys of the shipped concept_map in diagnose_node that are not labels themselves, so that mode `map` is exactly the shipped map with its targets corrected. No other free-text synonym is added.",
+    "tense": "verb_tense",
+    "article": "article_a_an",
+    "plural": "noun_number"
+  },
+  "rule_id_fixes": {
+    "_use": "Applied to _rule_based_diagnosis output when the bridge is on: the two ids it emits that do not exist in the graph.",
+    "concept:grammar.article": "concept:grammar.articles_a_an",
+    "concept:grammar.past_tense": "concept:grammar.past_simple"
+  },
+  "closed_prompt": {
+    "_use": "Mode `closed` only. The type line of the shipped diagnosis prompt is replaced by `type_line`; `types_line` is inserted on its own line directly before the line that starts with `Rules for \"errors\"`. Nothing else in the prompt changes.",
+    "replaces": "            \"type\": \"error_type (grammar, spelling, vocabulary, etc.)\",",
+    "type_line": "            \"type\": \"exactly one label from TYPES\",",
+    "types_line": "TYPES: article_missing, article_a_an, article_the, preposition, subject_verb_agreement, verb_tense, verb_form, irregular_verb, missing_auxiliary, missing_be, passive_voice, noun_number, possessive, pronoun_case, pronoun_missing, word_order, word_form, comparison, conjunction, particle, spelling, punctuation, word_choice, other"
+  }
+}

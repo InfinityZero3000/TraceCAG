@@ -1,0 +1,205 @@
+{
+ "schema": 1,
+ "builder_version": "wi-locness-builder-1",
+ "seed": 42,
+ "protocol": "docs/TRACE_CAG.md 5.7.8",
+ "source": {
+  "m2_files": {
+   "A.dev.gold.bea19.m2": "ddd7d1e98a1ccc3961660cc66ae44e254d52d10590a458e34b5b4c0adbf9866d",
+   "A.train.gold.bea19.m2": "79cf56f7bd2ab22624e0308c205722ba9e2fe9a1b9dc1df7b35c3f9dba3a8497",
+   "B.dev.gold.bea19.m2": "9b8ea2c7503a86d91f8f8c35f93b94532e7ebe4b1330f88af7798f67877c7469",
+   "B.train.gold.bea19.m2": "22465faee67ca87329d5fde7555e8a24fcf6d968511b13ebf74882eccd3a836f",
+   "C.dev.gold.bea19.m2": "d7cdfa7d3821f8ef4372f0cf0ba80d567e8d787338c35ca77db329f39c7fe4db",
+   "C.train.gold.bea19.m2": "66aea2af43dcf7e0022dcfd703743e802076149f4d6433d82b758d74e123ecd3"
+  },
+  "annotator": 0,
+  "unused": "N (LOCNESS), ABCN.dev, N.dev"
+ },
+ "frozen_files": {
+  "errant_concept_map.json": "953cf44327ab7514284cbbc4ef5498daa0c610e5f126603967c1c909937e4747",
+  "grammar_rule_classes.json": "4a2e2328d6d1a038aface114f3a611f7586f52090be4d9511db48c585a1a84a4",
+  "concept_mention_markers.json": "3762e228b15316de6ba476dec5890796c7f82ebb80d25e299e94e0c1552c08a4"
+ },
+ "pool_sizes": {
+  "error": "all",
+  "clean": "all"
+ },
+ "filter_order": [
+  "length",
+  "train_overlap (normalised token key equals a parsed train sentence)",
+  "duplicate (within dev)",
+  "UNK",
+  "excluded_only"
+ ],
+ "exclusions": {
+  "parsed": 3396,
+  "length": 228,
+  "duplicate": 5,
+  "unk": 129,
+  "excluded_only": 652,
+  "no_edit_lines": 0,
+  "train_overlap": 40,
+  "train_overlap_also_exact_text": 31
+ },
+ "parsed_sentences_per_level": {
+  "A": 1037,
+  "B": 1290,
+  "C": 1069
+ },
+ "noop_sentences": 1056,
+ "annotator0_edit_types": {
+  "M:ADJ": 15,
+  "M:ADV": 26,
+  "M:CONJ": 20,
+  "M:CONTR": 2,
+  "M:DET": 341,
+  "M:NOUN": 23,
+  "M:NOUN:POSS": 23,
+  "M:OTHER": 85,
+  "M:PART": 10,
+  "M:PREP": 133,
+  "M:PRON": 65,
+  "M:PUNCT": 834,
+  "M:VERB": 39,
+  "M:VERB:FORM": 21,
+  "M:VERB:TENSE": 58,
+  "R:ADJ": 75,
+  "R:ADJ:FORM": 16,
+  "R:ADV": 57,
+  "R:CONJ": 8,
+  "R:CONTR": 13,
+  "R:DET": 154,
+  "R:MORPH": 133,
+  "R:NOUN": 238,
+  "R:NOUN:INFL": 6,
+  "R:NOUN:NUM": 235,
+  "R:NOUN:POSS": 10,
+  "R:ORTH": 290,
+  "R:OTHER": 752,
+  "R:PART": 41,
+  "R:PREP": 442,
+  "R:PRON": 59,
+  "R:PUNCT": 214,
+  "R:SPELL": 269,
+  "R:VERB": 321,
+  "R:VERB:FORM": 193,
+  "R:VERB:INFL": 2,
+  "R:VERB:SVA": 145,
+  "R:VERB:TENSE": 362,
+  "R:WO": 91,
+  "U:ADJ": 12,
+  "U:ADV": 23,
+  "U:CONJ": 10,
+  "U:CONTR": 9,
+  "U:DET": 263,
+  "U:NOUN": 35,
+  "U:NOUN:POSS": 10,
+  "U:OTHER": 44,
+  "U:PART": 6,
+  "U:PREP": 100,
+  "U:PRON": 47,
+  "U:PUNCT": 76,
+  "U:VERB": 26,
+  "U:VERB:FORM": 12,
+  "U:VERB:TENSE": 38,
+  "UNK": 150
+ },
+ "error_split_edit_counts": {
+  "edits": 4609,
+  "mapped": 2690,
+  "mapped_unusable": 13,
+  "by_type": {
+   "M:CONJ": 18,
+   "M:DET": 309,
+   "M:NOUN:POSS": 19,
+   "M:PART": 10,
+   "M:PREP": 122,
+   "M:PRON": 55,
+   "M:VERB:FORM": 21,
+   "M:VERB:TENSE": 49,
+   "R:ADJ:FORM": 16,
+   "R:CONJ": 7,
+   "R:DET": 141,
+   "R:MORPH": 120,
+   "R:NOUN:INFL": 3,
+   "R:NOUN:NUM": 206,
+   "R:NOUN:POSS": 10,
+   "R:PART": 39,
+   "R:PREP": 397,
+   "R:PRON": 50,
+   "R:VERB:FORM": 169,
+   "R:VERB:INFL": 2,
+   "R:VERB:SVA": 124,
+   "R:VERB:TENSE": 314,
+   "R:WO": 77,
+   "U:CONJ": 9,
+   "U:DET": 222,
+   "U:NOUN:POSS": 9,
+   "U:PART": 3,
+   "U:PREP": 82,
+   "U:PRON": 41,
+   "U:VERB:FORM": 12,
+   "U:VERB:TENSE": 34
+  }
+ },
+ "splits": {
+  "error": {
+   "file": "error.jsonl",
+   "sha256": "0c2e9ea7d2b1deabe56ccbe1932a59ade4049c6fa44307981bbee9f2968d302a",
+   "rows": 1489,
+   "available_per_level": {
+    "A": 543,
+    "B": 600,
+    "C": 346
+   },
+   "rows_per_level": {
+    "A": 543,
+    "B": 600,
+    "C": 346
+   },
+   "exhausted_levels": [
+    {
+     "level": "C",
+     "after_rows": 1038
+    },
+    {
+     "level": "A",
+     "after_rows": 1431
+    },
+    {
+     "level": "B",
+     "after_rows": 1489
+    }
+   ]
+  },
+  "clean": {
+   "file": "clean.jsonl",
+   "sha256": "57f50afdc8757c7d409c31fc24c148dd17c4556b390a51bc77f4613a558a901a",
+   "rows": 853,
+   "available_per_level": {
+    "A": 139,
+    "B": 279,
+    "C": 435
+   },
+   "rows_per_level": {
+    "A": 139,
+    "B": 279,
+    "C": 435
+   },
+   "exhausted_levels": [
+    {
+     "level": "A",
+     "after_rows": 415
+    },
+    {
+     "level": "B",
+     "after_rows": 696
+    },
+    {
+     "level": "C",
+     "after_rows": 853
+    }
+   ]
+  }
+ }
+}

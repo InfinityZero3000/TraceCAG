@@ -32,7 +32,7 @@ TRIPLES = {"role": "system", "content": "Your task is to construct an RDF (Resou
 ASK = {"role": "system", "content": "You are a helpful assistant."}
 
 
-def ok(content="{}", usage=None, http_ms=250):
+def ok(content='{"named_entities": [], "triples": []}', usage=None, http_ms=250):   # a reply the package can parse, for either OpenIE call
     return 200, {"choices": [{"message": {"content": content}}], "usage": usage or {"prompt_tokens": 100, "completion_tokens": 20, "total_tokens": 120}, "_http_ms": http_ms}
 
 
@@ -183,3 +183,85 @@ def test_a_truncated_reply_is_not_retried_forever_or_for_other_calls():
     calls.clear()
     client.post("/v1/chat/completions", json={"model": "m", "messages": [ASK]})
     assert len(calls) == 1                                                    # only the OpenIE calls are retried
+
+
+BROKEN = '{"triples": [["Fernando Tat\\u00és", "hit", "grand slams"]]}'     # `\u00és`: a unicode escape with a digit missing
+GOOD = '{"triples": [["Fernando Tat\\u00eds", "hit", "grand slams"]]}'
+
+
+def _ask(client, kind_prompt):
+    return client.post("/v1/chat/completions", json={"model": "qwen/qwen3.8-27b", "temperature": 0, "messages": [kind_prompt, {"role": "user", "content": "x"}]})
+
+
+def test_a_malformed_openie_reply_is_asked_again_hotter_and_every_call_is_billed():
+    replies, seen = [BROKEN, GOOD], []
+
+    async def forward(payload):
+        seen.append(payload.get("temperature"))
+        return ok(replies.pop(0))
+
+    client, ledger = make_client(forward)
+    r = _ask(client, TRIPLES)
+    assert r.json()["choices"][0]["message"]["content"] == GOOD
+    assert seen == [0, proxy.RETRY_TEMPERATURE]                      # same request, only hotter, so a deterministic bad reply can change
+    assert [e["valid"] for e in ledger.total] == [False, True] and ledger.summary()["invalid"] == 1 and ledger.summary()["total_tokens"] == 240
+
+
+def test_when_every_retry_stays_malformed_only_the_broken_escape_is_dropped_and_it_is_flagged():
+    async def forward(payload):
+        return ok(BROKEN)
+
+    client, ledger = make_client(forward)
+    content = _ask(client, TRIPLES).json()["choices"][0]["message"]["content"]
+    assert content == '{"triples": [["Fernando Tatés", "hit", "grand slams"]]}'      # `\u00` dropped, the rest of the word kept
+    assert len(ledger.total) == 1 + proxy.RETRY_INVALID and ledger.total[-1]["rescued"] == "repaired" and ledger.summary()["repaired"] == 1
+
+
+def test_a_reply_nothing_can_save_becomes_a_valid_empty_list_so_one_passage_cannot_stop_the_index():
+    async def hopeless(payload):
+        return ok("sorry, no JSON here")
+
+    client, ledger = make_client(hopeless)
+    content = _ask(client, NER).json()["choices"][0]["message"]["content"]
+    assert content == '{"named_entities": []}' and proxy.openie_reply_ok(content, "ner")
+    assert len(ledger.total) == 1 + proxy.RETRY_INVALID and ledger.total[-1]["rescued"] == "emptied" and ledger.summary()["emptied"] == 1
+
+    async def fine(payload):
+        return ok('{"named_entities": []}')
+
+    client, ledger = make_client(fine)
+    _ask(client, NER)
+    assert len(ledger.total) == 1 and ledger.total[0]["valid"] and ledger.total[0]["rescued"] is None
+    client, ledger = make_client(fine)
+    _ask(client, ASK)                                                 # only OpenIE calls are judged by their JSON
+    assert len(ledger.total) == 1
+
+
+# the shape of the reply that stopped hippo-index-08 on 2026-10-28: the cut falls after a comma INSIDE a name
+CUT_TRIPLES = ('{"named_entities": ["A", "B, C"], "triples": [["A", "met", "B, C"], ["B, C", "ruled", "France"], '
+               '["Florimond Claude, Comte de Mercy')
+
+
+def test_a_triple_list_cut_by_the_cap_keeps_every_complete_triple_and_drops_only_the_unfinished_one():
+    import json
+    out = proxy.salvage_truncated(CUT_TRIPLES, "triples")
+    assert json.loads(out)["triples"] == [["A", "met", "B, C"], ["B, C", "ruled", "France"]]
+    assert proxy.salvage_truncated('{"named_entities": ["A"], "triples": [["A", "met', "triples") is None      # nothing complete to keep
+
+
+def test_an_entity_list_cut_mid_name_is_closed_after_the_last_whole_entity():
+    import json
+    assert json.loads(proxy.salvage_truncated('{"named_entities": ["A", "B, C", "Flori', "ner"))["named_entities"] == ["A", "B, C"]
+
+
+def test_a_reply_cut_at_the_larger_cap_is_salvaged_in_the_handler_and_the_package_sees_valid_json():
+    async def forward(payload):
+        status, body = ok(CUT_TRIPLES)
+        body["choices"][0]["finish_reason"] = "length"
+        return status, body
+
+    client, ledger = make_client(forward)
+    content = _ask(client, TRIPLES).json()["choices"][0]["message"]["content"]
+    assert proxy.openie_reply_ok(content, "triples") and "Florimond" not in content
+    assert len(ledger.total) == 2 and ledger.total[0]["rescued"] is None and ledger.total[-1]["rescued"] == "salvaged"    # first the larger cap, then the salvage
+    assert ledger.summary()["salvaged"] == 1

@@ -22,7 +22,7 @@ FAIR_CAG, FAIR_RAG = "cag_longcontext_think_guess", "rag_topk_think_guess"
 # reproducibility check.
 RESULT_SETS: dict[str, dict[str, Any]] = {
     "main": {"title": "Final comparison (n=500; baselines on the same questions)",
-             "reports": ["fair-rag-n500", "final-n500", "fair-cag-n500", "hippo-reader-n500", "cag-50-n500", "rag-ours-n500",
+             "reports": ["gold-final-rerun", "fair-rag-n500", "final-n500", "fair-cag-n500", "hippo-reader-n500", "cag-50-n500", "rag-ours-n500",
                          "rag-contriever-n500", "rag-none-n500"],
              "pairs": [("hipporag_forced", CX), (FAIR_CAG, CX), ("ours_forced", CX), (FAIR_RAG, CX), (FAIR_RAG, FAIR_CAG, "read_all"),
                        ("hipporag", CX), ("ours", CX), (CAG, CX), ("rag_topk", CX)]},
@@ -32,9 +32,16 @@ RESULT_SETS: dict[str, dict[str, Any]] = {
     "cache": {"title": "Final configuration with the answer cache (n=200, cold then warm)", "reports": ["final-system-cache-n200"], "pairs": []},
     # controller-clusters had no set, so it finished with no figures and no results tab
     "controller": {"title": "Reuse controller on paraphrase clusters (n=32, cold then warm)", "reports": ["controller-clusters"], "pairs": []},
-    "latency": {"title": "Cost and latency, one question at a time (n=30)", "reports": ["latency-system-n30", "latency-baselines-n30"], "pairs": []},
+    "latency": {"title": "Cost and latency, one question at a time (n=30)",
+                "reports": ["gold-latency-system-rerun", "gold-latency-baselines-rerun", "latency-system-n30", "latency-baselines-n30"], "pairs": []},
     "drift": {"title": "Cache safety on drift probes (test split)", "kind": "drift",
               "reports": ["drift-tracecag_cached", "drift-l2_only", "drift-exact_cache", "drift-l0_l1_no_certificate", "drift-l0_l1_certificate"], "pairs": []},
+    # Exploratory, never headline: the error -> concept bridge on the W&I+LOCNESS dev split (docs/TRACE_CAG.md 5.7.8).
+    "kg": {"title": "KG bridge: diagnosis on the W&I+LOCNESS dev split (exploratory)", "kind": "kg", "reports": ["kg-diag-bridge-probe30", "kg-diag-bridge-dev"], "pairs": []},
+    # The tutor arms are one unit each; the reports are merged here and compared along the catalog's `compare_to` (5.7.3). The clean-sentence unit is left out:
+    # its rows have no gold edits, so its arms would mix two kinds of sentence under one name.
+    "tutor": {"title": "KG tutor on the W&I+LOCNESS dev split: does the graph help the reply? (exploratory)", "kind": "tutor",
+              "reports": ["kg-tutor-off-n500", "kg-tutor-dense-n500", "kg-tutor-on-n500", "kg-tutor-overlay-n500", "kg-tutor-traversal-n500", "kg-tutor-traversal-b-n100"], "pairs": []},
 }
 
 
@@ -47,6 +54,29 @@ def _load_three_axis():
 
 
 _RESULTS_CACHE: dict[str, tuple[tuple, dict]] = {}
+_READINESS_CACHE: tuple[tuple, dict] | None = None
+
+
+def _report_path(camp, name: str) -> Path:
+    base = camp.dir / "reports" / f"{name}.json"
+    corrected = camp.dir / "reports" / f"{name}-v3.json"
+    return corrected if corrected.exists() else base
+
+
+def research_payload(camp) -> dict:
+    global _READINESS_CACHE
+    report_dir = camp.dir / "reports"
+    key = (camp.state.path.stat().st_mtime if camp.state.path.exists() else 0,
+           tuple(sorted((p.name, p.stat().st_mtime) for p in report_dir.glob("*.json"))))
+    if _READINESS_CACHE and _READINESS_CACHE[0] == key:
+        return _READINESS_CACHE[1]
+    try:
+        from benchmark.research_readiness import readiness_payload
+    except ImportError:
+        from research_readiness import readiness_payload
+    payload = readiness_payload(camp)
+    _READINESS_CACHE = (key, payload)
+    return payload
 
 
 def results_payload(camp, tab: str) -> dict:
@@ -54,7 +84,7 @@ def results_payload(camp, tab: str) -> dict:
     spec = RESULT_SETS.get(tab)
     if not spec:
         raise HTTPException(404, "unknown results tab")
-    key = tuple((n, p.stat().st_mtime) for n in spec["reports"] if (p := camp.dir / "reports" / f"{n}.json").exists())
+    key = tuple((n, p.name, p.stat().st_mtime) for n in spec["reports"] if (p := _report_path(camp, n)).exists())
     hit = _RESULTS_CACHE.get(tab)
     if hit and hit[0] == key:
         return hit[1]
@@ -67,13 +97,13 @@ def _results_payload(camp, tab: str) -> dict:
     spec = RESULT_SETS.get(tab)
     if not spec:
         raise HTTPException(404, "unknown results tab")
-    if spec.get("kind") == "drift":
-        have = [n for n in spec["reports"] if (camp.dir / "reports" / f"{n}.json").exists()]
+    if spec.get("kind") in ("drift", "kg", "tutor"):
+        have = [n for n in spec["reports"] if _report_path(camp, n).exists()]
         return {"title": spec["title"], "empty": not have, "figures_only": True, "reports": have, "arms": {}, "paired": [], "notes": [], "offline": {}}
     ta = _load_three_axis()
     reports = []
     for name in spec["reports"]:
-        path = camp.dir / "reports" / f"{name}.json"
+        path = _report_path(camp, name)
         if path.exists():
             reports.append((name, json.loads(path.read_text())))
     if not reports:
@@ -110,7 +140,14 @@ def create_app(camp) -> FastAPI:
 
     @app.get("/api/state")
     async def state() -> dict:
-        return camp.snapshot()
+        snap = camp.snapshot()
+        ready = await asyncio.to_thread(research_payload, camp)
+        snap["research_readiness"] = {"counts": ready["counts"], "gold_ready": ready["gold_ready"]}
+        return snap
+
+    @app.get("/api/research-readiness")
+    async def research_readiness() -> dict:
+        return await asyncio.to_thread(research_payload, camp)
 
     @app.get("/api/log/{unit_id}", response_class=PlainTextResponse)
     async def log(unit_id: str, tail: int = 120) -> str:

@@ -32,7 +32,22 @@ def proxy_call(base: str, path: str, data: bytes | None = None) -> dict:
 
 def build(args):
     from hipporag import HippoRAG
+    from hipporag.embedding_model.Contriever import ContrieverModel
     from hipporag.utils.config_utils import BaseConfig
+
+    # The pinned HippoRAG image hard-codes device_map="auto" for Contriever even though this image runs CPU-only.
+    # Under temporary Docker memory pressure Accelerate then assigns some weights to "disk", but transformers refuses
+    # that map because HippoRAG provides no offload_folder. Contriever fits when placed wholly on CPU, so make the
+    # placement deterministic instead of letting unrelated containers decide whether this benchmark can start.
+    if not getattr(ContrieverModel, "_tracecag_cpu_device_map", False):
+        original_init_embedding_config = ContrieverModel._init_embedding_config
+
+        def cpu_init_embedding_config(self):
+            original_init_embedding_config(self)
+            self.embedding_config.model_init_params["device_map"] = "cpu"
+
+        ContrieverModel._init_embedding_config = cpu_init_embedding_config
+        ContrieverModel._tracecag_cpu_device_map = True
 
     os.environ.setdefault("OPENAI_API_KEY", "proxy")   # the proxy holds the real keys
     config = BaseConfig(
@@ -81,7 +96,7 @@ def drop_unusable_cache(save_dir: str) -> int:
 def index_usage(summary: dict) -> dict:
     """The index's one-time cost: the OpenIE calls (NER and triples) of the whole ledger, every unit and retry included."""
     kinds = {k: v for k, v in summary.get("by_kind", {}).items() if k in ("ner", "triples")}
-    total = {f: sum(int(v.get(f) or 0) for v in kinds.values()) for f in ("calls", "prompt_tokens", "completion_tokens", "total_tokens", "http_ms", "failed", "truncated")}
+    total = {f: sum(int(v.get(f) or 0) for v in kinds.values()) for f in ("calls", "prompt_tokens", "completion_tokens", "total_tokens", "http_ms", "failed", "truncated", "invalid", "repaired", "salvaged", "emptied")}
     return {**total, "by_kind": kinds}
 
 
