@@ -208,7 +208,7 @@ const LABEL = { done: "Xong", running: "Đang chạy", pending: "Chờ", failed:
 const PAGES = [["overview", "Tổng quan"], ["compare", "So sánh baseline"], ["schedule", "Lịch & các bước"], ["results", "Kết quả"], ["figures", "Hình kiểm định"], ["log", "Log & sự kiện"]];
 const SET_TITLES = { main: "So sánh cuối: n=500, baseline trên cùng câu hỏi", ladder: "Mỗi khối đóng góp bao nhiêu (n=200)", sweep: "CAG: bao nhiêu ngữ cảnh là đủ (n=200; nhánh 50 đoạn là 200 câu đầu của run n=500)",
   cache: "Cấu hình cuối với cache đáp án (n=200, lạnh rồi ấm)", controller: "Bộ điều khiển tái dùng trên cụm câu diễn đạt lại (n=32, lạnh rồi ấm)", latency: "Chi phí và độ trễ, từng câu một (n=30)", drift: "An toàn của cache trên probe drift (tập test)" };
-const SETS = [["main", "So sánh cuối"], ["ladder", "Đóng góp từng khối"], ["sweep", "CAG theo cỡ ngữ cảnh"], ["cache", "Cache"], ["controller", "Bộ điều khiển"], ["latency", "Độ trễ"], ["drift", "An toàn khi drift"], ["kg", "Cầu nối KG (thăm dò)"], ["tutor", "Gia sư KG (thăm dò)"]];
+const SETS = [["main", "So sánh cuối"], ["ladder", "Đóng góp từng khối"], ["sweep", "CAG theo cỡ ngữ cảnh"], ["cache", "Cache"], ["controller", "Bộ điều khiển"], ["latency", "Độ trễ"], ["drift", "An toàn khi drift"], ["kg", "Cầu nối KG (thăm dò)"], ["tutor", "Gia sư KG (thăm dò)"], ["pers", "Gia sư KG: trạng thái (n=30 thăm dò, n=221 xác nhận)"]];
 const FIGSETS = [["quota", "Quota"], ...SETS];
 const FIG_NAMES = { paired_delta_forest: ["Hiệu F1 ghép cặp", "Hệ thống trừ từng baseline, CI 95% bootstrap, p, thắng/thua"],
   publicqa_quality: ["F1 và EM", "Mỗi nhánh, cùng câu hỏi"], three_axis_tradeoff: ["Độ chính xác theo chi phí", "F1 theo token mỗi câu, cả hai trục kèm CI"],
@@ -250,7 +250,9 @@ Object.assign(MODE_NAMES, {
   diag_v1_shipped: "Diagnosis v1 · shipped map", diag_v1_map: "Diagnosis v1 · pinned label map", diag_closed_map: "Diagnosis closed labels · pinned map",
   diag_v1_linker: "Diagnosis v1 · TF-IDF linker (exploratory)",
   tutor_kg_off: "Tutor · KG off", tutor_kg_on: "Tutor · KG on", tutor_kg_dense: "Tutor · KG, no best-first expansion", tutor_overlay: "Tutor · KG + learner overlay",
-  tutor_traversal: "Tutor · KG + mastery traversal", tutor_traversal_b: "Tutor · mastery traversal, learner B" });
+  tutor_traversal: "Tutor · KG + mastery traversal", tutor_traversal_b: "Tutor · mastery traversal, learner B",
+  tutor_pers_weak: "Tutor · weak on the error's concept", tutor_pers_strong: "Tutor · strong on the error's concept",
+  tutor_pers_placebo: "Tutor · hint points elsewhere (placebo)", tutor_pers_weak_repeat: "Tutor · weak, asked again" });
 const mname = (m) => MODE_NAMES[m] ? `${MODE_NAMES[m]} <span class="muted">${esc(m)}</span>` : esc(m);
 const MCOLOR = ["#5B9CF5", "#F08CAE", "#6CCB9B", "#F5B76A", "#A98BE8", "#6CC6D9", "#9AA5B1"];
 
