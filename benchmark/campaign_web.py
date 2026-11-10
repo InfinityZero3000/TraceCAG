@@ -42,6 +42,8 @@ RESULT_SETS: dict[str, dict[str, Any]] = {
     # its rows have no gold edits, so its arms would mix two kinds of sentence under one name.
     "tutor": {"title": "KG tutor on the W&I+LOCNESS dev split: does the graph help the reply? (exploratory)", "kind": "tutor",
               "reports": ["kg-tutor-off-n500", "kg-tutor-dense-n500", "kg-tutor-on-n500", "kg-tutor-overlay-n500", "kg-tutor-traversal-n500", "kg-tutor-traversal-b-n100"], "pairs": []},
+    # 5.7.10 probe (n=30): kept apart from "tutor" because its arms hold the sentence and change only the learner's state.
+    "pers": {"title": "KG tutor, aligned learner state, dev S1: does the reply follow the state? (probe n=30; follow-up n=221, confirmation tier)", "kind": "tutor", "reports": ["kg-pers-probe30", "kg-pers-n221"], "pairs": []},
 }
 
 

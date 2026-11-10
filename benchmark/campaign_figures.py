@@ -41,6 +41,7 @@ LABELS = {
     "none": "Closed-book (no retrieval)", "none_forced": "Closed-book (forced answer)",
     "hipporag": "HippoRAG 2", "hipporag_forced": "HippoRAG 2 (forced answer)",
     "rag_topk": "Standard RAG (top-5, same pipeline)", "cag_longcontext": "CAG (long-context, 50 passages)",
+    "rag_topk_think_guess": "Standard RAG top-5, same reader policy", "cag_longcontext_think_guess": "Long-context RAG (50 passages), same reader policy",
     "cag_ctx30": "CAG (long-context, 30 passages)", "cag_ctx10": "CAG (long-context, 10 passages)",
     "rag_topk_ircot": "+ IRCoT", "rag_topk_ircot_think": "+ reasoning", "rag_topk_ircot_think_guess": "+ no abstention",
     "rag_topk_ircot_think_guess_cx": "TRACE-CAG, reconstruction path (cache off)", "rag_topk_ircot_think_guess_cx_cached": "TRACE-CAG + answer cache (L0/L1)",
@@ -50,6 +51,8 @@ LABELS = {
     "diag_closed_map": "Diagnosis closed labels · pinned map", "diag_v1_linker": "Diagnosis v1 · TF-IDF linker (exploratory)",
     "tutor_kg_off": "Tutor · KG off", "tutor_kg_on": "Tutor · KG on", "tutor_kg_dense": "Tutor · KG, no best-first expansion",
     "tutor_overlay": "Tutor · KG + learner overlay", "tutor_traversal": "Tutor · KG + mastery traversal", "tutor_traversal_b": "Tutor · mastery traversal, learner B",
+    "tutor_pers_weak": "Tutor · weak on the error's concept", "tutor_pers_strong": "Tutor · strong on the error's concept",
+    "tutor_pers_placebo": "Tutor · hint points elsewhere (placebo)", "tutor_pers_weak_repeat": "Tutor · weak, asked again",
 }
 STATS_COPY = ("reuse_vs_fresh", "quota_by_day", "quota_cumulative", "quota_estimate_accuracy", "paired_delta_forest", "publicqa_quality", "three_axis_tradeoff", "cost_per_question", "latency_provider", "paired_cost_forest",
               "cache_effect", "drift_unsafe_acceptance", "drift_route_accuracy", "kg_bridge_rc_recall", "kg_bridge_clean_rc", "kg_tutor_arms", "kg_tutor_paired")

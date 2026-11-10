@@ -71,9 +71,11 @@ def build_parser() -> argparse.ArgumentParser:
     tutor.add_argument("--dataset", choices=[n for n, d in DATASETS.items() if d.protocol in ("wi_locness", "wi_locness_dev")], default="wi_locness_errors",
                        help="the *_dev_* sets are the 5.7.8 hold-out: real runs only, a dry run never reads them")
     tutor.add_argument("--n", type=int, default=30)
+    tutor.add_argument("--offset", type=int, default=0, help="skip the first OFFSET sentences in registered order (5.7.11: sentences no earlier tutor run answered)")
     tutor.add_argument("--profile", choices=list(PROFILES), default="kg_tutor")
     tutor.add_argument("--modes", nargs="+", choices=[n for n, m in MODES.items() if m.task == "tutor"])
     tutor.add_argument("--diag-store", type=Path, help="JSONL of diagnoses, one per sentence and reader; default: next to the report")
+    tutor.add_argument("--stratum", choices=["s1"], help="5.7.10: the first --n error sentences whose STORED closed diagnosis hits gold (reads --diag-store, never asks the provider for a diagnosis)")
     tutor.add_argument("--top-up", action="store_true", help="short of 500 clean pairs, run the next sentences through every arm, up to 525 (5.7.3)")
     tutor.add_argument("--aa-repeat", action="store_true", help="after the arms, ask the first 30 sentences of tutor_kg_on again (5.7.6 temperature check)")
     tutor.add_argument("--dry-run", action="store_true", help="everything but the provider: a fake Groq, no network, nothing stored for a real run")
@@ -265,6 +267,31 @@ async def run_args(args: argparse.Namespace) -> int:
     return 0 if report["run_validation"]["passed"] else 2
 
 
+def _perfect_labels(rows: list[dict]) -> dict[str, str]:
+    """Dry run only: for each sentence, the closed label whose concept is in gold (a perfect fake closed diagnosis)."""
+    from api.services.trace_cag.nodes_v2 import DIAGNOSIS_LABELS
+
+    by_concept = {c: label for label, c in DIAGNOSIS_LABELS.items() if c}
+    return {r["text"]: by_concept[c] for r in rows for c in r.get("gold_concepts") or () if c in by_concept}
+
+
+async def _seed_dry_store(rows: list[dict], store) -> None:
+    """Dry run only, stands in for the dev diagnosis store of 5.7.10: closed diagnoses of `rows` through the fake provider, then replay-only."""
+    from api.core.config import settings
+
+    from .protocols.diag_bridge import _attempt
+    from .runtime.tutor import diagnosis_patches
+
+    saved, settings.KG_DIAGNOSIS_BRIDGE = settings.KG_DIAGNOSIS_BRIDGE, "closed"
+    try:
+        with diagnosis_patches(store):
+            for row in rows:
+                await _attempt(row)
+    finally:
+        settings.KG_DIAGNOSIS_BRIDGE = saved
+    store.replay_only = True
+
+
 def _fake_diagnoses(rows: list[dict]) -> dict[str, list[tuple[str, str]]]:
     """Dry run only: the first mapped, usable edit of each sentence as the fake provider's diagnosis, so the prompt carries a correction."""
     out = {}
@@ -284,13 +311,17 @@ async def _run_tutor(args: argparse.Namespace, config: BenchmarkConfig) -> int:
     from .protocols.tutor import run_tutor_protocol
     from .reporting.tutor import print_summary as print_tutor_summary
     from .runtime.tutor import (
-        DiagnosisStore, FakeGroq, TutorStartupError, fake_provider, kg_snapshot_copy, no_network, pinned_environment, sha256_file, tutor_concurrency,
+        DiagnosisIntegrityError, DiagnosisStore, FakeGroq, TutorStartupError, fake_provider, kg_snapshot_copy, no_network, pinned_environment,
+        sha256_file, tutor_concurrency,
     )
 
     if config.model != READER:
         print(f"The tutor reader is {READER}, not {config.model}.")
         return 3
     modes = get_modes(args.profile, args.modes)
+    if args.stratum and (args.top_up or args.dataset not in ("wi_locness_errors", "wi_locness_dev_errors") or (not args.dry_run and not args.diag_store)):
+        print("--stratum s1 goes with an error dataset, an explicit --diag-store, and no --top-up")
+        return 3
     if any(m.task != "tutor" for m in modes):
         print("tutor runs tutor arms only; pass --profile kg_tutor or --modes tutor_*")
         return 3
@@ -315,7 +346,10 @@ async def _run_tutor(args: argparse.Namespace, config: BenchmarkConfig) -> int:
             return 3
     from .protocols.tutor import TOP_UP_MAX
 
-    rows = load_wi_locness(spec.path, max(args.n, TOP_UP_MAX) if args.top_up else args.n)
+    if args.offset and (args.stratum or args.top_up):
+        print("--offset does not combine with --stratum or --top-up")
+        return 3
+    rows = load_wi_locness(spec.path, None if args.stratum else max(args.n, TOP_UP_MAX) if args.top_up else args.n + args.offset)[args.offset:]
     path = args.report_json or config.report_dir / f"tutor-{args.dataset}-n{args.n}{'-dryrun' if args.dry_run else ''}.json"
     try:
         tutor_concurrency()
@@ -324,17 +358,19 @@ async def _run_tutor(args: argparse.Namespace, config: BenchmarkConfig) -> int:
             if args.dry_run:
                 os.environ.pop("TRACECAG_CHECKPOINT", None)
                 stack.enter_context(no_network())
-                stack.enter_context(fake_provider(FakeGroq(_fake_diagnoses(rows))))
+                stack.enter_context(fake_provider(FakeGroq(_fake_diagnoses(rows), closed_type_of=_perfect_labels(rows))))
                 store = DiagnosisStore(None, READER)
+                if args.stratum:
+                    await _seed_dry_store(rows[:4 * args.n], store)
             else:
                 await require_primary_provider(config.provider, config.model)
-                store = DiagnosisStore(args.diag_store or path.with_name(f"diagnoses-{READER.replace('/', '_')}.jsonl"), READER)
+                store = DiagnosisStore(args.diag_store or path.with_name(f"diagnoses-{READER.replace('/', '_')}.jsonl"), READER, replay_only=bool(args.stratum))
             snapshot = stack.enter_context(kg_snapshot_copy(Path(stack.enter_context(tempfile.TemporaryDirectory()))))
             result = await run_tutor_protocol(rows, modes, config, store=store, aa_repeat=args.aa_repeat, kg_snapshot=snapshot,
-                                              dry_run=args.dry_run, dataset=args.dataset, n=args.n, top_up=args.top_up)
+                                              dry_run=args.dry_run, dataset=args.dataset, n=args.n, top_up=args.top_up, stratum=args.stratum or "")
             if dev_split:
                 result["tutor"]["dev_split"] = dev_split
-    except (TutorStartupError, ProviderPreflightError) as exc:
+    except (TutorStartupError, ProviderPreflightError, DiagnosisIntegrityError) as exc:
         print(f"Tutor run refused: {exc}")
         return 3
     report = build_report(result=result, config=config, dataset_path=spec.path, dataset_name=args.dataset)

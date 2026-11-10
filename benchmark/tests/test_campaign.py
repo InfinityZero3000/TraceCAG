@@ -78,6 +78,33 @@ def test_dependencies_optional_steps_and_retry_dates_are_respected():
     assert camp.pick_next(units, status, 10_000, CFG, {}, not_before={"opt": "2026-10-22"}, today="2026-10-22")["id"] == "opt"
 
 
+def test_a_manifest_date_holds_a_unit_back_in_the_picker_and_in_the_plan():
+    from datetime import date
+
+    units = [unit("a", 100, optional=True, not_before_date="2026-11-09"), unit("b", 100)]
+    status = {"a": camp.PENDING, "b": camp.PENDING}
+    assert camp.pick_next(units, status, 10_000, CFG, {}, today="2026-11-08")["id"] == "b"
+    status["b"] = camp.DONE
+    assert camp.pick_next(units, status, 10_000, CFG, {}, today="2026-11-08") is None
+    assert camp.pick_next(units, status, 10_000, CFG, {}, today="2026-11-09")["id"] == "a"
+    assert camp.pick_next(units, status, 10_000, CFG, {}, today="2026-11-20")["id"] == "a"
+    assert camp.pick_next(units, status, 10_000, CFG, {})["id"] == "a"                      # no date to compare with: as before
+    assert camp.pick_next(units, status, 10_000, CFG, {}, not_before={"a": "2026-11-12"}, today="2026-11-10") is None   # the state's retry date still holds
+    plan = camp.plan_days(units, {"a": camp.PENDING, "b": camp.PENDING}, CFG, 19, 5, start=date(2026, 11, 7))
+    assert {x["id"]: d["date"] for d in plan for x in d["units"]} == {"b": "2026-11-07", "a": "2026-11-09"}
+    assert camp.plan_days([unit("c", 100)], {"c": camp.PENDING}, CFG, 19, 3, start=date(2026, 11, 7))[0]["units"] == [{"id": "c", "est": 100.0}]
+
+
+def test_a_malformed_manifest_date_is_refused_when_the_manifest_loads(tmp_path):
+    for bad in ("09/11/2026", "2026-13-01", "soon"):
+        path = tmp_path / "m.json"
+        path.write_text(json.dumps(manifest([unit("a", 100, not_before_date=bad)])))
+        with pytest.raises(ValueError):
+            camp.load_manifest(path)
+    path.write_text(json.dumps(manifest([unit("a", 100, not_before_date="2026-11-09")])))
+    assert camp.load_manifest(path)["units"][0]["not_before_date"] == "2026-11-09"
+
+
 def test_a_measured_unit_corrects_the_estimates_of_the_rest_of_its_group():
     u = unit("idx", 1, items=900, calib_key="per_passage")
     assert camp.estimate(u, {}) == 1
@@ -928,6 +955,51 @@ def test_kg_units_are_exploratory_optional_and_never_reach_the_gold_gate_or_pack
     assert not gold_needs & {u["id"] for u in kg}
     assert kg[1]["needs"] == ["kg-diag-bridge-probe30"] and kg[0]["est_tokens"] < kg[1]["est_tokens"]
     assert [r["id"] for r in m["config"]["recurring"]] == ["kg-offline"] and m["config"]["recurring"][0]["cmd"][2] == "benchmark.kg_offline"
+
+
+def test_the_aligned_state_probe_is_exploratory_dated_and_outside_gold():
+    from datetime import date
+
+    m = camp.load_manifest(BENCH / "campaign_manifest.json")
+    u = next(x for x in m["units"] if x["id"] == "kg-pers-probe30")
+    assert u["group"] == "kg" and u["optional"] and u["evidence_role"] == "exploratory" and u["provenance_required"] and not u.get("last") and not u.get("critical")
+    assert u["est_tokens"] == 250_000 and u["needs"] == ["kg-bridge-gate"] and u["requires_gate"] == "kg_bridge" and u["not_before_date"] == "2026-11-09"
+    assert (u["retries"], u["timeout_h"], u["report"]) == (1, 4, "reports/kg-pers-probe30.json")
+    cmd = u["cmd"]
+    assert cmd[cmd.index("--dataset") + 1] == "wi_locness_dev_errors" and cmd[cmd.index("--stratum") + 1] == "s1" and cmd[cmd.index("--n") + 1] == "30"
+    assert cmd[cmd.index("--modes") + 1:cmd.index("--diag-store")] == ["tutor_pers_weak", "tutor_pers_strong", "tutor_pers_placebo", "tutor_pers_weak_repeat"]
+    assert cmd[cmd.index("--diag-store") + 1] == next(x for x in m["units"] if x["id"] == "kg-tutor-off-n500")["cmd"][-3]   # the store the other KG units share
+    assert "--top-up" not in cmd
+    assert "kg-pers-probe30" not in {n for x in m["units"] if x["id"].startswith("gold-") for n in x.get("needs", [])}
+    assert "kg-pers-probe30" not in re.search(r"HEADLINE_UNITS = \(([^)]*)\)", (BENCH / "research_readiness.py").read_text()).group(1)
+    status = {x["id"]: camp.PENDING for x in m["units"]}
+    for x in m["units"]:
+        if x["id"] != "kg-pers-probe30":
+            status[x["id"]] = camp.DONE
+    plan = camp.plan_days(m["units"], status, m["config"], 19, 5, start=date(2026, 11, 7))
+    assert [(d["date"], [x["id"] for x in d["units"]]) for d in plan if d["units"]] == [("2026-11-09", ["kg-pers-probe30"])]
+
+
+def test_the_aligned_state_follow_up_runs_all_221_pinned_s1_sentences_on_three_arms_outside_gold():
+    m = camp.load_manifest(BENCH / "campaign_manifest.json")
+    probe = next(x for x in m["units"] if x["id"] == "kg-pers-probe30")
+    u = next(x for x in m["units"] if x["id"] == "kg-pers-n221")
+    assert u["group"] == "kg" and u["optional"] and u["evidence_role"] == "exploratory" and u["needs"] == ["kg-pers-probe30"] and u["requires_gate"] == "kg_bridge"
+    assert u["env"] == {"TRACECAG_S1_SHA256": "48fee97700f3d65d7c4aa1ff8be2f9c8275d44c6156ea783ac50fd2f5d34a543"}
+    cmd = u["cmd"]
+    assert cmd[cmd.index("--n") + 1] == "221" and cmd[cmd.index("--stratum") + 1] == "s1" and "--top-up" not in cmd
+    assert cmd[cmd.index("--modes") + 1:cmd.index("--diag-store")] == ["tutor_pers_weak", "tutor_pers_strong", "tutor_pers_placebo"]
+    assert cmd[cmd.index("--diag-store") + 1] == probe["cmd"][probe["cmd"].index("--diag-store") + 1]
+    assert "kg-pers-n221" not in {n for x in m["units"] if x["id"].startswith("gold-") for n in x.get("needs", [])}
+    assert "kg-pers-n221" not in re.search(r"HEADLINE_UNITS = \(([^)]*)\)", (BENCH / "research_readiness.py").read_text()).group(1)
+
+
+def test_the_aligned_state_result_set_exists_and_does_not_mix_into_the_tutor_tab():
+    pers, tutor = web.RESULT_SETS["pers"], web.RESULT_SETS["tutor"]
+    assert pers["kind"] == "tutor" and pers["reports"] == ["kg-pers-probe30", "kg-pers-n221"] and not {"kg-pers-probe30", "kg-pers-n221"} & set(tutor["reports"])
+    assert "tutor_pers_weak" in (BENCH / "campaign_ui.html").read_text() and '["pers"' in (BENCH / "campaign_ui.html").read_text()
+    figures = _load("campaign_figures", "campaign_figures.py")
+    assert {"tutor_pers_weak", "tutor_pers_strong", "tutor_pers_placebo", "tutor_pers_weak_repeat"} <= set(figures.LABELS)
 
 
 def test_the_kg_result_set_is_figures_only_and_keeps_out_of_the_main_tab():

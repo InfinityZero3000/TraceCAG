@@ -51,7 +51,8 @@ PINS: dict[str, str] = {
     "GROQ_MODEL": READER,
     "GROQ_MODEL_DIAGNOSE": READER,
 }
-ARM_FLAGS = ("KG_ENABLED", "KG_EXPANSION_ENABLED", "KG_MASTERY_TRAVERSAL", "LEARNER_STATE_MODE")
+ARM_FLAGS = ("KG_ENABLED", "KG_EXPANSION_ENABLED", "KG_MASTERY_TRAVERSAL", "LEARNER_STATE_MODE", "KG_DIAGNOSIS_BRIDGE")
+_STRUGGLE_HINT = re.compile(r"track record of struggling with '(.*?)' across past sessions")
 
 
 class TutorStartupError(RuntimeError):
@@ -157,11 +158,15 @@ def tutor_arm(mode: ModeSpec, *, density: float = 1.0) -> Iterator[Any]:
     """Set the arm's flags and a fake learner client, reset every cache, and put it all back afterwards."""
     from api.clients import learner_state_client
     from api.core.config import settings
-    from .fake_learner_state import FakeLearnerStateClient
+    from .fake_learner_state import STATE_POLICIES, AlignedLearnerStateClient, FakeLearnerStateClient
     from .reset import reset_runtime_state
 
     if mode.learner not in ("", "opp_a", "opp_b"):
         raise TutorStartupError(f"{mode.name}: learner {mode.learner!r} is not a tutor learner (oracle is an upper bound for tier 1 only)")
+    if mode.diag_bridge not in ("off", "map", "closed"):
+        raise TutorStartupError(f"{mode.name}: diag_bridge {mode.diag_bridge!r} is not off, map or closed")
+    if mode.state_policy and (mode.state_policy not in STATE_POLICIES or mode.learner_state_mode == "off"):
+        raise TutorStartupError(f"{mode.name}: state_policy {mode.state_policy!r} needs a known policy and learner_state_mode read")
     names = (*ARM_FLAGS, "LEARNER_STATE_INTERNAL_TOKEN")
     saved = {n: getattr(settings, n) for n in names}
     old_client = learner_state_client._CLIENT
@@ -169,9 +174,10 @@ def tutor_arm(mode: ModeSpec, *, density: float = 1.0) -> Iterator[Any]:
     settings.KG_EXPANSION_ENABLED = mode.kg_expansion
     settings.KG_MASTERY_TRAVERSAL = mode.kg_mastery_traversal
     settings.LEARNER_STATE_MODE = mode.learner_state_mode
+    settings.KG_DIAGNOSIS_BRIDGE = mode.diag_bridge
     if mode.learner_state_mode != "off":
         settings.LEARNER_STATE_INTERNAL_TOKEN = THROWAWAY_LEARNER_TOKEN
-    client = FakeLearnerStateClient(mode.learner or "opp_a", density)
+    client = AlignedLearnerStateClient(mode.state_policy) if mode.state_policy else FakeLearnerStateClient(mode.learner or "opp_a", density)
     learner_state_client._CLIENT = client
     reset_runtime_state()
     try:
@@ -270,6 +276,16 @@ def diagnosis_prompt_sha256(text: str, level: str, closed: bool) -> str:
     return hashlib.sha256(build_diagnosis_prompt(text, level, closed).encode("utf-8")).hexdigest()
 
 
+def _placebo_root_causes(root_causes: list[str]) -> list[str]:
+    """5.7.10 placebo: the sentence's root concept `g` is replaced by the concept `d` of another sentence; the errors are untouched."""
+    from .fake_learner_state import PERS_ROW
+
+    pers = PERS_ROW.get()
+    if not pers or pers.get("policy") != "placebo_g":
+        return root_causes
+    return list(dict.fromkeys(pers["d"] if c == pers["g"] else c for c in root_causes))
+
+
 def make_replay(store: DiagnosisStore, real_diagnose):
     """A `diagnose_node` that asks the provider on a (sentence, prompt) pair's first turn and replays that answer afterwards.
 
@@ -297,7 +313,7 @@ def make_replay(store: DiagnosisStore, real_diagnose):
                 ledger.extend({**u, "role": "replayed_diagnose"} for u in entry["usage"])
             result = copy.deepcopy(entry["result"])
             if entry["ok"]:
-                result["diagnosis_root_causes"] = nodes_v2.root_causes_for(result.get("diagnosis_errors") or [], bridge)
+                result["diagnosis_root_causes"] = _placebo_root_causes(nodes_v2.root_causes_for(result.get("diagnosis_errors") or [], bridge))
             return result
         before = len(ledger) if ledger is not None else 0
         spy = mock.create_autospec(nodes_v2._rule_based_diagnosis, side_effect=nodes_v2._rule_based_diagnosis)
@@ -363,6 +379,7 @@ def tutor_patches(store: DiagnosisStore) -> Iterator[None]:
                     "model": payload.get("model"), "temperature": payload.get("temperature"),
                     "system_sha256": hashlib.sha256(system.encode("utf-8")).hexdigest(), "system_chars": len(system),
                     "has_struggle_hint": "persistent track record of struggling" in system,
+                    "hint_phrase": (_STRUGGLE_HINT.search(system) or [None, ""])[1],
                     "finish_reason": ((body.get("choices") or [{}])[0]).get("finish_reason"),
                 })
             except Exception:  # the tap must never change an answer
@@ -414,13 +431,15 @@ def row_problems(*, result: Mapping[str, Any], models: list[str], summary: Mappi
 async def run_turn(pipeline, row: Mapping[str, Any], mode: ModeSpec, *, session_id: str, generation_policy: str, reader: str,
                    markers: Mapping[str, Any]) -> RunObservation:
     from api.services.trace_cag.benchmark.qa_generation import summarize_usage_ledger, usage_ledger
-    from ..metrics.tutor import score_row
+    from ..metrics.tutor import donor_mention, score_row
     from .ai_service import classify_provider
+    from .fake_learner_state import PERS_ROW
 
     started = time.monotonic()
     diag: dict[str, Any] = {}
     tap: list[dict] = []
-    token_d, token_t = _ROW_DIAG.set(diag), _TAP.set(tap)
+    pers = {**row["pers"], "policy": mode.state_policy} if mode.state_policy and row.get("pers") else None
+    token_d, token_t, token_p = _ROW_DIAG.set(diag), _TAP.set(tap), PERS_ROW.set(pers)
     result: dict[str, Any] = {}
     exc_text = ""
     try:
@@ -438,17 +457,24 @@ async def run_turn(pipeline, row: Mapping[str, Any], mode: ModeSpec, *, session_
     finally:
         _ROW_DIAG.reset(token_d)
         _TAP.reset(token_t)
+        PERS_ROW.reset(token_p)
     summary = summarize_usage_ledger(entries)
     models = [str(m) for m in result.get("models_used") or []]
     problems = row_problems(result={**result, "error": exc_text or result.get("error")}, models=models, summary=summary, diag=diag, reader=reader)
+    if mode.state_policy and (pers is None or diag.get("source") != "replayed"):
+        problems.append("aligned-state arm needs an S1 row (row['pers']) and a stored closed diagnosis, never a fresh one")
     response = str(result.get("tutor_response") or "")
     provider, model, fallback = classify_provider(models)
     usage = summary or {}
     meta = dict(result.get("retrieval_meta") or {})
+    scores = score_row(response, row, markers, (tap[0] if tap else {}).get("hint_phrase", ""))
+    if pers:
+        scores["donor_mention"] = donor_mention(response, row, markers, pers.get("donor_types") or ()) if pers["policy"] == "placebo_g" else None
+        meta["pers"] = {k: pers.get(k) for k in ("policy", "g", "d", "donor_id")}
     meta.update(
         llm_usage=summary, tutor_call=(tap[0] if tap else None), diagnosis=dict(diag), level=row["level"],
         error_types=sorted({e["type"] for e in row.get("edits") or () if e.get("status") == "mapped"}),
-        tutor_scores=score_row(response, row, markers),
+        tutor_scores=scores,
     )
     return RunObservation(
         sample_id=row["id"], mode=mode.name, answer=response, gold_answers=(),
@@ -480,8 +506,10 @@ class FakeGroq:
     """
 
     def __init__(self, gold_spans: Mapping[str, list[tuple[str, str]]] | None = None, finish_reason: str = "stop",
-                 diagnosis_text: str | None = None, open_type: str = "grammar", closed_type: str = "grammar") -> None:
+                 diagnosis_text: str | None = None, open_type: str = "grammar", closed_type: str = "grammar",
+                 closed_type_of: Mapping[str, str] | None = None) -> None:
         self.open_type, self.closed_type = open_type, closed_type   # the `type` a v1 / a closed-prompt diagnosis carries
+        self.closed_type_of = dict(closed_type_of or {})   # sentence text -> the closed label its diagnosis carries (a perfect fake diagnosis)
         self.gold_spans = dict(gold_spans or {})
         self.finish_reason = finish_reason
         self.diagnosis_text = diagnosis_text   # raw diagnosis content, for the parse-failure case
@@ -497,7 +525,7 @@ class FakeGroq:
             return None
         if kind == "diagnose":
             text = (re.search(r'Sentence: "(.*)"\n', user) or re.search(r'Sentence: "(.*)"', user)).group(1)
-            etype = self.closed_type if "\nTYPES: " in user else self.open_type
+            etype = self.closed_type_of.get(text, self.closed_type) if "\nTYPES: " in user else self.open_type
             errors = [{"span": s, "type": etype, "correction": c, "explanation": "fake diagnosis"} for s, c in self.gold_spans.get(text, [])[:1]]
             content = self.diagnosis_text if self.diagnosis_text is not None else json.dumps(
                 {"errors": errors, "intent": "correct", "fluency_score": 0.8, "grammar_score": 0.8, "confidence": 0.9, "facts": {}})

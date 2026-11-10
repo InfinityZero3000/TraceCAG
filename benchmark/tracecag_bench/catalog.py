@@ -101,6 +101,13 @@ class ModeSpec:
     learner_state_mode: str = "off"
     kg_mastery_traversal: bool = False
     learner: str = ""
+    # Aligned-state arms (docs/TRACE_CAG.md 5.7.10), tutor only. `state_policy` picks the hand-set learner state ("" keeps the
+    # hash-assigned `learner` above); `diag_bridge` is the arm's KG_DIAGNOSIS_BRIDGE; `repeat` numbers a deliberate re-run of an
+    # otherwise identical arm (the noise floor) and changes nothing but the arm's identity. All three stay out of
+    # `comparable_fields` until one is set, so every earlier tutor arm keeps its fairness report and checkpoint key.
+    state_policy: str = ""
+    diag_bridge: str = "off"
+    repeat: int = 0
 
     # Diagnosis-bridge arms (docs/TRACE_CAG.md 5.7.8, task="diag"): which prompt asks the diagnosis and which mapper turns its
     # errors into root causes. Both stay out of `comparable_fields` for any other task.
@@ -162,6 +169,8 @@ class ModeSpec:
                 learner_state_mode=self.learner_state_mode, kg_mastery_traversal=self.kg_mastery_traversal,
                 learner=self.learner,
             )
+            if self.state_policy or self.diag_bridge != "off" or self.repeat:
+                fields.update(state_policy=self.state_policy, diag_bridge=self.diag_bridge, repeat=self.repeat)
         return fields
 
 
@@ -383,10 +392,11 @@ MODES = {
 }
 
 def _tutor(name: str, label: str, parent: str = "", *, kg: bool = True, expansion: bool = True, mode: str = "off",
-           traversal: bool = False, learner: str = "opp_a") -> ModeSpec:
+           traversal: bool = False, learner: str = "opp_a", state_policy: str = "", bridge: str = "off", repeat: int = 0) -> ModeSpec:
     return ModeSpec(
         name, label, "off", "full", "flat", task="tutor", kg_enabled=kg, kg_expansion=expansion, learner_state_mode=mode,
         kg_mastery_traversal=traversal, learner=learner, compare_to=parent,
+        state_policy=state_policy, diag_bridge=bridge, repeat=repeat,
     )
 
 
@@ -400,6 +410,20 @@ MODES.update({
     "tutor_traversal": _tutor("tutor_traversal", "Tutor, KG + mastery traversal", "tutor_overlay", mode="read", traversal=True),
     "tutor_traversal_b": _tutor("tutor_traversal_b", "Tutor, mastery traversal, learner B", "tutor_traversal", mode="read", traversal=True, learner="opp_b"),
 })
+
+def _pers(name: str, label: str, parent: str, policy: str, repeat: int = 0) -> ModeSpec:
+    return _tutor(name, label, parent, mode="read", state_policy=policy, bridge="closed", repeat=repeat)
+
+
+# Aligned-state arms (5.7.10), a star around `tutor_pers_weak`: strong changes the state of the sentence's root concept, placebo
+# points the hint at another sentence's concept, the repeat re-asks the same arm.
+MODES.update({
+    "tutor_pers_weak": _pers("tutor_pers_weak", "Tutor, bridge on, learner weak on the error's concept", "", "weak_g"),
+    "tutor_pers_strong": _pers("tutor_pers_strong", "Tutor, bridge on, learner strong on the error's concept", "tutor_pers_weak", "strong_g"),
+    "tutor_pers_placebo": _pers("tutor_pers_placebo", "Tutor, bridge on, hint points at another sentence's concept", "tutor_pers_weak", "placebo_g"),
+    "tutor_pers_weak_repeat": _pers("tutor_pers_weak_repeat", "Tutor, as weak, asked again (noise floor)", "tutor_pers_weak", "weak_g", repeat=1),
+})
+
 
 def _diag(name: str, label: str, parent: str, prompt: str, mapper: str) -> ModeSpec:
     return ModeSpec(
@@ -449,6 +473,7 @@ PROFILES = {
     "kg_tutor_onoff": ("tutor_kg_off", "tutor_kg_on"),
     "kg_tutor_dense": ("tutor_kg_dense",),
     "kg_tutor_learner": ("tutor_overlay", "tutor_traversal", "tutor_traversal_b"),
+    "kg_tutor_personalization": ("tutor_pers_weak", "tutor_pers_strong", "tutor_pers_placebo", "tutor_pers_weak_repeat"),
     "controller_ablation": ("l2_only", "exact_cache", "l0_l1_no_certificate", "l0_l1_certificate", "tracecag_cached"),
 }
 

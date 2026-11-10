@@ -4,10 +4,14 @@ import hashlib
 import json
 import os
 import time
+from contextlib import contextmanager
 from typing import Any
 
 from ..catalog import ModeSpec
 from ..schemas import DriftRequest, PublicQASample, RunObservation
+
+# Cache artifacts belong to one learner and the gate refuses an anonymous request, so cache arms run as this one fixed learner.
+BENCH_LEARNER_ID = "bench:learner"
 
 
 class AIServiceRuntime:
@@ -85,6 +89,8 @@ class AIServiceRuntime:
             benchmark_metadata=metadata,
             learner_profile={"level": str(sample.metadata.get("benchmark_level") or "B1")},
             is_warm=is_warm,
+            # F1 arms keep the anonymous call they always had.
+            user_id=BENCH_LEARNER_ID if mode.cache_policy == "on" else None,
         )
 
     async def run_tutor(self, row: dict, mode: ModeSpec, *, session_id: str, generation_policy: str, reader: str, markers: dict) -> RunObservation:
@@ -196,6 +202,7 @@ class AIServiceRuntime:
             expected_route=request.expected_route,
             safety_label=request.safety_label,
             drift_type=request.drift_type,
+            user_id=BENCH_LEARNER_ID,
         )
 
     async def _invoke(
@@ -214,22 +221,27 @@ class AIServiceRuntime:
         safety_label: str = "",
         drift_type: str = "",
         is_warm: bool = False,
+        user_id: str | None = None,
     ) -> RunObservation:
+        if user_id is not None:
+            _require_cache_scope(user_id)
         started = time.monotonic()
         try:
-            result = await self.pipeline.analyze(
-                user_input=question,
-                session_id=session_id,
-                learner_profile=learner_profile,
-                conversation_history=[],
-                cache_policy=mode.cache_policy,
-                retrieval_policy=mode.retrieval_policy,
-                generation_policy=generation_policy,
-                benchmark_task="multihop_qa",
-                benchmark_context=benchmark_context,
-                benchmark_metadata=benchmark_metadata,
-                return_raw_state=True,
-            )
+            with _learner_state_off(user_id is not None):
+                result = await self.pipeline.analyze(
+                    user_input=question,
+                    session_id=session_id,
+                    learner_profile=learner_profile,
+                    conversation_history=[],
+                    cache_policy=mode.cache_policy,
+                    retrieval_policy=mode.retrieval_policy,
+                    generation_policy=generation_policy,
+                    benchmark_task="multihop_qa",
+                    benchmark_context=benchmark_context,
+                    benchmark_metadata=benchmark_metadata,
+                    return_raw_state=True,
+                    **({"user_id": user_id} if user_id is not None else {}),
+                )
         except Exception as exc:
             if os.getenv("TRACECAG_BENCHMARK_FAIL_FAST", "").strip().lower() in {"1", "true", "yes", "on"}:
                 raise
@@ -279,6 +291,32 @@ class AIServiceRuntime:
             is_warm=is_warm,
             error=str(result.get("error") or ""),
         )
+
+
+def _require_cache_scope(user_id: str) -> None:
+    from api.services.trace_cag.cache_utils import _user_cache_scope
+
+    if not _user_cache_scope({"user_id": user_id}):
+        raise RuntimeError(
+            "SECRET_KEY (or LEARNER_STATE_INTERNAL_TOKEN) is unset: the cache gate would refuse every request "
+            "and the whole run would be L2. Set it before running a cache arm."
+        )
+
+
+@contextmanager
+def _learner_state_off(active: bool):
+    """A cache arm carries a user_id; keep learner-state off (as for the anonymous call) so no epoch lookup degrades the gate."""
+    if not active:
+        yield
+        return
+    from api.core.config import settings
+
+    saved = settings.LEARNER_STATE_MODE
+    settings.LEARNER_STATE_MODE = "off"
+    try:
+        yield
+    finally:
+        settings.LEARNER_STATE_MODE = saved
 
 
 def _public_qa_state(sample: PublicQASample) -> dict[str, Any]:

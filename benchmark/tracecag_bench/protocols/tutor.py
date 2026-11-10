@@ -20,11 +20,11 @@ from ..metrics.tutor import load_markers
 from ..reporting.paired import paired_metric_deltas
 from ..reporting.progress import marker_line, terminal_marker
 from ..reporting.three_axis import three_axis_table
-from ..reporting.tutor import prompt_diff_rates, summarize_arm, tutor_scorers, verdicts
+from ..reporting.tutor import pers_checks, prompt_diff_rates, summarize_arm, tutor_scorers, verdicts
 from ..runtime.ai_service import AIServiceRuntime
 from ..runtime.reset import reset_runtime_state
 from ..runtime.tutor import (
-    PINS, READER, DiagnosisStore, frozen_sha256, startup_assertions, tutor_arm, tutor_concurrency, tutor_patches,
+    PINS, READER, DiagnosisStore, diagnosis_prompt_sha256, frozen_sha256, startup_assertions, tutor_arm, tutor_concurrency, tutor_patches,
 )
 from ..schemas import RunObservation
 from .public_qa import _ABORT_ERROR_RATE, _ABORT_GRACE, Checkpoint
@@ -101,6 +101,50 @@ async def _arm_pass(runtime, rows, mode, config, markers, store, checkpoint, ckp
     return observations
 
 
+PERS_DONOR_OFFSET = 7
+
+
+def select_s1(rows: Sequence[Mapping[str, Any]], store: DiagnosisStore, n: int) -> tuple[list[dict], dict[str, Any]]:
+    """Docs/TRACE_CAG.md 5.7.10 stratum S1: the first `n` sentences, in registered order, whose STORED closed diagnosis has a root concept in gold.
+
+    Decided before any arm runs and shared by all of them; nothing is asked of the provider (a sentence with no closed diagnosis
+    in the store is skipped and counted). `g` is the first such concept. Each kept row gets `pers`: `g`, the donor's concept `d`
+    and the donor's error types, the donor being the sentence `PERS_DONOR_OFFSET` places on in the kept list (wrapping), moved on
+    until its concept differs from `g` (a different concept is a different closed label: the label map is one to one).
+    """
+    from api.services.trace_cag.nodes_v2 import root_causes_for
+
+    kept: list[tuple[dict, str]] = []
+    missing = no_hit = 0
+    for row in rows:
+        entry = store.entries.get((row["id"], diagnosis_prompt_sha256(row["text"], str(row["simulated_level"]), True)))
+        if entry is None:
+            missing += 1
+            continue
+        hit = next((c for c in root_causes_for(entry["result"].get("diagnosis_errors") or [], "closed") if c in set(row.get("gold_concepts") or ())), None)
+        if hit is None:
+            no_hit += 1
+            continue
+        kept.append((row, hit))
+        if len(kept) == n:
+            break
+    if len(kept) < 2:
+        raise RuntimeError(f"S1 needs at least 2 sentences with a stored closed diagnosis hitting gold, found {len(kept)} ({missing} not in the store)")
+    out: list[dict] = []
+    for i, (row, g) in enumerate(kept):
+        j = next((k for k in ((i + PERS_DONOR_OFFSET + t) % len(kept) for t in range(len(kept))) if k != i and kept[k][1] != g), None)
+        if j is None:
+            raise RuntimeError("S1: every sentence has the same root concept, so no placebo donor exists")
+        donor, d = kept[j]
+        types = sorted({e["type"] for e in donor.get("edits") or () if e.get("status") == "mapped"})
+        out.append({**row, "pers": {"g": g, "d": d, "donor_id": donor["id"], "donor_types": types}})
+    info = {"stratum": "s1", "requested": n, "selected": len(out), "skipped_not_in_store": missing, "skipped_no_gold_hit": no_hit,
+            "scanned": missing + no_hit + len(out), "ids": [r["id"] for r in out],
+            "pers": {r["id"]: {k: r["pers"][k] for k in ("g", "d", "donor_id")} for r in out}}
+    info["sha256"] = hashlib.sha256(json.dumps(info["pers"], sort_keys=True).encode()).hexdigest()
+    return out, info
+
+
 def valid_pairs(observations: Sequence[RunObservation], fairness: Mapping[str, Any], modes: Sequence[ModeSpec]) -> int:
     """Sentences answered cleanly by both arms of the fewest-paired comparison (a lone arm: its own clean rows)."""
     clean: dict[str, set[str]] = {m.name: set() for m in modes}
@@ -115,14 +159,19 @@ async def run_tutor_protocol(
     rows: list[dict], modes: list[ModeSpec], config: BenchmarkConfig, *, runtime: AIServiceRuntime | None = None,
     store: DiagnosisStore | None = None, aa_repeat: bool = False, kg_snapshot: Mapping[str, Any] | None = None,
     dry_run: bool = False, dataset: str = "wi_locness_errors", n: int | None = None, top_up: bool = False,
-    valid_target: int = TOP_UP_TARGET, max_rows: int = TOP_UP_MAX,
+    valid_target: int = TOP_UP_TARGET, max_rows: int = TOP_UP_MAX, stratum: str = "",
 ) -> dict:
     """`rows` is everything that may be used, `n` how many to start with. With `top_up`, short of `valid_target` clean pairs the
     next sentences in list order go through every arm, up to `max_rows` (5.7.3); only provider errors can trigger it, never scores."""
     tutor_concurrency()
     if dataset in ("wi_locness_clean", "wi_locness_dev_clean") and not {m.name for m in modes} <= {"tutor_kg_off", "tutor_kg_on"}:
         raise RuntimeError("5.7.3: the clean sentences are run on tutor_kg_off and tutor_kg_on only")
-    all_rows, rows = rows, rows[:n] if n else rows
+    if stratum not in ("", "s1"):
+        raise ValueError(f"unknown stratum {stratum!r}")
+    if stratum and top_up:
+        raise RuntimeError("--top-up and --stratum do not combine: S1 is fixed before the run")
+    if any(m.state_policy for m in modes) and stratum != "s1":
+        raise RuntimeError("5.7.10: an aligned-state arm needs the S1 stratum")
     verify_frozen_files()
     markers = load_markers()
     if config.model != READER:
@@ -130,8 +179,21 @@ async def run_tutor_protocol(
     assertions = startup_assertions()
     runtime = runtime or AIServiceRuntime(dataset="musique")
     store = store or DiagnosisStore(os.getenv("TRACECAG_DIAG_STORE"), READER)
+    s1: dict[str, Any] | None = None
+    if stratum:
+        want = n or AA_N
+        rows, s1 = select_s1(rows, store, want)
+        if s1["selected"] < want:   # a short stratum would silently become a different, smaller experiment
+            raise RuntimeError(f"S1 has {s1['selected']} sentences, {want} requested")
+        pinned = os.getenv("TRACECAG_S1_SHA256")
+        if pinned and pinned != s1["sha256"]:
+            raise RuntimeError(f"S1 sha256 {s1['sha256']} is not the registered {pinned}")
+        n = None
+    all_rows, rows = rows, rows[:n] if n else rows
     pins, frozen = pins_in_effect(), frozen_sha256()
     context = {"pins": pins, "frozen": frozen, "snapshot": (kg_snapshot or {}).get("expected_sha256"), "dataset": dataset, "density": 1.0, "dry_run": dry_run}
+    if s1:
+        context["stratum"] = s1["sha256"]
     run_id = os.getenv("TRACECAG_RUN_ID", f"adhoc-{int(time.time())}")
     counters = {"done": 0, "target": len(rows) * len(modes), "started": time.monotonic(), "run_id": run_id,
                 "stage_id": os.getenv("TRACECAG_STAGE_ID", "full"), "suite_id": os.getenv("TRACECAG_SUITE_ID", dataset)}
@@ -192,12 +254,17 @@ async def run_tutor_protocol(
     for o in rows_d:
         by_mode[o["mode"]].append(o)
     concurrency = {m.name: 1 for m in modes}
+    # ponytail: the 5.7.10 probe read the first AA_N S1 sentences (checked equal to its report on 2026-11-09); any larger S1 run
+    # also reports its primary family without them, since those outcomes were already seen.
+    seen = s1["ids"][:AA_N] if s1 and len(s1["ids"]) > AA_N else ()
+    extra = {"pers_checks": pers_checks(rows_d, fairness, seen)} if any(m.state_policy for m in modes) else {}
     scorers = tutor_scorers()
     paired = paired_metric_deltas(rows_d, fairness, scorers)
     import api.services.trace_cag.retrieve as retrieve
 
     embedder = getattr(getattr(retrieve._retrieval_v3_instance, "embedder", None), "_fallback_mode", None)
     return {
+        **extra,
         "protocol": "tutor", "run_id": run_id, "stage_id": counters["stage_id"], "suite_id": counters["suite_id"],
         "evidence_mode": "tutor", "fairness": fairness, "sample_concurrency": concurrency,
         "three_axis": three_axis_table(rows_d, fairness, concurrency, scorers=scorers),
@@ -207,7 +274,7 @@ async def run_tutor_protocol(
         "tutor": {"pins": pins, "assertions": assertions, "frozen_sha256": frozen, "kg_snapshot": dict(kg_snapshot or {}),
                   "deviations": DEVIATIONS, "dry_run": dry_run, "dataset": dataset, "n_sentences": used, "top_up": {"enabled": top_up, "target": valid_target, "max_rows": max_rows, "batches": top_ups,
                                                     "valid_pairs": valid_pairs(all_obs, fairness, modes)}, "aa_repeat": aa,
-                  "embedder_hash_fallback": embedder, "diagnosis_store": {"entries": len(store.entries), "failed_this_run": len(store.failed)},
+                  "embedder_hash_fallback": embedder, "stratum": s1, "diagnosis_store": {"entries": len(store.entries), "failed_this_run": len(store.failed)},
                   "learner_density": 1.0, "warm_up_s": warm_up_s},
         "figure_metrics": {"methods": [{"method_id": m.name, "label": m.label} for m in modes], "paired_deltas": []},
     }

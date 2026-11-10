@@ -5,6 +5,7 @@ the errors in the sentence. `oracle` is the only learner that reads gold labels 
 """
 from __future__ import annotations
 
+import contextvars
 import hashlib
 from datetime import datetime, timezone
 from typing import Any, Iterable
@@ -71,4 +72,34 @@ class FakeLearnerStateClient:
         self.calls += 1
         ids = list(dict.fromkeys(concept_ids))[:100]
         states = fake_states(self.learner, ids, density=self.density, gold=self.gold, now=self.now)
+        return LearnerStateResult(state_epoch=STATE_EPOCH, states=states, degraded=False)
+
+
+# 5.7.10: the row under way, set by `run_turn` for the length of one turn: {"policy", "g", "d", ...}.
+PERS_ROW: contextvars.ContextVar[dict | None] = contextvars.ContextVar("tutor_pers_row", default=None)
+STATE_POLICIES = ("weak_g", "strong_g", "placebo_g")
+
+
+class AlignedLearnerStateClient:
+    """5.7.10: every record has error_count=3 and mastery 0.8, except one concept, which is weak (0.2).
+
+    The weak concept is the sentence's own root concept `g` (`weak_g`), none (`strong_g`: the same records with `g` at 0.8) or
+    the concept `d` of another sentence (`placebo_g`). The sentence is read from `PERS_ROW`, so a row that carries no `g`
+    gets nothing weak: `run_turn` refuses such a row for an arm with a policy.
+    """
+
+    def __init__(self, policy: str, now: datetime | None = None) -> None:
+        if policy not in STATE_POLICIES:
+            raise ValueError(f"unknown state policy {policy!r}")
+        self.policy, self.now, self.calls = policy, now, 0
+
+    async def batch_get(self, user_id: str, concept_ids: list[str], *, deadline: float):
+        from api.clients.learner_state_client import LearnerStateResult
+
+        self.calls += 1
+        pers = PERS_ROW.get() or {}
+        weak = {"weak_g": pers.get("g"), "placebo_g": pers.get("d")}.get(self.policy)
+        stamp = (self.now or datetime.now(timezone.utc)).isoformat()
+        states = {cid: {"concept_id": cid, "mastery_probability": WEAK if cid == weak else STRONG, "stability_days": STABILITY_DAYS,
+                        "last_interacted_at": stamp, "error_count": 3} for cid in dict.fromkeys(concept_ids[:100])}
         return LearnerStateResult(state_epoch=STATE_EPOCH, states=states, degraded=False)

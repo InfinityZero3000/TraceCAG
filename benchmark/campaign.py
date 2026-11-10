@@ -83,6 +83,8 @@ def load_manifest(path: Path = DEFAULT_MANIFEST) -> dict:
         missing = [n for n in u.get("needs", []) if n not in ids]
         if missing:
             raise ValueError(f"{u['id']} needs unknown units {missing}")
+        if "not_before_date" in u:
+            date.fromisoformat(u["not_before_date"])
     rids = [r["id"] for r in data.get("config", {}).get("recurring", [])]
     if len(rids) != len(set(rids)) or set(rids) & set(ids):
         raise ValueError("recurring ids must be unique and differ from unit ids")
@@ -139,6 +141,8 @@ def pick_next(units: list[dict], status: dict[str, str], remaining: float, cfg: 
             return False
         if not_before and today and not_before.get(u["id"], "") > today:
             return False
+        if today and u.get("not_before_date", "") > today:   # a manifest date (UTC, ISO), unlike the state's retry dates
+            return False
         return estimate(u, calibration) * cfg["unit_margin"] <= remaining
 
     early = [u for u in units if not u.get("last")]
@@ -163,7 +167,7 @@ def plan_days(units: list[dict], status: dict[str, str], cfg: dict, orgs: int, d
     for d in range(days):
         cap, used, todays = capacity(orgs, cfg), used_today if d == 0 else 0.0, []
         while True:
-            u = pick_next(units, status, cap - used, cfg, calibration, include_optional)
+            u = pick_next(units, status, cap - used, cfg, calibration, include_optional, today=(day + timedelta(days=d)).isoformat())
             if u is None:
                 break
             cost = estimate(u, calibration)

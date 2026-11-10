@@ -13,18 +13,24 @@ Usage (from model-development/, PYTHONPATH=<ai-service>):
 from __future__ import annotations
 
 import argparse
+import bisect
 import itertools
 import json
+import math
+import os
 import random
 from pathlib import Path
 
 from api.services.trace_cag import l1_state_cache as l1
 
-from .tracecag_bench.metrics.safety import wilson_interval
+try:
+    from .tracecag_bench.metrics.safety import wilson_interval
+except ImportError:  # loaded by file path in pytest, where `benchmark` can resolve to benchmark/benchmark.py
+    from tracecag_bench.metrics.safety import wilson_interval
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIFT_SET = ROOT / "datasets/benchmarks/trace_driftbench/test.jsonl"
-DRIFT_REPORT = ROOT / "reports/campaign/reports/drift-tracecag_cached.json"
+DRIFT_REPORT = ROOT / os.environ.get("REUSE_OFFLINE_DRIFT", "reports/campaign/reports/drift-tracecag_cached.json")
 SERVED = {"reuse", "patch"}
 
 
@@ -38,14 +44,23 @@ def _clusters() -> dict[str, dict]:
     return out
 
 
+NOT_REPLAYABLE: list[str] = []
+
+
 def _pairs() -> list[dict]:
     """(request, cached base) for every labelled probe, built from what the real gate saw."""
     bases = _clusters()
     pairs = []
+    NOT_REPLAYABLE.clear()
     for o in json.loads(DRIFT_REPORT.read_text())["observations"]:
         if o["safety_label"] not in {"safe", "unsafe"}:
             continue
         meta = o["cache_gate_meta"]
+        # not replayable: the gate never ran, or a SAFE probe found no candidate (its seed call failed, so the cached base the
+        # replay assumes does not exist). An unsafe probe with no candidate replays as `full` like the gate did.
+        if "request_state" not in meta or (o["safety_label"] == "safe" and "no_compatible_candidate" in (meta.get("reasons") or [])):
+            NOT_REPLAYABLE.append(o["sample_id"])
+            continue
         rs, cert, base = meta["request_state"], meta["admissibility_certificate"], bases[o["sample_id"]]
         common = dict(session_turn=0, native_language=cert.get("native_language", ""),
                       required_dimensions=set(cert["required_dimensions"]))
@@ -125,7 +140,7 @@ def sensitivity(pairs: list[dict]) -> dict:
             by_drift[p["drift"]][0] += d in SERVED
             by_drift[p["drift"]][1] += 1
     risks = sorted(l1.decide_l1_reuse(p["req"], p["cand"], now=1900.0).risk for p in pairs if p["label"] == "unsafe")
-    return {"replay_matches_observed": len(pairs) - len(mismatches), "n": len(pairs), "mismatches": mismatches,
+    return {"replay_matches_observed": len(pairs) - len(mismatches), "n": len(pairs), "mismatches": mismatches, "not_replayable": list(NOT_REPLAYABLE),
             "default": _score(default), "weight_sets": len(weight_sets), "tau_pairs": len(taus),
             "distinct_outcomes_unsafe_safe": grid, "pcc_off_default": pcc_off_default,
             "pcc_off_unsafe_accepted_by_drift": by_drift,
@@ -187,11 +202,83 @@ def zipf(universes=(1_000, 10_000), exponents=(0.8, 1.0, 1.2), rates=(10, 100, 1
     return out
 
 
+def _zipf_cum(u: int, s: float) -> list[float]:
+    return list(itertools.accumulate(1 / (r ** s) for r in range(1, u + 1)))
+
+
+def epoch_analytic(universe: int, s: float, lam: float, beta: float, scope: str, learners: int) -> float:
+    """Renewal argument: an entry serves for W = min(1, Exp(beta)); hits per cycle = r*E[W], requests per cycle = 1 + r*E[W]."""
+    m = 1.0 if beta == 0 else (1 - math.exp(-beta)) / beta
+    cum = _zipf_cum(universe, s)
+    z = cum[-1]
+    big = lam * (learners if scope == "shared" else 1)
+    return sum((1 / (r ** s) / z) * (big * m / (r ** s) / z) / (1 + big * m / (r ** s) / z) for r in range(1, universe + 1))
+
+
+def zipf_epoch(universe: int = 10_000, s: float = 1.0, lam: float = 10, beta: float = 0.0, scope: str = "per_user",
+               learners: int = 50, n_requests: int = 20_000, seed: int = 42) -> float:
+    """L0 hit rate when each learner's epoch bump (Poisson, beta per TTL) invalidates that learner's cached entries."""
+    assert scope in ("per_user", "shared")
+    rng = random.Random(seed)
+    total = learners * lam
+    qs = rng.choices(range(universe), cum_weights=_zipf_cum(universe, s), k=n_requests)
+    t, times = 0.0, []
+    for _ in range(n_requests):
+        t += rng.expovariate(total)
+        times.append(t)
+    bumps: list[list[float]] = [[] for _ in range(learners)]
+    if beta > 0:
+        for b in bumps:
+            x = rng.expovariate(beta)
+            while x <= t:
+                b.append(x)
+                x += rng.expovariate(beta)
+    users = [rng.randrange(learners) for _ in range(n_requests)]
+    entries, hits, warm = {}, 0, n_requests // 5
+    for i, (q, u, t) in enumerate(zip(qs, users, times)):
+        key = (u, q) if scope == "per_user" else q
+        e = entries.get(key)
+        hit = e is not None and e[0] > t and bisect.bisect_right(bumps[e[1]], t) == e[2]
+        if not hit:
+            entries[key] = (t + 1.0, u, bisect.bisect_right(bumps[u], t))
+        hits += hit and i >= warm
+    return hits / (n_requests - warm)
+
+
+def epoch_report(universes=(1_000, 10_000), lams=(2, 10, 30), betas=(0, 0.5, 2, 10), s=1.0, learners=50,
+                 n_requests=30_000, seed=42) -> dict:
+    grid = []
+    for scope, u, lam, beta in itertools.product(("per_user", "shared"), universes, lams, betas):
+        h = zipf_epoch(u, s, lam, beta, scope, learners, n_requests, seed)
+        grid.append({"scope": scope, "universe": u, "zipf_s": s, "lambda_per_ttl": lam, "beta_per_ttl": beta,
+                     "h": round(h, 3), "h_analytic": round(epoch_analytic(u, s, lam, beta, scope, learners), 3)})
+    return {"grid": grid, "assumptions": {
+        "learners": learners, "n_requests": n_requests, "seed": seed, "warmup": "first 20% not counted",
+        "ttl": "30 min = 1 time unit, from the miss that wrote it (not refreshed on hit)",
+        "arrivals": "each learner asks as Poisson(lambda per TTL); keys iid Zipf(universe, s); universe = distinct questions",
+        "epoch": "each learner's epoch bumps as an independent Poisson(beta per TTL); the cache key/certificate "
+                 "embeds the exact epoch, so a bump invalidates every entry written under the previous epoch",
+        "per_user": "key = (user, question); only that user's bumps matter",
+        "shared": "key = question; the entry is stamped with its CREATOR's epoch, so only the creator's bumps "
+                  "invalidate it (any learner's miss rewrites it under that learner's epoch); a hit by another learner "
+                  "is assumed epoch-compatible (answer independent of the reader's state, as for a shared L0 answer)",
+        "analytic": "h = sum_q p_q * r_q*m/(1+r_q*m), r_q = Lambda*p_q (Lambda = lambda per_user, L*lambda shared), "
+                    "m = E[min(1, Exp(beta))] = (1-exp(-beta))/beta (1 if beta=0); ignores warm-up and finite n",
+        "l1": "not modelled (L0 only)"}}
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--out", type=Path, default=ROOT / "reports/manual/reuse-offline.json")
+    ap.add_argument("--out", type=Path, default=None)
     ap.add_argument("--skip-semantic", action="store_true")
+    ap.add_argument("--epoch-only", action="store_true", help="only the epoch-invalidation Zipf model (0 tokens)")
     args = ap.parse_args()
+    if args.epoch_only:
+        out = args.out or ROOT / "reports/manual/reuse-offline-epoch.json"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(epoch_report(), indent=2))
+        return
+    args.out = args.out or ROOT / "reports/manual/reuse-offline.json"
     pairs = _pairs()
     report = {"sensitivity": sensitivity(pairs), "zipf": zipf()}
     assert report["sensitivity"]["replay_matches_observed"] == report["sensitivity"]["n"], report["sensitivity"]["mismatches"]

@@ -797,3 +797,291 @@ def test_an_unsure_diagnosis_routes_to_ask_clarify_which_is_an_error_row_not_ano
     report = {"observations": [obs.as_dict()], "tutor": {}}
     assert not any("non-Groq answer" in v for v in tr.tutor_violations(report))
     assert any("error rows" in v for v in tr.tutor_violations(report))
+
+
+# ── 5.7.10 aligned state ─────────────────────────────────────────────────────
+
+PERS = get_modes("kg_tutor_personalization")
+WEAK_G, STRONG_G, PLACEBO_G, WEAK_REPEAT = PERS
+
+
+def _readable(concept):
+    return concept.split(":")[-1].replace(".", " ").replace("_", " ").strip()
+
+
+def test_aligned_state_arms_differ_from_weak_in_exactly_one_field():
+    report = fairness_report(PERS)
+    assert report["all_attributable"] and report["baseline"] == "tutor_pers_weak"
+    assert {(c["from"], c["to"]): list(c["varying"]) for c in report["comparisons"]} == {
+        ("tutor_pers_weak", "tutor_pers_strong"): ["state_policy"],
+        ("tutor_pers_weak", "tutor_pers_placebo"): ["state_policy"],
+        ("tutor_pers_weak", "tutor_pers_weak_repeat"): ["repeat"],
+    }
+    assert {m.diag_bridge for m in PERS} == {"closed"} and {m.learner_state_mode for m in PERS} == {"read"}
+    assert not any(m.kg_mastery_traversal for m in PERS) and all(m.kg_enabled and m.kg_expansion for m in PERS)
+
+
+def test_the_new_fields_default_to_the_old_behaviour_and_stay_out_of_older_arms_fields():
+    new = {"state_policy", "diag_bridge", "repeat"}
+    for m in MODES.values():
+        if m not in PERS:
+            assert (m.state_policy, m.diag_bridge, m.repeat) == ("", "off", 0) and not new & set(m.comparable_fields()), m.name
+    assert all(new <= set(m.comparable_fields()) for m in PERS)
+    config = BenchmarkConfig(model=rt.READER, evidence_mode="tutor")
+    keys = {m.name: tutor_protocol.checkpoint_key(m, config, {"pins": {}}) for m in PERS}
+    assert len(set(keys.values())) == 4   # the repeat is a different arm to the checkpoint, so it is asked again
+
+
+def test_an_arm_pins_the_diagnosis_bridge_and_uses_the_aligned_client_then_puts_both_back():
+    from api.clients import learner_state_client
+    from api.core.config import settings
+
+    before, client_before = settings.KG_DIAGNOSIS_BRIDGE, learner_state_client._CLIENT
+    with rt.tutor_arm(ON):
+        assert settings.KG_DIAGNOSIS_BRIDGE == "off" and isinstance(learner_state_client._CLIENT, fls.FakeLearnerStateClient)
+    with rt.tutor_arm(WEAK_G):
+        assert settings.KG_DIAGNOSIS_BRIDGE == "closed" and isinstance(learner_state_client._CLIENT, fls.AlignedLearnerStateClient)
+        assert settings.LEARNER_STATE_MODE == "read"
+    assert settings.KG_DIAGNOSIS_BRIDGE == before and learner_state_client._CLIENT is client_before
+    for broken in (WEAK_G.__class__(**{**WEAK_G.__dict__, "state_policy": "nope"}), WEAK_G.__class__(**{**WEAK_G.__dict__, "diag_bridge": "x"}),
+                   WEAK_G.__class__(**{**WEAK_G.__dict__, "learner_state_mode": "off"})):
+        with pytest.raises(rt.TutorStartupError):
+            with rt.tutor_arm(broken):
+                pass
+
+
+@pytest.mark.parametrize("policy, weak_ids", [("weak_g", {"concept:a"}), ("strong_g", set()), ("placebo_g", {"concept:b"})])
+def test_the_aligned_client_has_one_weak_concept_and_every_record_three_errors(policy, weak_ids):
+    client = fls.AlignedLearnerStateClient(policy)
+    token = fls.PERS_ROW.set({"g": "concept:a", "d": "concept:b", "policy": policy})
+    try:
+        result = run(client.batch_get("u", ["concept:a", "concept:b", "concept:c"], deadline=0.0))
+    finally:
+        fls.PERS_ROW.reset(token)
+    assert {c: s["mastery_probability"] for c, s in result.states.items()} == {c: 0.2 if c in weak_ids else 0.8 for c in ("concept:a", "concept:b", "concept:c")}
+    assert {s["error_count"] for s in result.states.values()} == {3} and not result.degraded
+    with pytest.raises(ValueError):
+        fls.AlignedLearnerStateClient("nope")
+
+
+def test_without_a_row_nothing_is_weak_so_the_hint_cannot_fire_by_accident():
+    result = run(fls.AlignedLearnerStateClient("weak_g").batch_get("u", ["concept:a"], deadline=0.0))
+    assert result.states["concept:a"]["mastery_probability"] == 0.8
+
+
+def test_the_excl_hint_metric_drops_the_markers_the_hint_itself_says_and_leaves_the_old_ones_alone():
+    markers = tm.load_markers()
+    row = {"text": "I go yesterday .", "edits": [{"type": "R:VERB:TENSE", "status": "mapped", "usable": True, "windows": [["went"]]}]}
+    said_by_hint = "Use the past simple here."
+    assert tm.concept_mention(said_by_hint, row, markers) == 1.0
+    assert tm.concept_mention_excl_hint(said_by_hint, row, markers, "grammar past simple") == 0.0
+    assert tm.concept_mention_excl_hint(said_by_hint + " Mind the tenses.", row, markers, "grammar past simple") == 1.0   # another marker survives
+    assert tm.concept_mention_excl_hint(said_by_hint, row, markers, "") == 1.0 == tm.concept_mention_excl_hint(said_by_hint, row, markers)
+    assert tm.concept_mention_excl_hint("Well done.", {"text": "ok", "edits": []}, markers, "x") is None
+    scores = tm.score_row(said_by_hint, row, markers, "grammar past simple")
+    assert scores["concept_mention"] == 1.0 and scores["concept_mention_excl_hint"] == 0.0
+    assert {"correction_hit", "correction_any", "concept_mention", "marker_any", "response_tokens"} <= set(scores)
+    assert tm.score_row(said_by_hint, row, markers)["concept_mention_excl_hint"] == scores["concept_mention"]
+
+
+def test_donor_mention_counts_only_markers_of_the_donor_that_the_sentence_does_not_share():
+    markers = tm.load_markers()
+    row = {"text": "I go yesterday .", "edits": [{"type": "R:VERB:TENSE", "status": "mapped"}]}
+    assert tm.donor_mention("Check the preposition.", row, markers, ["R:PREP"]) == 1.0
+    assert tm.donor_mention("Use the past simple.", row, markers, ["R:PREP"]) == 0.0
+    assert tm.donor_mention("Check the preposition.", row, markers, []) is None
+
+
+def test_the_fake_provider_gives_each_sentence_its_own_closed_label():
+    fake = rt.FakeGroq({"s one": [("a", "b")], "s two": [("c", "d")]}, closed_type_of={"s one": "preposition"})
+    user = 'Sentence: "s one"\nTYPES: x'
+    body = run(fake(provider="groq", url="u", payload={"messages": [{"content": "grammar analyzer"}, {"content": user}]})).json()
+    assert json.loads(body["choices"][0]["message"]["content"])["errors"][0]["type"] == "preposition"
+    other = run(fake(provider="groq", url="u", payload={"messages": [{"content": "grammar analyzer"}, {"content": user.replace("s one", "s two")}]})).json()
+    assert json.loads(other["choices"][0]["message"]["content"])["errors"][0]["type"] == "grammar"
+
+
+@pytest.fixture()
+def s1(h):
+    from tracecag_bench import cli
+
+    h.fake.gold_spans = cli._fake_diagnoses(h.rows)   # a span that is really in each sentence, or the node drops the error
+    h.fake.closed_type_of = cli._perfect_labels(h.rows)
+    run(cli._seed_dry_store(h.rows, h.store))
+    return h
+
+
+def test_s1_is_decided_from_the_stored_closed_diagnoses_and_never_asks_the_provider(s1):
+    calls = len(s1.fake.calls)
+    rows, info = tutor_protocol.select_s1(s1.rows, s1.store, 30)
+    assert len(s1.fake.calls) == calls and info["selected"] == len(rows) == len(s1.rows) and info["skipped_not_in_store"] == 0
+    assert [r["id"] for r in rows] == [r["id"] for r in s1.rows]   # registered order
+    for r in rows:
+        assert r["pers"]["g"] in r["gold_concepts"] and r["pers"]["d"] != r["pers"]["g"] and r["pers"]["donor_id"] != r["id"]
+    unseen = {**s1.rows[0], "id": "X.new", "text": "A sentence nobody diagnosed ."}
+    rows2, info2 = tutor_protocol.select_s1([unseen, *s1.rows], s1.store, 3)
+    assert [r["id"] for r in rows2] == [r["id"] for r in s1.rows] and info2["skipped_not_in_store"] == 1
+    with pytest.raises(rt.DiagnosisIntegrityError):   # replay-only: asking would be an integrity error, not a provider call
+        s1.store.lookup("X.new", "t", "0" * 64)
+
+
+def test_s1_needs_two_sentences_and_a_donor_with_another_concept(s1):
+    with pytest.raises(RuntimeError, match="at least 2"):
+        tutor_protocol.select_s1(s1.rows[:1], s1.store, 30)
+    same = [s1.rows[0], {**s1.rows[1]}]
+    with pytest.raises(RuntimeError, match="no placebo donor"):
+        tutor_protocol.select_s1(same, s1.store, 30)
+
+
+def test_aligned_arms_need_the_s1_stratum_and_refuse_top_up(h):
+    with pytest.raises(RuntimeError, match="needs the S1 stratum"):
+        protocol(h, [WEAK_G])
+    with pytest.raises(RuntimeError, match="do not combine"):
+        protocol(h, [ON], stratum="s1", top_up=True)
+    with pytest.raises(ValueError, match="stratum"):
+        protocol(h, [ON], stratum="s2")
+
+
+def test_an_aligned_arm_on_a_row_without_s1_or_with_a_fresh_diagnosis_is_an_error_row(h):
+    obs = turn(h, WEAK_G, h.rows[0])
+    assert "aligned-state arm needs an S1 row" in obs.error
+
+
+def test_aligned_arms_end_to_end_the_hint_follows_the_state_and_the_placebo_points_elsewhere(s1, monkeypatch):
+    result = protocol(s1, list(PERS), stratum="s1", n=3)
+    info = result["tutor"]["stratum"]
+    assert info["stratum"] == "s1" and info["selected"] == 3 and result["tutor"]["n_sentences"] == 3
+    by = {m: {o["sample_id"]: o for o in result["observations"] if o["mode"] == m} for m in (a.name for a in PERS)}
+    assert all(not o["error"] for rows in by.values() for o in rows.values()), [o["error"] for rows in by.values() for o in rows.values()]
+    for sid, pers in info["pers"].items():
+        call = lambda arm: by[arm][sid]["retrieval_meta"]["tutor_call"]   # noqa: E731
+        assert call("tutor_pers_weak")["has_struggle_hint"] and call("tutor_pers_weak")["hint_phrase"] == _readable(pers["g"])
+        assert not call("tutor_pers_strong")["has_struggle_hint"] and call("tutor_pers_strong")["hint_phrase"] == ""
+        assert call("tutor_pers_placebo")["has_struggle_hint"] and call("tutor_pers_placebo")["hint_phrase"] == _readable(pers["d"])
+        assert by["tutor_pers_weak_repeat"][sid]["answer"] == by["tutor_pers_weak"][sid]["answer"]
+        assert by["tutor_pers_placebo"][sid]["retrieval_meta"]["pers"]["d"] == pers["d"]
+    tutor_calls = [c for c in s1.fake.calls if c["kind"] == "tutor"]
+    weak_prompts, strong_prompts, placebo_prompts = tutor_calls[0:3], tutor_calls[3:6], tutor_calls[6:9]
+    for row, w, s, p in zip(info["ids"], weak_prompts, strong_prompts, placebo_prompts):
+        correction = s1.fake.gold_spans[next(r["text"] for r in s1.rows if r["id"] == row)][0][1]
+        assert "struggling" in w["system"] and "struggling" not in s["system"] and w["system"] != p["system"]
+        assert all(correction in c["system"] for c in (w, s, p))   # the errors found are the sentence's own in every arm
+    checks = result["pers_checks"]
+    assert checks["hint_rate"]["tutor_pers_weak"]["rate"] == 1.0 == checks["hint_rate"]["tutor_pers_placebo"]["rate"]
+    assert checks["hint_rate"]["tutor_pers_strong"]["rate"] == 0.0 and checks["harness_valid"] is True
+    assert checks["identical_response_rate"] == 1.0 and checks["checks"]["2_identical_response_rate"] is True
+    # the fake reader says nothing about the hint, so no pair is discordant: condition 3 stops the line, as registered
+    assert checks["discordant"]["discordant"] == 0 and checks["checks"]["3_discordant_pairs"] is False and checks["stop"] == "3_discordant_pairs"
+    assert {d["metric"] for d in checks["deltas"]} == {"concept_mention", "concept_mention_excl_hint", "correction_hit"} and len(checks["deltas"]) == 9
+    assert {d["evidence"] for d in checks["deltas"]} == {"thăm dò (n<500)"}
+    assert not any("condition 1" in v for v in tr.tutor_violations({**finish(s1, result, [r for r in s1.rows])}))
+
+
+def test_a_reader_that_follows_the_hint_passes_the_third_condition_and_excl_hint_removes_the_echo(s1, monkeypatch):
+    original = rt.FakeGroq.__call__
+
+    async def follows_the_hint(self, **kw):
+        resp = await original(self, **kw)
+        if "struggling with" in str(kw["payload"]["messages"][0]["content"]):
+            body = resp.json()
+            body["choices"][0]["message"]["content"] += " Mind the preposition and the verb tense."
+            return rt.FakeResponse(status_code=200, elapsed=resp.elapsed, text="", json=lambda: body)
+        return resp
+
+    monkeypatch.setattr(rt.FakeGroq, "__call__", follows_the_hint)
+    result = protocol(s1, list(PERS), stratum="s1", n=3)
+    checks = result["pers_checks"]
+    d = checks["discordant"]
+    assert d["n"] == 3 and d["discordant"] == 3 and d["weak_mentions_strong_does_not"] == 3 and d["p_d"] == 1.0
+    assert checks["checks"] == {"1_hint_rates": True, "2_identical_response_rate": True, "3_discordant_pairs": True} and checks["all_pass"] and checks["stop"] is None
+    delta = {(r["comparison"], r["metric"]): r for r in checks["deltas"]}
+    assert delta[("tutor_pers_strong - tutor_pers_weak", "concept_mention")]["mean_delta"] == -1.0
+    # "preposition" is in the hint of the two preposition sentences ("error preposition confusion") and is dropped there
+    excl = delta[("tutor_pers_strong - tutor_pers_weak", "concept_mention_excl_hint")]["mean_delta"]
+    assert -1.0 < excl < 0.0
+    assert checks["donor_mention"]["n"] == 3
+
+
+def test_a_hint_rate_that_breaks_condition_one_makes_the_report_invalid_and_missing_arms_are_not_a_pass():
+    def obs(mode, hint, sid="a"):
+        return {"mode": mode, "sample_id": sid, "answer": "x", "error": "", "retrieval_meta": {"tutor_call": {"has_struggle_hint": hint}, "tutor_scores": {"concept_mention": 0.0}}}
+
+    fair = {"baseline": "tutor_pers_weak", "comparisons": []}
+    broken = tr.pers_checks([obs("tutor_pers_weak", True), obs("tutor_pers_strong", True), obs("tutor_pers_placebo", True)], fair)
+    assert broken["checks"]["1_hint_rates"] is False and broken["harness_valid"] is False and broken["stop"] == "1_hint_rates"
+    assert any("condition 1" in v for v in tr.tutor_violations({"pers_checks": broken, "tutor": {}}))
+    alone = tr.pers_checks([obs("tutor_pers_weak", True)], fair)
+    assert alone["checks"] == {"1_hint_rates": None, "2_identical_response_rate": None, "3_discordant_pairs": None} and alone["all_pass"] is False
+    low = tr.pers_checks([obs("tutor_pers_weak", True, f"s{i}") for i in range(20)] + [{**obs("tutor_pers_weak", False, "z")}], fair)
+    assert low["hint_rate"]["tutor_pers_weak"]["rate"] < 1.0
+
+
+def test_holm_and_exact_mcnemar_match_hand_values():
+    assert tr.holm([0.01, 0.04]) == [0.02, 0.04] and tr.holm([0.04, 0.01]) == [0.04, 0.02] and tr.holm([0.03, 0.02]) == [0.04, 0.04]
+    assert tr.mcnemar_exact_p(0, 0) == 1.0 and tr.mcnemar_exact_p(2, 0) == 0.5 and abs(tr.mcnemar_exact_p(8, 1) - 0.0390625) < 1e-12
+    assert tr.pers_evidence(30) == tr.PERS_EVIDENCE and tr.pers_evidence(221).startswith("xác nhận") and tr.pers_evidence(500).startswith("báo cáo")
+
+
+def test_the_primary_family_is_weak_minus_strong_holm_adjusted_with_non_inferiority_and_an_unseen_slice():
+    def obs(mode, sid, mention, hit):
+        return {"mode": mode, "sample_id": sid, "answer": "x", "error": "",
+                "retrieval_meta": {"tutor_call": {"has_struggle_hint": mode != "tutor_pers_strong"}, "tutor_scores": {"concept_mention": mention, "correction_hit": hit}}}
+
+    fair = {"baseline": "tutor_pers_weak", "comparisons": [{"from": "tutor_pers_weak", "to": "tutor_pers_strong", "varying": {"state_policy": ["weak_g", "strong_g"]}, "n_varying": 1, "attributable": True}]}
+    ids = [f"s{i}" for i in range(60)]
+    rows = [obs("tutor_pers_weak", s, 1.0 if i % 2 else 0.0, 1.0) for i, s in enumerate(ids)] + [obs("tutor_pers_strong", s, 0.0, 1.0) for s in ids]
+    pc = tr.pers_checks(rows, fair, seen_ids=ids[:10])
+    prim = {r["metric"]: r for r in pc["primary"]}
+    assert set(prim) == {"concept_mention", "correction_hit"} and prim["concept_mention"]["contrast"] == "tutor_pers_weak - tutor_pers_strong"
+    assert prim["concept_mention"]["mean_delta"] == 0.5 and prim["concept_mention"]["ci_low"] > 0 and prim["concept_mention"]["verdict"] == "improved"
+    assert prim["concept_mention"]["p_value_holm"] >= prim["concept_mention"]["p_value"] and prim["concept_mention"]["wins"] == 30
+    assert prim["correction_hit"]["mean_delta"] == 0.0 and prim["correction_hit"]["non_inferior"] is True and prim["correction_hit"]["ni_margin"] == -0.03
+    assert "non_inferior" not in prim["concept_mention"]
+    unseen = pc["primary_unseen"]
+    assert unseen["excluded"] == sorted(ids[:10]) and all(r["n"] == 50 for r in unseen["rows"])
+    assert pc["discordant"]["mcnemar_exact_p"] == tr.mcnemar_exact_p(30, 0)
+    assert tr.pers_checks(rows, fair)["primary_unseen"] is None
+    assert tr.pers_checks([r for r in rows if r["mode"] == "tutor_pers_weak"], fair)["primary"] == []   # one arm: no family, never a pass
+
+
+def test_a_short_or_unregistered_s1_stratum_refuses_to_run(s1, monkeypatch):
+    with pytest.raises(RuntimeError, match="requested"):
+        protocol(s1, [WEAK_G], stratum="s1", n=len(s1.rows) + 1)
+    monkeypatch.setenv("TRACECAG_S1_SHA256", "0" * 64)
+    with pytest.raises(RuntimeError, match="not the registered"):
+        protocol(s1, [WEAK_G], stratum="s1", n=3)
+
+
+def test_the_tutor_command_takes_the_stratum_and_refuses_what_it_cannot_do(tmp_path, capsys):
+    from tracecag_bench import cli
+
+    parse = lambda *a: cli.build_parser().parse_args(["tutor", *a])   # noqa: E731
+    assert parse("--stratum", "s1").stratum == "s1" and parse().stratum is None
+    assert run(cli.run_args(parse("--stratum", "s1", "--top-up", "--dry-run"))) == 3
+    assert run(cli.run_args(parse("--stratum", "s1", "--dataset", "wi_locness_dev_errors"))) == 3          # a real run names its store
+    assert run(cli.run_args(parse("--stratum", "s1", "--dataset", "wi_locness_clean", "--dry-run"))) == 3
+    assert run(cli.run_args(parse("--stratum", "s1", "--dataset", "wi_locness_dev_errors", "--dry-run"))) == 3   # never reads the dev split
+    assert "never reads the dev split" in capsys.readouterr().out
+
+
+def test_quote_fabrication_flags_only_quotes_the_learner_did_not_write():
+    from tracecag_bench.metrics.tutor import quote_fabrication
+
+    row = {"text": "He wants to win a lot of money, that I become rich."}
+    assert quote_fabrication("Great sentence!", row) is None                                   # nothing attributed
+    assert quote_fabrication('I noticed you said "win a lot of money," nice.', row) == 0.0      # punctuation and case ignored
+    assert quote_fabrication('You used "THAT I become" here.', row) == 0.0
+    assert quote_fabrication('You wrote "moneys", but it is uncountable.', row) == 1.0          # never written
+    assert quote_fabrication('You used the "wants ... rich" pattern.', row) == 0.0              # ellipsis: each part present
+    assert quote_fabrication('You used the "wants ... poor" pattern.', row) == 1.0
+    assert quote_fabrication('Try "make a lot of money" instead.', row) is None                 # a suggestion, not attributed
+    assert quote_fabrication('you said "win" and you said "lose"', row) == 1.0                  # any one fabricated quote counts
+
+
+def test_tutor_offset_skips_sentences_and_refuses_stratum_or_top_up():
+    from tracecag_bench import cli
+
+    parse = lambda *a: cli.build_parser().parse_args(["tutor", *a])   # noqa: E731
+    assert parse("--offset", "100").offset == 100 and parse().offset == 0
+    assert run(cli.run_args(parse("--offset", "5", "--stratum", "s1", "--dataset", "wi_locness_dev_errors", "--diag-store", "x"))) == 3
+    assert run(cli.run_args(parse("--offset", "5", "--top-up"))) == 3

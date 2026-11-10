@@ -76,17 +76,72 @@ def concept_mention(response: str, row: Mapping[str, Any], markers: Mapping[str,
     return float(bool(_named_terms(response, row.get("text", ""), terms)))
 
 
+def concept_mention_excl_hint(response: str, row: Mapping[str, Any], markers: Mapping[str, Any], hint_phrase: str = "") -> float | None:
+    """`concept_mention` without the markers the struggle hint itself says (docs/TRACE_CAG.md 5.7.10; registered after 5.7.3, not part of it).
+
+    The hint writes the tail of a concept id as words ("error tense confusion"), and a frozen marker such as "tense" is one of
+    them, so part of a rise in `concept_mention` is the prompt echoing itself. A marker that occurs in `hint_phrase` is dropped.
+    """
+    types = {e["type"] for e in row.get("edits") or () if e.get("status") == "mapped"}
+    if not types:
+        return None
+    phrase = _fold(hint_phrase)
+    terms = [t for ty in sorted(types) for t in markers["markers"].get(ty, ()) if not (phrase and _term_re(t).search(phrase))]
+    return float(bool(_named_terms(response, row.get("text", ""), terms)))
+
+
+def donor_mention(response: str, row: Mapping[str, Any], markers: Mapping[str, Any], donor_types: Sequence[str]) -> float | None:
+    """Placebo only, descriptive: the reply names (by a marker the learner did not write) the error type of the donor sentence
+    that the sentence's own types do not also name."""
+    if not donor_types:
+        return None
+    own = {t for e in row.get("edits") or () if e.get("status") == "mapped" for t in markers["markers"].get(e["type"], ())}
+    terms = [t for ty in sorted(set(donor_types)) for t in markers["markers"].get(ty, ()) if t not in own]
+    return float(bool(_named_terms(response, row.get("text", ""), terms)))
+
+
 def any_marker(response: str, row: Mapping[str, Any], markers: Mapping[str, Any]) -> float:
     """Clean sentences: 1 when the reply names any error type at all (the false-alarm rate, `clean_marker_rate`)."""
     terms = [t for ts in markers["markers"].values() for t in ts]
     return float(bool(_named_terms(response, row.get("text", ""), terms)))
 
 
-def score_row(response: str, row: Mapping[str, Any], markers: Mapping[str, Any]) -> dict[str, float | None]:
+# 5.7.11: a quote the reply attributes to the learner ("you wrote/said/used ... "X"")
+_ATTRIBUTED = re.compile(
+    r"\byou(?:'ve)?\s+(?:wrote|written|said|used|typed|put|mentioned|have written|have used)\b[^\"“”\n]{0,20}[\"“]([^\"”\n]{1,160})[\"”]",
+    re.IGNORECASE,
+)
+
+
+def _plain(text: str) -> str:
+    return " ".join(tutor_tokens(text))
+
+
+def attributed_quotes(response: str) -> list[str]:
+    return [m.group(1) for m in _ATTRIBUTED.finditer(unicodedata.normalize("NFKC", str(response or "")))]
+
+
+def quote_fabrication(response: str, row: Mapping[str, Any]) -> float | None:
+    """1 when a quote the reply attributes to the learner is not in the learner's sentence (word tokens, case and punctuation
+    ignored; an ellipsis splits a quote into parts that must each appear); None when the reply attributes no quote."""
+    quotes = attributed_quotes(response)
+    if not quotes:
+        return None
+    own = f" {_plain(row.get('text', ''))} "
+    for q in quotes:
+        parts = [p for p in (_plain(x) for x in re.split(r"\.\.\.|…", q)) if p]
+        if parts and any(f" {p} " not in own for p in parts):
+            return 1.0
+    return 0.0
+
+
+def score_row(response: str, row: Mapping[str, Any], markers: Mapping[str, Any], hint_phrase: str = "") -> dict[str, float | None]:
     return {
+        "quote_fabrication": quote_fabrication(response, row),
         "correction_hit": correction_hit(response, row),
         "correction_any": correction_any(response, row),
         "concept_mention": concept_mention(response, row, markers),
+        "concept_mention_excl_hint": concept_mention_excl_hint(response, row, markers, hint_phrase),
         "marker_any": any_marker(response, row, markers),
         "response_tokens": float(len(tutor_tokens(response))),
     }
