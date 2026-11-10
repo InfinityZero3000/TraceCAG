@@ -1102,6 +1102,101 @@ Kiểm bằng chương trình lúc ghim (25/25 đạt): hằng số cũ khớp m
 
 ---
 
+#### 5.7.10 Cá nhân hoá có căn chỉnh theo lỗi (đặt trước; viết 2026-11-07, trước mọi lời gọi mô hình cho nó)
+
+**Vì sao cần.** Hai chỉ số chính của 5.7.3 chấm theo lỗi thật của câu, không theo trạng thái người học, và mức nắm vững của `opp_a`/`opp_b` gán theo hash nên độc lập với lỗi. Vì vậy `tutor_traversal − tutor_overlay` không thể là bằng chứng "phản hồi đi theo người học"; nó chỉ cho biết cách duyệt có đổi chất lượng sửa lỗi hay không.
+
+**Đã thấy trước khi viết (0 token, 200 câu lỗi train, dry-run, FakeGroq, chẩn đoán giả hoàn hảo cho nhánh có căn chỉnh):**
+- Prompt khác nhau: `overlay` vs `kg_on` 178/200, `traversal` vs `overlay` 153/200, `traversal_b` vs `traversal` 179/200.
+- Tỉ lệ khái niệm liên quan trong prompt là yếu với chính người học đó: `kg_on` 0,509, `overlay` 0,952, `traversal` 0,996 (thấu kính người học kia: 0,004). Jaccard tiêu đề `traversal` A vs B = 0,161. Hơn 95% khái niệm liên quan là từ vựng ConceptNet không liên quan đến lỗi (câu `stepdad shoot → shot` nhận animal, narrow, drown, coat), nên đây là bằng chứng cơ chế, không phải bằng chứng sư phạm. Phần lớn thay đổi đến từ `overlay` (+0,443), duyệt chỉ thêm +0,044.
+- Gợi ý "persistent track record of struggling" (`generate.py`) nổ **0/200** ở mọi nhánh khi `KG_DIAGNOSIS_BRIDGE=off` (cấu hình hiện hành). Với cầu nối `closed` và chẩn đoán trúng gốc, người học yếu trên khái niệm gốc nhận gợi ý 200/200, người học vững 0/200; prompt khác nhau ở 200/200 cặp, không chỉ ở dòng gợi ý (trạng thái còn đổi thứ tự bằng chứng và khái niệm tiên quyết của khái niệm gốc). Đây là **cận trên**: recall thật của cầu nối là 33,2% (dev).
+- **Vòng tròn đã kiểm trong mã:** câu gợi ý chèn đuôi của id khái niệm (`concept:error.preposition_confusion` → "error preposition confusion", `concept:grammar.past_simple` → "grammar past simple"), và nhiều từ đánh dấu đã đóng băng của chính loại lỗi đó nằm nguyên văn trong cụm này ("preposition", "past simple"). Nên `concept_mention` có thể tăng một phần vì prompt đã nói sẵn từ đó. Không phải loại lỗi nào cũng vậy: "tense" trơn nằm trong `denied_bare_terms` và "verb tense" không nằm trong "error tense confusion", nên `concept_mention_excl_hint` chỉ loại các marker xuất hiện liền kề trong cụm gợi ý.
+
+**Thiết kế (chỉ thăm dò n=30; không tuyên bố hiệu ứng).**
+- *Dữ liệu:* tập dev lỗi (`wi_locness_dev_errors`), thứ tự đã đăng ký. Tầng **S1** = câu có chẩn đoán `closed` đã lưu trong kho chẩn đoán của `kg-diag-bridge-dev` với ≥1 khái niệm gốc thuộc `G(s)`; S1 xác định **trước can thiệp** và dùng chung mọi nhánh. 30 câu S1 đầu tiên; không gọi chẩn đoán mới (thiếu trong kho thì bỏ qua và đếm). Gọi `g` là khái niệm gốc trúng đầu tiên.
+- *Nhánh* (tuần tự; chung: `kg_enabled`, `kg_expansion`, `learner_state_mode=read`, `kg_mastery_traversal=False`, `KG_DIAGNOSIS_BRIDGE=closed`; mọi bản ghi `error_count=3`, mức nắm vững 0,8 trừ chỗ nêu):
+
+| nhánh | trạng thái |
+|---|---|
+| `tutor_pers_weak` | `g`: 0,2 |
+| `tutor_pers_strong` | `g`: 0,8 (chỉ mức nắm vững khác `weak`) |
+| `tutor_pers_placebo` | gợi ý trỏ sai: khái niệm gốc của câu bị thay bằng `d` của câu giữ chỗ (cùng danh sách S1, lệch +7 vị trí, khác nhãn đóng) và `d`: 0,2; câu gợi ý nổ nhưng nêu khái niệm không phải lỗi của câu |
+| `tutor_pers_weak_repeat` | như `weak`, lượt thứ hai (nhiễu nền) |
+
+- *Chỉ số:* `concept_mention` (đóng băng, 5.7.3) và **`concept_mention_excl_hint`** (đăng ký mới, **không thuộc 5.7.3**: như `concept_mention` nhưng bỏ các từ đánh dấu có trong cụm khái niệm của câu gợi ý); `correction_hit` (an toàn: ở n≥500 phải không kém hơn với biên −0,03, đặt trước); `hint_rate` từng nhánh; `identical_response_rate` giữa `weak` và `weak_repeat`; số cặp lệch (discordant) `weak` vs `strong` trên `concept_mention` và tỉ lệ `p_d`; `donor_mention` ở `placebo` (phản hồi nêu loại lỗi của `d`), chỉ mô tả. Bootstrap ghép cặp 10.000 lần, `seed=42`, báo Δ kèm CI nhưng ở n=30 **chỉ là thăm dò**.
+- *Điều kiện dừng đặt trước, in ở khoá `pers_checks` của báo cáo:*
+  1. `hint_rate`(weak) < 0,95, hoặc (placebo) < 0,95, hoặc (strong) > 0: harness sai; báo cáo không hợp lệ.
+  2. `identical_response_rate` < 0,90: nhiễu nền quá lớn cho phép đo n≥500; ghi lại và dừng.
+  3. 0 cặp lệch `concept_mention` giữa `weak` và `strong`: mô hình bỏ qua gợi ý; kết quả âm; không xin chạy n≥500.
+  Qua cả ba: xin phép riêng cho n≥500 (ba nhánh, ITT trên S1 cộng tầng trượt làm đối chứng âm, Holm m=2 gồm `concept_mention` và `correction_hit`). Cỡ mẫu tính từ `p_d` đo ở đây: công thức McNemar ghép cặp `n ≈ [z₁√p_d + z₂√(p_d − Δ²)]² / Δ²` (α=0,025 hai phía, power 80%, z₁=2,24, z₂=0,84). Đây là suy luận chưa kiểm chứng; σ=0,47 của F1 QA không áp dụng cho chỉ số nhị phân này.
+- *Chi phí:* 120 lượt (30 câu × 4 nhánh), ước ≈250.000 token đã nhân đôi (≈1.700 token/lượt, theo mức của các đơn vị `kg-tutor-*`; sẽ hiệu chỉnh sau đơn vị đầu). Đơn vị `kg-pers-probe30`, `optional`, `evidence_role: exploratory`, `group: kg`, `not_before_date: 2026-11-09`, `needs` `kg-bridge-gate`, ngoài `HEADLINE_UNITS`.
+
+**Giới hạn bắt buộc nói thẳng.** Người học giả lập và trạng thái đặt tay theo nhãn gold (phép thử phản thực tế "nếu kho trạng thái ghi yếu thì…", không phải "hệ thống tự tìm ra điểm yếu"). Câu gợi ý là chỉ dẫn viết tay và tên khái niệm trùng từ đánh dấu, nên đây là bằng chứng truyền trạng thái, **không phải** lợi ích học tập và không phải "cá nhân hoá học được". Recall cầu nối 33,2%, nên hiệu ứng ITT ngoài đời bị pha loãng. Temperature 0, một lượt, từ đánh dấu do một người viết. Nội dung đồ thị ~90% là từ vựng nên duyệt theo mức nắm vững không mang tín hiệu sư phạm. Nhánh thăm dò, ngoài luận điểm chính. Kết quả dương: "khi kho trạng thái ghi yếu trên khái niệm gốc và cầu nối trúng, phản hồi nêu loại lỗi nhiều hơn Δ [CI] so với cùng câu khi ghi vững; không xảy ra với gợi ý trỏ sai; `correction_hit` không giảm". Kết quả bằng 0: "không phát hiện ở n=…, CI […]" kèm `hint_rate` để tách "gợi ý không nổ" khỏi "nổ nhưng mô hình bỏ qua".
+
+#### 5.7.10b Theo dõi n=221 (đặt trước; viết 2026-11-09 sau probe n=30, trước mọi lời gọi cho nó)
+
+**Probe đã chạy** (`kg-pers-probe30`, 09/11, 94.816 token, 0/120 lượt lỗi, `run_validation` qua). Ba điều kiện dừng đều qua: `hint_rate` weak/placebo/repeat 1,000, strong 0,000; `identical_response_rate` 30/30; 2 cặp lệch `concept_mention` (cả hai weak nêu, strong không; `p_d` 0,067). Số (weak − strong, n=30, thăm dò): `concept_mention` +0,067 [0,000; +0,167], p 0,26; `correction_hit` +0,128 [+0,022; +0,256], p 0,014. `concept_mention_excl_hint` trùng hệt `concept_mention` (`hint_phrase` được trích ở 90/90 lượt có gợi ý, nên đây không phải bộ trích rỗng). `donor_mention` 0,033.
+
+**Vì sao 221, không phải ≥500.** S1 chỉ chọn câu có chẩn đoán `closed` đã lưu, và kho chỉ có 501 câu dev (`kg-diag-bridge-dev` chạy `--n 500`); 221 câu trúng gold (44%), sha S1 `48fee97700f3d65d7c4aa1ff8be2f9c8275d44c6156ea783ac50fd2f5d34a543`. Chạy **toàn bộ 221**, theo thứ tự đăng ký, không chọn con theo kết quả. Đây là tầng **xác nhận** (200 ≤ n < 500, `CLAUDE.md` §3), không phải số báo cáo cuối. Chẩn đoán thêm 988 câu còn lại để lên ≥500 là một đơn vị khác, chưa xin.
+
+**Thay đổi so với kế hoạch n≥500 ở 5.7.10, khai báo trước khi chạy:**
+- Ba nhánh `tutor_pers_weak`, `tutor_pers_strong`, `tutor_pers_placebo`. Bỏ `weak_repeat`: ở temperature 0 nhiễu nền đã đo bằng 0 (30/30), lặp lại chỉ tốn token.
+- Bỏ "tầng trượt làm đối chứng âm": `run_turn` không cho trạng thái căn chỉnh trên câu không có `g`, và câu trượt không có khái niệm gốc đúng để đặt yếu. Vai trò đối chứng âm do `placebo` giữ, ngay trong S1.
+- **Họ kiểm định (Holm m=2):** `weak − strong` trên `concept_mention` và `correction_hit`, bootstrap ghép cặp 10.000 lần, `seed=42`. "Tăng" khi `p_holm` < 0,05 và CI > 0. `correction_hit` còn phải **không kém hơn** biên −0,03 (CI dưới > −0,03). McNemar chính xác hai phía cho `concept_mention` báo kèm, không thay bootstrap.
+- **Tuyên bố "`correction_hit` tăng" được thêm ở đây** (5.7.10 chỉ đòi "không giảm"). Nó sinh ra từ chính probe, nên không phải giả thuyết độc lập; phải viết kèm nguồn gốc đó.
+- **Phân tích nhạy:** 30 câu probe là đúng 30 câu đầu của S1 (đã đối chiếu id và sha), và kết quả của chúng đã xem. Báo cáo in lại họ chính trên **191 câu chưa xem** (`pers_checks.primary_unseen`). Kết luận đọc trên 221; nếu bản 191 không cùng kết luận thì ghi "không vững", không chọn bản đẹp hơn.
+- So sánh phụ, chỉ mô tả: `placebo − weak` trên ba chỉ số, `donor_mention`.
+- Chốt chặn: S1 thiếu câu so với `--n` thì từ chối chạy; sha S1 khác `TRACECAG_S1_SHA256` (ghim trong manifest) thì từ chối chạy.
+
+**Giới hạn thêm, thấy khi rà mã (0 token):** câu gợi ý trong `generate.py` dặn mô hình "reinforce it gently with a short example — don't call it out as a repeated failure", trong khi `concept_mention` đo việc **gọi tên** loại lỗi, nên chỉ số này có thể thấp một cách có hệ thống; không đổi chỉ số sau khi đã thấy probe. Prompt `weak` và `strong` khác nhau cả ở thứ tự bằng chứng, không chỉ ở dòng gợi ý. Mọi giới hạn ở 5.7.10 vẫn giữ: đây là bằng chứng **truyền trạng thái**, không phải lợi ích học tập.
+
+**Chi phí:** 663 lượt. Probe tính phí 790 token/lượt (chẩn đoán lấy lại không bị tính; `token/câu` 1.455 trong báo cáo có cộng nó), nên ≈0,52M; ước đã nhân đôi 1,1M. Đơn vị `kg-pers-n221`, `optional`, `evidence_role: exploratory`, `needs` `kg-pers-probe30`, ngoài `HEADLINE_UNITS` và gói gold.
+
+**Kết quả (`kg-pers-n221`, 09/11, 663 lượt, 0 lỗi, `run_validation` qua; tầng xác nhận).** Điều kiện 1 qua (`hint_rate` weak 221/221, strong 0/221, placebo 221/221); điều kiện 3 qua (30 cặp lệch, 19 weak / 11 strong, McNemar p 0,20). Họ chính, weak − strong, Holm m=2:
+
+| chỉ số | 221 câu | 191 câu chưa xem |
+|---|---|---|
+| `correction_hit` | +0,049 [+0,014; +0,084], p 0,0058, **p_holm 0,012**, 24/11; không kém hơn biên −0,03 | +0,036 [+0,001; +0,073], p_holm **0,093** |
+| `concept_mention` | +0,036 [−0,014; +0,086], p_holm 0,16 | +0,031 [−0,021; +0,084], p_holm 0,29 |
+
+Mức trung bình: weak 0,551 / 0,253, strong 0,502 / 0,217, placebo 0,524 / 0,235 (`correction_hit` / `concept_mention`). `placebo − weak` trên `correction_hit` −0,027 [−0,061; +0,007]. **Đọc theo quy tắc đặt trước:** `correction_hit` "tăng" ở 221 câu nhưng bản 191 câu không cùng kết luận, nên ghi **không vững**; `concept_mention` không phát hiện hiệu ứng. **Hậu kiểm (không đặt trước):** phản hồi weak dài hơn strong +2,2 token [+1,1; +3,3]; hồi quy Δhit theo Δđộ dài cho chặn +0,036; trên 181 cặp |Δđộ dài| ≤ 10 token, Δ `correction_hit` +0,029 [−0,006; +0,067]. Một phần mức tăng có thể do gợi ý dặn "reinforce it gently with a short example" làm câu sửa xuất hiện thêm. Placebo nằm giữa nên chưa tách "gợi ý đúng khái niệm" khỏi "có gợi ý". Kết luận cho bài: trạng thái truyền tới lời nhắc đúng như thiết kế; tác động lên phản hồi có dấu hiệu nhưng chưa vững.
+
+#### 5.7.11 Ảo giác của gia sư: đồ thị tri thức tắt so với bật (đặt trước; viết 2026-11-09, trước khi tính bất kỳ số nào dưới đây)
+
+**Câu hỏi.** Bật đồ thị tri thức có làm gia sư bịa ít hơn không? Ảo giác ở đây là nội dung phản hồi không có căn cứ trong câu của người học.
+
+**Đã thấy trước khi viết** (`kg-tutor-clean-n100`, 100 câu sạch dev đầu tiên): `clean_marker_rate` tắt 10/100, bật 5/100; hiệu ghép cặp −0,05 [−0,11; 0,00], 7 câu chỉ nhánh tắt báo nhầm, 2 câu chỉ nhánh bật. Vì đã xem, 100 câu này **không** dùng làm bằng chứng cho mục này; chỉ dùng để ước cỡ mẫu.
+
+**Chỉ số** (viết trước khi tính; nhánh `tutor_kg_off` và `tutor_kg_on`, khác đúng `kg_enabled`):
+- **H1, chính:** báo lỗi nhầm trên câu sạch, `marker_any` = 1 (phản hồi gọi tên một loại lỗi bằng từ đánh dấu đã đóng băng mà người học không viết). Đây là `clean_marker_rate` đã đăng ký ở 5.7.3.
+- **H2, phụ:** bịa trích dẫn, `quote_fabrication` (`metrics/tutor.py`): phản hồi gán cho người học một trích dẫn ("you said/wrote/used … \"X\"") mà X không có trong câu (so theo từ, bỏ hoa thường và dấu câu; dấu ba chấm tách thành các phần, phần nào cũng phải có). Mẫu số là phản hồi có ít nhất một trích dẫn gán cho người học. Đo trên câu sạch mới và trên 500 câu lỗi đã có (`kg-tutor-{off,on}-n500`).
+- **H3, mô tả:** giải thích sai quy tắc, do hai người chấm mù (không biết nhánh) trên 100 phản hồi lấy ngẫu nhiên mỗi nhánh (seed 42), báo Cohen κ. Không vào họ kiểm định.
+
+**Dữ liệu.** 500 câu sạch dev ở vị trí 100–599 theo thứ tự đăng ký (`--offset 100 --n 500`); chưa có phản hồi gia sư nào cho các câu này. Chẩn đoán lưu sẵn được dùng lại cho cả hai nhánh.
+
+**Kiểm định và quy tắc đọc.**
+- Họ Holm m = 2: H1 trên 500 câu sạch mới, và H2 gộp (câu sạch mới + 500 câu lỗi).
+- Mỗi chỉ số: hiệu ghép cặp bật − tắt, bootstrap 10.000 lần, seed 42; McNemar chính xác cho H1.
+- Chỉ viết "đồ thị giảm ảo giác" khi p Holm < 0,05 **và** KTC 95% của hiệu nằm hoàn toàn dưới 0. Ngược lại viết "không phát hiện ở n = …, KTC […]". Nếu hiệu dương và có ý nghĩa thì viết "đồ thị làm tăng ảo giác".
+- Không đổi định nghĩa chỉ số, từ đánh dấu hay tập câu sau khi xem kết quả.
+
+**Cỡ mẫu.** Ước từ 100 câu đã xem: tỷ lệ cặp lệch khoảng 0,09. Ở n = 500 dự kiến khoảng 45 cặp lệch. Nếu tỷ lệ 7 : 2 còn giữ, McNemar cho p cỡ 10⁻³; nếu hiệu thật nhỏ hơn thì có thể không phát hiện. Không chạy thêm câu nếu kết quả sát ngưỡng.
+
+**Giới hạn biết trước.** `marker_any` đếm cả lời khen có nhắc tên loại lỗi; người học là câu của W&I+LOCNESS chứ không phải người dùng thật; temperature 0, một lượt; đồ thị chủ yếu là từ vựng ConceptNet nên cơ chế (nếu có hiệu) có thể là ngữ cảnh chủ đề chứ không phải khái niệm lỗi.
+
+**Đơn vị:** `kg-halluc-clean-n500` (`optional`, `evidence_role: exploratory`, `needs` `kg-bridge-gate`), ước khoảng 1,1M token đã nhân đôi (lượt `kg-tutor-clean-n100` tốn 112.121 token cho 200 lượt).
+
+**Kết quả (`kg-halluc-clean-n500`, 09/11, `run_validation` qua; 500 câu sạch dev ở vị trí 100–599, mỗi nhánh 3 câu lỗi nhà cung cấp; `benchmark/halluc_report.py`).** Quy tắc đọc đã đặt trước, không đổi:
+
+| chỉ số | tắt | bật | hiệu bật − tắt (KTC 95%) | McNemar | p Holm (m = 2) | kết luận theo quy tắc |
+|---|---|---|---|---|---|---|
+| **H1** báo lỗi nhầm trên câu sạch (n = 497 cặp) | 44/497 (8,9%; Wilson 6,7–11,7) | 23/497 (4,6%; 3,1–6,8) | **−4,2 điểm % [−6,8; −1,6]** | 34 câu chỉ nhánh tắt, 13 câu chỉ nhánh bật, p 0,0031 | **0,0062** | **đồ thị giảm báo lỗi nhầm** |
+| **H2** bịa trích dẫn (gộp câu sạch + 500 câu lỗi; 58 cặp có trích dẫn ở cả hai nhánh) | 1/58 | 2/58 | +1,7 điểm % [−3,4; +6,9] | p 1,0 | 1,0 | không phát hiện ở n = 58 |
+
+- Hậu kiểm, không đặt trước: phản hồi nhánh bật dài hơn 0,8 từ [−0,1; +1,7]; trên 362 cặp lệch độ dài ≤ 10 từ hiệu H1 còn −3,9 điểm % [−6,9; −1,1]; hướng đúng với 100 câu đã xem (10/100 → 5/100), nên hiệu H1 không do độ dài và lặp lại ở tập chưa xem.
+- **Điều chưa nói được:** `marker_any` đánh dấu mọi phản hồi gọi tên một loại lỗi, gồm cả khẳng định sai ("we say *give me* the chance because *me* is the object pronoun" trên câu không sai) và lời khen có nhắc tên thì ("you used the present simple correctly"). Số này là cận trên của "ảo giác bịa lỗi", chưa phải tỉ lệ ảo giác do người chấm xác nhận (H3, chưa có). Bịa trích dẫn hiếm ở cả hai nhánh (1–2/58), không đủ để tách. Cơ chế chưa biết: đồ thị chủ yếu là từ vựng ConceptNet, và hiệu ứng có thể đến từ ngữ cảnh chủ đề làm phản hồi bớt "tìm lỗi", không phải từ khái niệm lỗi.
+- H2 trên 500 câu lỗi tính lại từ câu trả lời đã lưu (chỉ số chưa tồn tại lúc các lượt đó chạy); định nghĩa không đổi.
+
 ## 6. Đã thử và đã loại
 
 | ý tưởng | kết quả | vì sao loại |
