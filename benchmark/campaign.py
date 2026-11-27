@@ -94,7 +94,22 @@ def load_manifest(path: Path = DEFAULT_MANIFEST) -> dict:
             raise ValueError(f"recurring {r['id']}: cmd must be a non-empty list of strings")
         [a.format(py="", root="", ai="", out="") for a in cmd]
         dtime(*map(int, r.get("start_utc", "00:00").split(":")))
+        if "retry_after_min" in r and not (isinstance(r["retry_after_min"], (int, float)) and r["retry_after_min"] > 0):
+            raise ValueError(f"recurring {r['id']}: retry_after_min must be a positive number")
+        if "network_host" in r and not (isinstance(r["network_host"], str) and r["network_host"]):
+            raise ValueError(f"recurring {r['id']}: network_host must be a host name")
     return data
+
+
+RECURRING_TRIES_PER_DAY = 3   # a job that keeps failing for a real reason must not loop all day
+
+
+def network_up(host: str) -> bool:
+    try:
+        socket.getaddrinfo(host, 443)
+        return True
+    except OSError:
+        return False
 
 
 def estimate(unit: dict, calibration: dict[str, float]) -> float:
@@ -205,7 +220,7 @@ class State:
         self.data.update(loaded or {})
         migrated = self._migrate()
         for rec in self.data.setdefault("recurring", {}).values():
-            if recover_running and rec.get("last_status") == RUNNING:   # the daemon died under it: it is not retried before the next date
+            if recover_running and rec.get("last_status") == RUNNING:   # the daemon died under it: FAILED (retried the same date only with retry_after_min)
                 kill_group(rec.get("pid"))
                 rec.update(last_status=FAILED, pid=None, finished_at=datetime.now(timezone.utc).isoformat(timespec="seconds"))
         for u in manifest["units"]:
@@ -534,6 +549,7 @@ class Campaign:
         self._proc: asyncio.subprocess.Process | None = None
         self.recurring = {r["id"]: r for r in self.cfg.get("recurring", [])}
         self._recurring_tasks: dict[str, asyncio.Task] = {}
+        self._net_waiting: set[str] = set()
 
     # -- helpers
     def _today(self) -> str:
@@ -948,6 +964,13 @@ class Campaign:
                 self.state.event("error", f"daemon tick failed: {type(exc).__name__}: {exc}", self.clock.now())
                 await self.clock.sleep(60)
 
+    def _retry_due(self, job: dict, rec: dict, now: datetime) -> bool:
+        """A job with `retry_after_min` that failed today runs again that long after, up to RECURRING_TRIES_PER_DAY runs a date."""
+        wait = job.get("retry_after_min")
+        if not wait or rec.get("last_status") != FAILED or rec.get("tries", 1) >= RECURRING_TRIES_PER_DAY or not rec.get("finished_at"):
+            return False
+        return now >= datetime.fromisoformat(rec["finished_at"]) + timedelta(minutes=float(wait))
+
     def _start_due_recurring(self) -> None:
         """Once per UTC date, outside the quota: a recurring job never touches `used`, units or attempts."""
         now, today = self.clock.now(), self._today()
@@ -955,9 +978,21 @@ class Campaign:
             rec = self.state.data["recurring"].get(rid, {})
             task = self._recurring_tasks.get(rid)
             hh, mm = map(int, job.get("start_utc", self.cfg["session_start_utc"]).split(":"))
-            if (task and not task.done()) or rec.get("last_date") == today or now.time() < dtime(hh, mm):
+            if (task and not task.done()) or now.time() < dtime(hh, mm):
                 continue
-            stamp = {"last_date": today, "last_status": RUNNING, "pid": None, "started_at": now.isoformat(timespec="seconds"), "finished_at": None, "rc": None}
+            same_day = rec.get("last_date") == today
+            if same_day and not self._retry_due(job, rec, now):
+                continue
+            host = job.get("network_host")
+            if host and not self.simulate and not network_up(host):   # a Mac just woke up: wait for DNS instead of failing the date
+                if rid not in self._net_waiting:
+                    self._net_waiting.add(rid)
+                    self.state.event("warn", f"recurring {rid}: {host} does not resolve, waiting for the network", now)
+                continue
+            self._net_waiting.discard(rid)
+            tries = rec.get("tries", 1) + 1 if same_day else 1
+            stamp = {"last_date": today, "last_status": RUNNING, "pid": None, "started_at": now.isoformat(timespec="seconds"), "finished_at": None, "rc": None,
+                     "tries": tries}
             if self.simulate:
                 stamp.update(last_status=DONE, finished_at=stamp["started_at"], rc=0)
             self.state.update(lambda d: d["recurring"].__setitem__(rid, stamp))
@@ -990,7 +1025,10 @@ class Campaign:
                     os.killpg(pid, signal.SIGKILL)
         ok, now = rc == 0, self.clock.now()
         self.state.update(lambda d: d["recurring"][rid].update(last_status=DONE if ok else FAILED, pid=None, rc=rc, finished_at=now.isoformat(timespec="seconds")))
-        self.state.event("ok" if ok else "warn", f"recurring {rid}: {'done' if ok else f'FAILED (exit {rc}); next try on the next UTC date'}", now)
+        rec = self.state.data["recurring"][rid]
+        retry = job.get("retry_after_min") and rec.get("tries", 1) < RECURRING_TRIES_PER_DAY
+        nxt = f"retry in {job['retry_after_min']} min (run {rec.get('tries', 1)}/{RECURRING_TRIES_PER_DAY} today)" if retry else "next try on the next UTC date"
+        self.state.event("ok" if ok else "warn", f"recurring {rid}: {'done' if ok else f'FAILED (exit {rc}); {nxt}'}", now)
 
     async def _tick(self) -> None:
         self._start_due_recurring()

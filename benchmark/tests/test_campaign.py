@@ -872,6 +872,51 @@ def test_a_failing_recurring_job_warns_once_retries_next_date_and_blocks_no_unit
     assert c.state.data["units"]["a"]["status"] == camp.DONE                              # picked and run on the same ticks
 
 
+def test_a_recurring_job_waits_for_its_host_to_resolve_instead_of_failing_the_date(tmp_path, monkeypatch):
+    up = {"v": False}
+    monkeypatch.setattr(camp, "network_up", lambda host: up["v"])
+    c = _rec(tmp_path, [_job(tmp_path, network_host="api.example.test")])
+    async def go():
+        await _fire(c)
+        await _fire(c)
+        assert _count(tmp_path) == 0 and "kg" not in c.state.data["recurring"]           # nothing stamped: the date is not lost
+        up["v"] = True
+        await _fire(c)
+        assert _count(tmp_path) == 1
+    asyncio.run(go())
+    assert len([e for e in c.state.data["events"] if "waiting for the network" in e["text"]]) == 1
+    assert c.state.data["recurring"]["kg"]["last_status"] == camp.DONE
+
+
+def test_a_failed_recurring_job_with_retry_after_min_reruns_the_same_date_at_most_three_times(tmp_path):
+    c = _rec(tmp_path, [_job(tmp_path, "sys.exit(3)", retry_after_min=30)])
+    async def go():
+        await _fire(c)
+        _at(c, "2026-11-01T01:10:00")
+        await _fire(c)
+        assert _count(tmp_path) == 1                                                   # 10 min later: too early
+        for t in ("01:31", "02:02", "02:40", "05:00"):
+            _at(c, f"2026-11-01T{t}:00")
+            await _fire(c)
+        assert _count(tmp_path) == 3                                                   # capped at three runs a date
+        _at(c, "2026-11-02T01:00:00")
+        await _fire(c)
+        assert _count(tmp_path) == 4 and c.state.data["recurring"]["kg"]["tries"] == 1
+    asyncio.run(go())
+    texts = [e["text"] for e in c.state.data["events"] if "FAILED" in e["text"]]
+    assert "retry in 30 min (run 1/3 today)" in texts[0] and texts[2].endswith("next try on the next UTC date")
+
+
+def test_a_recurring_job_that_succeeds_is_not_retried_even_with_retry_after_min(tmp_path):
+    c = _rec(tmp_path, [_job(tmp_path, retry_after_min=30)])
+    async def go():
+        await _fire(c)
+        _at(c, "2026-11-01T05:00:00")
+        await _fire(c)
+    asyncio.run(go())
+    assert _count(tmp_path) == 1
+
+
 def test_a_previous_run_still_alive_blocks_a_second_start_and_a_timeout_kills_it(tmp_path):
     c = _rec(tmp_path, [_job(tmp_path, "import time;time.sleep(60)", timeout_h=0.0006)])
     async def go():
@@ -930,7 +975,7 @@ def test_load_manifest_validates_recurring_and_the_shipped_manifest_is_unaffecte
         return camp.load_manifest(f)
     ok = {"id": "kg", "cmd": ["{py}", "-m", "x"]}
     assert load([ok])["config"]["recurring"] == [ok]
-    for bad in ([ok, ok], [{**ok, "id": "a"}], [{**ok, "cmd": []}], [{**ok, "cmd": "x"}], [{**ok, "cmd": ["{nope}"]}], [{**ok, "start_utc": "25:00"}]):
+    for bad in ([ok, ok], [{**ok, "id": "a"}], [{**ok, "cmd": []}], [{**ok, "cmd": "x"}], [{**ok, "cmd": ["{nope}"]}], [{**ok, "start_utc": "25:00"}], [{**ok, "retry_after_min": 0}], [{**ok, "retry_after_min": "30"}], [{**ok, "network_host": ""}]):
         with pytest.raises((ValueError, KeyError)):
             load(bad)
     real = camp.load_manifest(BENCH / "campaign_manifest.json")
@@ -954,7 +999,9 @@ def test_kg_units_are_exploratory_optional_and_never_reach_the_gold_gate_or_pack
     gold_needs = {n for u in m["units"] if u["id"].startswith("gold-") for n in u.get("needs", [])}
     assert not gold_needs & {u["id"] for u in kg}
     assert kg[1]["needs"] == ["kg-diag-bridge-probe30"] and kg[0]["est_tokens"] < kg[1]["est_tokens"]
-    assert [r["id"] for r in m["config"]["recurring"]] == ["kg-offline"] and m["config"]["recurring"][0]["cmd"][2] == "benchmark.kg_offline"
+    rec = {r["id"]: r for r in m["config"]["recurring"]}
+    assert list(rec) == ["kg-offline", "lexi-prod-ab"] and rec["kg-offline"]["cmd"][2] == "benchmark.kg_offline"
+    assert "network_host" not in rec["kg-offline"] and rec["lexi-prod-ab"]["network_host"] and rec["lexi-prod-ab"]["retry_after_min"] > 0
 
 
 def test_the_aligned_state_probe_is_exploratory_dated_and_outside_gold():
