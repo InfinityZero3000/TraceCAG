@@ -148,6 +148,17 @@ Lượt ấm của `final-system-cache-n200`: 197/200 trúng L0, 39 so với 1.9
 
 Chưa đo (2026-11-07): `kg-diag-bridge-probe30` (30 câu lỗi dev), `kg-diag-bridge-dev` (500 câu lỗi + 200 câu sạch dev) và cổng `kg-bridge-gate` (docs/TRACE_CAG.md §5.7.8) chưa có số; tầng 1 trên train (báo cáo 2026-11-06, `reports/kg_offline_first/kg_offline/2026-11-06.json`) là kết quả âm đã công khai trong §5.7.8. Số nào chưa có thì không điền vào đây.
 
+Câu hỏi kiến thức trên đồ thị (§5.7.12 cờ tắt; §5.7.14 sau khi sửa, `KG_CONTEXT_V2=true`), 2026-11-11, thăm dò (n < 500), Validation PASS, 0 lỗi:
+
+| Đơn vị | File | Token | Kết quả chính (KG bật − tắt) |
+|---|---|---|---|
+| `kg-qa-halluc-n400` | `campaign/kg-qa-halluc-n400.json.gz` | 737.789 | không phát hiện hiệu ứng ở ba chỉ số (trước khi sửa) |
+| `kg-qa-level-n400` | `campaign/kg-qa-level-n400.json.gz` | 740.868 | như trên |
+| `kg-qa-halluc-fix-n400` | `campaign/kg-qa-halluc-fix-n400.json.gz` | 581.520 | sai nhãn CEFR 46,2% → 0,8% (n=130); đúng trong KG 41,7% → 73,3% (n=180); bịa 6,7% → 3,4%, không phát hiện (n=89) |
+| `kg-qa-level-fix-n400` | `campaign/kg-qa-level-fix-n400.json.gz` | 585.256 | sai nhãn 47,8% → 0,6%; đúng trong KG 48,0% → 74,0%; chỉnh theo trình độ C1−A2 như nhánh tắt (+0,195 so với +0,200) |
+
+Chữ "verdicts" trong hai file `.gz` của bản sửa là bản cũ (lỗi chiều, xem §5.7.14 và §7); đọc Δ và KTC.
+
 ## Lặp trên nửa rời của bộ 1.000 câu (chạy tay ngoài chiến dịch, 2026-11-07)
 
 `fair-rag-n500-half2.json.gz` (sha256 `6dd87676dc357403216110af9601ca7f910793ca51ce35bc58599f27acc6b407`): cùng lệnh với `fair-rag-n500`, thêm `--offset 500`, tức các câu 501–1.000 của `load_public_qa(seed=42)`, rời hoàn toàn với mẫu 500 đầu (264/146/90 câu 2/3/4 bước). Validation PASS. Đây là lần chạy tay, không qua daemon, nên không nằm trong gold bundle.

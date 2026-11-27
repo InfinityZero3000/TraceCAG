@@ -68,7 +68,7 @@
   \href{https://github.com/InfinityZero3000}{github.com/InfinityZero3000}
 }
 
-\date{October 2026}
+\date{November 2026}
 
 \begin{document}
 \twocolumn[
@@ -87,9 +87,9 @@ We present \tracecag{}, \emph{Traceable Cache-Augmented Generation}: an applicat
 A hard compatibility gate (PCC) and a risk score (\scar{}) route each request to \texttt{reuse}, \texttt{patch}, or \texttt{full} reconstruction; a reverse dependency index evicts exactly the artifacts whose dependency changed; and a patch is accepted only if factual and provenance hashes still match.
 When reconstruction is needed, the system answers multi-hop questions with hybrid retrieval, a cross-encoder, and one corpus-wide IRCoT bridge step, so it does not require the corpus to fit in context.
 
-We evaluate the reconstruction path on the MuSiQue corpus released with HippoRAG~2 (1{,}000 questions, 11{,}655 passages) with one reader (\texttt{qwen/qwen3.8-27b}), a sample of $n{=}200$ and paired bootstrap statistics.
-Against a rebuild of the published standard-RAG recipe that uses the same reader and the same retriever, the bundle of system mechanisms adds $+0.186$ F1 (95\% CI 0.122--0.252) under the published prompt and $+0.076$ (0.010--0.143) when answers the reader fails to conclude are forced; the rebuilt Contriever baseline reproduces the published recall@5 of 46.6. This accuracy is not free: recorded tokens per question rise from 626 to 994, and to roughly 1{,}800 once the unrecorded bridge call is counted.
-For the reuse controller, a labeled drift-probe set (pilot) shows no unsafe acceptance, and on paraphrase clusters ($n{=}32$) L1 serves 75\% of requests at unchanged EM with 4.4$\times$ lower mean latency.
+We evaluate on the MuSiQue corpus released with HippoRAG~2 (1{,}000 questions, 11{,}655 passages) with one reader (\texttt{qwen/qwen3.8-27b}), $n{=}500$ nested questions and paired bootstrap statistics, against baselines that read under the same policy as the system.
+The reconstruction path reaches F1 0.522 (95\% CI 0.481--0.562) at 2{,}006 tokens per question. Against top-5 RAG under the same reader policy it adds $+0.133$ F1 (0.099--0.168) for $1.65\times$ the tokens, and the gain reproduces on the other 500 questions ($+0.143$). Against the official HippoRAG~2 package (forced answer) and a 50-passage long-context reader under the same policy, F1 is not distinguishable ($+0.038$, 95\% CI $-0.009$ to $+0.084$; and $+0.029$, $-0.010$ to $+0.068$); \tracecag{} uses about one third of their tokens per question, and HippoRAG~2 also needs 16.3M tokens to build its index once.
+For the reuse controller, on 123 labeled drift probes (exploratory; labels not independently reviewed) the certified controller accepts 0 of 62 unsafe variants (Wilson upper bound 5.8\%), whereas the same cache without the certificate accepts 56 of 62; on 200 questions asked twice, the second pass is served from L0 for 98.5\% of them with identical answers and 98\% fewer tokens, an upper bound that applies only to exactly repeated questions.
 We do not claim to exceed published MuSiQue numbers, because reader and setting differ, and we report no preloaded-KV CAG baseline, because this corpus (about 1.2M tokens) does not fit in any available context.
 
 
@@ -200,8 +200,8 @@ The objectives are three, and they are reported together: \emph{cost} (tokens pe
 \midrule
 Certified reuse controller: PCC, \scar{}, certificate, targeted invalidation, patch postconditions & a new retriever, vector index, or KV-cache mechanism; a derivation or extension of CAG's preloading mechanism \\
 Multi-hop reconstruction path on one dataset (MuSiQue pooled corpus, 1{,}000 questions) with one reader & results on HotpotQA or 2WikiMultihopQA under the fair protocol \\
-Gain over a published standard-RAG recipe rebuilt with the same reader, same retriever & exceeding published MuSiQue numbers, whose readers and settings differ \\
-Reuse safety on labeled drift probes and L1 serving on paraphrase clusters (pilots) & safety of L1 in deployment; learned thresholds \\
+Accuracy, cost and speed of the reconstruction path against RAG, long-context and HippoRAG~2 baselines read under the same policy ($n{=}500$) & exceeding published MuSiQue numbers, whose readers and settings differ; higher F1 than HippoRAG~2 or the long-context reader (the intervals include zero) \\
+Reuse safety on labeled drift probes (exploratory), L0 serving on repeated questions, L1 serving on paraphrase clusters (pilot) & safety of L1 in deployment; learned thresholds \\
  & superiority over CAG with a preloaded KV cache, which cannot hold this corpus \\
 \bottomrule
 \end{tabularx}
@@ -993,85 +993,124 @@ The implemented system contains hooks for the three routing branches: L0 exact r
 \section{Evaluation Protocol and Results}
 \label{sec:experiments}
 
-We evaluate two things. First, the reconstruction path (Section~\ref{sec:multihop}) on the MuSiQue corpus released with HippoRAG~2, against a standard-RAG recipe rebuilt with the same reader. Second, the reuse controller on labeled drift probes, on paraphrase clusters, and on repeated questions. The first runs with the cache disabled, so it measures a retrieval-augmented pipeline and contains no cache effect, and it is measured at $n{=}200$ with paired statistics. The second consists of pilots, and we say so wherever a number appears. Earlier pilot runs on HotpotQA, 2WikiMultihopQA and an earlier MuSiQue split were measured with a harness that later turned out to be defective (Section~\ref{sec:threats}); they are not reported here.
+We evaluate two things. First, the reconstruction path (Section~\ref{sec:multihop}) on the MuSiQue corpus released with HippoRAG~2, against baselines rebuilt with the same reader, including the official HippoRAG~2 package. Second, the reuse controller on labeled drift probes, on paraphrase clusters, and on repeated questions. The first runs with the cache disabled, so it measures a retrieval-augmented pipeline and contains no cache effect. Every result is reported on the three axes of Section~\ref{sec:concept}: accuracy (F1, EM), cost (tokens per question over all provider calls) and speed (provider time per question, measured sequentially). Earlier pilot runs on HotpotQA, 2WikiMultihopQA and an earlier MuSiQue split were measured with a harness that later turned out to be defective (Section~\ref{sec:threats}); they are not reported here. The numbers below were produced by one frozen code state, and a report was admitted only after it passed a validation gate (equal question sets across arms, at most 5\% unanswered questions per arm, bounded retrieval metrics, recorded usage).
 
 \subsection{Dataset, Metrics and Fairness Rules}
 
-\paragraph{Data.} The corpus and questions are the files released with HippoRAG~2 \cite{gutierrez2025hipporag2}: 1{,}000 MuSiQue \cite{trivedi2022musique} questions (518, 316 and 166 with 2, 3 and 4 hops) over a pooled corpus of 11{,}655 passages. Questions are sampled by one function with a fixed seed ($n{=}200$ with 95, 70 and 35 questions of 2, 3 and 4 hops), never by file order. Answering from this corpus requires retrieval: a corpus that was de-duplicated by title, as in an earlier version of our harness, deleted 23.9\% of the gold passages and made 46.8\% of the questions unanswerable.
+\paragraph{Data.} The corpus and questions are the files released with HippoRAG~2 \cite{gutierrez2025hipporag2}: 1{,}000 MuSiQue \cite{trivedi2022musique} questions (518, 316 and 166 with 2, 3 and 4 hops) over a pooled corpus of 11{,}655 passages. Questions are sampled by one function with a fixed seed, never by file order, and the samples are nested ($200\subset500\subset1{,}000$); the main sample has $n{=}500$ with 254, 170 and 76 questions of 2, 3 and 4 hops. Answering from this corpus requires retrieval: a corpus that was de-duplicated by title, as in an earlier version of our harness, deleted 23.9\% of the gold passages and made 46.8\% of the questions unanswerable.
 
-\paragraph{Reader.} Every arm uses \texttt{qwen/qwen3.8-27b} served by Groq. Systems that read different amounts of text or use different prompts are not comparable on absolute F1 across papers, so all conclusions below are differences within this study.
+\paragraph{Reader and reading policies.} Every arm uses \texttt{qwen/qwen3.8-27b} served by Groq. What differs between arms is the \emph{reading policy}, and it matters as much as the retrieval. \emph{Recipe} is the published prompt: the reader may answer ``unknown'' and the answer is taken after the marker \texttt{Answer:}. \emph{Forced} adds one turn that demands a conclusion when the reader has not produced one; it departs from the recipe. \emph{Same policy} is the policy of \tracecag{}: reasoning enabled and abstention not allowed. Comparing a system that must answer with a baseline that may abstain mostly measures the policy: with their own prompt, top-5 RAG and 50-passage long-context reading answered ``unknown'' for 58\% and 70\% of the questions, so the $+0.30$ F1 that \tracecag{} holds over them is not a claim of this paper and those two arms appear in the text only as references (F1 0.221 and 0.217). The baselines that carry the comparison are read under the forced or the same policy.
 
-\paragraph{Metric definitions.} EM and token F1 use the SQuAD normalization (lowercase, remove punctuation and articles, collapse whitespace) and take the maximum over the gold answer and its aliases. Passage recall@$k$ and all-support@$k$ (every supporting passage is in the top $k$) are computed over passages identified by (title, text), not by title alone. Answer-in-context@$k$ is the share of questions whose gold answer string occurs in the reader's window and is an upper bound on EM. Cache hit is the share of observations served from L0 or L1; safe reuse precision is the share of accepted reuse or patch decisions labeled safe; admissible recall is the share of safe variants accepted; unsafe acceptance is the share of accepted variants labeled unsafe; routing overhead is the gate's decision time before any LLM call.
+\paragraph{Baselines.} All share the reader, the questions and the scorer. \emph{Contriever}, \emph{our retriever} and \emph{closed-book} reproduce the standard-RAG recipe of HippoRAG~2 (top-5 passages, a fixed system prompt with one worked example, pinned by hash); Contriever \cite{izacard2022contriever} is encoded on CPU, because encoding on an accelerator corrupted about 14\% of the rows silently. \emph{HippoRAG~2} is the official package at a pinned commit, with the same reader for OpenIE and for answering, and \texttt{facebook/contriever} as embedder rather than the 7B NV-Embed-v2 of the original paper; indexing the 11{,}655 passages took 23{,}918 provider calls and 16.3M tokens, which are not in the per-question columns below. \emph{RAG top-5, same policy} differs from \tracecag{} in exactly two fields (the corpus-wide IRCoT bridge and its reader flags); \emph{long-context 50, same policy} reads the 50 shortlisted passages in one context instead of a window of five plus bridge passages. Two checks support the rebuild: passage recall@5 of Contriever over all 1{,}000 questions is 46.6, equal to the published 46.6 of HippoRAG~2, and over the 500-question sample the recall@5 values are 59.3 (HippoRAG~2), 58.7 (our retriever) and 47.5 (Contriever), so HippoRAG~2's graph retrieval gains $+11.8$ points over dense Contriever against $+5$ in the original paper; we report this gap rather than explain it.
 
-\paragraph{Statistics.} Differences are paired over questions, with a 10{,}000-resample bootstrap (seed 42) for the 95\% interval and the win/loss counts of Table~\ref{tab:paired}. Each comparison is meant to change exactly one declared field of the mode specification. A comparison that changes several fields is labeled \emph{not attributable}: it measures a bundle, not a block. An arm with more than 5\% of questions unanswered because of provider errors is declared invalid and its numbers are not reported.
+\paragraph{Metric definitions.} EM and token F1 use the SQuAD normalization (lowercase, remove punctuation and articles, collapse whitespace) and take the maximum over the gold answer and its aliases. Passage recall@$k$ is computed over passages identified by (title, text), after removing duplicates. Tokens per question count every provider call of the question (reader, IRCoT bridge calls, forced turn, retry), taken from a per-request usage ledger. Provider time is the time spent inside the provider's HTTP calls, without waiting for rate limits. Cache hit is the share of observations served from L0 or L1; safe reuse precision is the share of accepted reuse or patch decisions labeled safe; admissible recall is the share of safe variants accepted; unsafe acceptance is the share of accepted variants labeled unsafe.
 
-\subsection{Reconstruction Path against a Rebuilt Published Recipe}
+\paragraph{Statistics.} Differences are paired over questions, with a 10{,}000-resample bootstrap (seed 42) for the 95\% interval and the win/loss counts; a question the provider left unanswered in either arm drops out of that pair. The chosen criterion was fixed before the final run: a difference counts only if its interval excludes zero at $n{\ge}500$. $p$-values of the four main comparisons are also given after Holm correction. Each comparison is meant to change exactly one declared field of the mode specification; a comparison that changes several fields is labeled \emph{not attributable}: it measures a bundle, not a block. An arm with more than 5\% of questions unanswered is invalid and not reported. The standard deviation of a paired difference is about 0.47, so the half-width of an interval is about 0.04 at $n{=}500$, and differences smaller than that cannot be resolved.
+
+\subsection{Reconstruction Path against Baselines Read under the Same Policy}
 \label{sec:fair_main}
 
-The comparison point is the standard-RAG recipe of HippoRAG~2: top-5 passages from a dense retriever, a fixed system prompt with one worked example, and the answer taken after the marker \texttt{Answer:}. The prompt was copied byte for byte from the public repository and pinned by hash. We built it three ways under the same reader: with Contriever \cite{izacard2022contriever} encoded on CPU (encoding on an accelerator corrupted about 14\% of the rows silently), with our own retriever, and with no retrieval. Because this reader often fails to reach \texttt{Answer:} (46\% of questions with the published prompt, since it keeps deliberating when the passages lack the answer), each baseline is also reported with one extra turn that forces a conclusion. The forced variant departs from the published recipe, so both columns are given.
+\begin{table*}[t]
+\centering
+\caption{MuSiQue, $n{=}500$ (seed 42, reader \texttt{qwen/qwen3.8-27b}). Brackets are 95\% bootstrap intervals; a question the provider left unanswered counts as zero in F1 and EM and is left out of the per-hop columns. Tokens and calls are per question over all provider calls. HippoRAG~2 additionally spent 16.3M tokens building its index once. The first block follows the published recipe or forces a conclusion; the second reads under the policy of \tracecag{}.}
+\label{tab:fair_main}
+{\scriptsize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+\textbf{Arm} & \textbf{F1 [95\% CI]} & \textbf{EM} & \textbf{F1 2 / 3 / 4-hop} & \textbf{Tokens} & \textbf{Calls} \\
+\midrule
+Closed-book, recipe & 0.129 [0.105, 0.156] & 0.068 & 0.159 / 0.119 / 0.051 & 1{,}429 & 1.00 \\
+Closed-book, forced & 0.183 [0.155, 0.212] & 0.098 & 0.183 / 0.204 / 0.137 & 2{,}292 & 1.48 \\
+Contriever, recipe & 0.274 [0.237, 0.310] & 0.206 & 0.320 / 0.274 / 0.116 & 1{,}970 & 1.00 \\
+Contriever, forced & 0.371 [0.333, 0.408] & 0.276 & 0.390 / 0.401 / 0.246 & 3{,}069 & 1.47 \\
+Our retriever, recipe & 0.342 [0.303, 0.380] & 0.286 & 0.411 / 0.361 / 0.066 & 2{,}119 & 1.00 \\
+Our retriever, forced & 0.457 [0.417, 0.496] & 0.356 & 0.506 / 0.462 / 0.285 & 3{,}253 & 1.46 \\
+HippoRAG~2, recipe & 0.397 [0.357, 0.437] & 0.324 & 0.488 / 0.380 / 0.130 & 5{,}110 & 2.00 \\
+HippoRAG~2, forced & 0.484 [0.443, 0.523] & 0.392 & 0.537 / 0.492 / 0.288 & 6{,}135 & 2.42 \\
+\midrule
+RAG top-5, same policy & 0.387 [0.348, 0.427] & 0.308 & 0.418 / 0.397 / 0.279 & 1{,}217 & 1.51 \\
+Long-context 50, same policy & 0.491 [0.451, 0.530] & 0.400 & 0.553 / 0.455 / 0.382 & 6{,}118 & 1.49 \\
+\midrule
+\tracecag{} reconstruction path & \textbf{0.522} [0.481, 0.562] & \textbf{0.442} & 0.605 / 0.472 / 0.365 & 2{,}006 & 2.38 \\
+\bottomrule
+\end{tabular}
+}
+\end{table*}
 
-Two checks support the rebuild. Passage recall@5 of Contriever over all 1{,}000 questions is 46.6, equal to the published 46.6 of HippoRAG~2; and the closed-book arm scores far below every retrieval arm, so the reader is not simply recalling answers (0.135--0.199 F1; the paper reports 26.1 for a different reader).
+\begin{table*}[t]
+\centering
+\caption{Paired differences in F1, \tracecag{} minus the comparison, over the same questions (95\% interval, two-sided bootstrap $p$ with the Holm-adjusted value, wins/losses) and the difference in tokens per question. Every row changes several fields at once and is not attributable to a single block. The last row repeats the second comparison on the 500 questions of the 1{,}000-question set that the main sample does not contain.}
+\label{tab:paired}
+{\scriptsize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\textbf{Comparison} & \textbf{$\Delta$F1 [95\% CI]} & \textbf{$p$ (Holm), wins/losses, $n$} & \textbf{Token ratio} \\
+\midrule
+vs RAG top-5, same policy & $+0.133$ [$+0.099$, $+0.168$] & $<0.0001$ ($0.0004$), 99/23, 495 & 1.65 \\
+vs long-context 50, same policy & $+0.029$ [$-0.010$, $+0.068$] & 0.139 (0.234), 86/70, 495 & 0.33 \\
+vs HippoRAG~2, forced & $+0.038$ [$-0.009$, $+0.084$] & 0.117 (0.234), 112/94, 498 & 0.33 \\
+vs our retriever, recipe formula, forced & $+0.066$ [$+0.022$, $+0.108$] & 0.0016 (0.0048), 116/89, 498 & 0.62 \\
+vs Contriever, forced & $+0.152$ [$+0.103$, $+0.199$] & $<0.0001$, 162/78, 497 & 0.65 \\
+\midrule
+vs RAG top-5, same policy, other 500 questions & $+0.143$ [$+0.110$, $+0.178$] & $<0.0001$, 106/24, 493 & 1.67 \\
+\bottomrule
+\end{tabular}
+}
+\end{table*}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{../writing_outputs/20261005_f1_literature_survey/paper_figs/f1_vs_tokens.png}
+\caption{Accuracy against cost ($n{=}500$, 95\% intervals on F1). Filled markers: forced or same-policy reading; hollow: published recipe. The long-context and HippoRAG~2 points sit at about 6{,}100 tokens and are separated horizontally by 220 tokens only to be visible. HippoRAG~2 also spent 16.3M tokens on its index, which is not included.}
+\label{fig:f1_tokens}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{../writing_outputs/20261005_f1_literature_survey/paper_figs/forest.png}
+\caption{Paired F1 differences of Table~\ref{tab:paired}. Filled markers: the interval excludes zero.}
+\label{fig:forest}
+\end{figure}
+
+\paragraph{What the results support.} Under the same reading policy, \tracecag{} is more accurate than top-5 RAG ($+0.133$, interval excluding zero after Holm correction) and the difference reproduces on a second set of 500 questions ($+0.143$; pooled over 988 pairs $+0.138$ [$+0.114$, $+0.163$]), at $1.65\times$ the tokens ($+793$ per question [753, 834]). It is also more accurate than the recipe of HippoRAG~2 run with our retriever and forced to conclude ($+0.066$, Holm $p{=}0.005$), while using 38\% fewer tokens. The accuracy of the two strongest baselines is not separable from it. Long-context reading of 50 passages under the same policy ($+0.029$) and the official HippoRAG~2 with forced answers ($+0.038$) both have intervals that include zero, and the intervals do not exclude a deficit of one point. What does separate them is cost: they use $3.0\times$ the tokens of \tracecag{} (6{,}118 and 6{,}135 against 2{,}006 per question), and HippoRAG~2 needs 16.3M index tokens on top, about 16{,}300 per question if amortized over the 1{,}000 questions of the set. The hop breakdown points the same way: \tracecag{} is nominally ahead on 2-hop questions (0.605 against 0.537 for HippoRAG~2; interval of the difference $+0.002$ to $+0.133$) and indistinguishable on 3-hop questions, where HippoRAG~2 is nominally higher (0.492 against 0.472), and the long-context reader is nominally higher on 4-hop (0.382 against 0.365); the groups have 170 and 76 questions, too few to call these differences.
+
+\paragraph{What they do not support.} The gain cannot be assigned to one block, because several fields change together in every comparison. We do not claim higher accuracy than HippoRAG~2 or than long-context reading; we claim comparable accuracy at about one third of the tokens, with the caveat that intervals of this width cannot exclude a difference of a few points in either direction. The absolute 0.522 must not be placed next to the 48.6 of HippoRAG~2: its reader is Llama-3.3-70B without reasoning and sees exactly five passages, whereas ours reasons and may read up to two additional bridge passages. The first 200 questions of the sample are easier than the rest (F1 0.549 on them against 0.502 on the other 300), which is why the earlier $n{=}200$ figure of 0.549 was higher than the figure reported here. Finally, 204 of the 500 reconstructions exhausted the 320-token reasoning budget and were answered again without reasoning (F1 0.250 against 0.714 for questions whose reasoning finished; the groups also differ in difficulty). All arms with the same policy share this budget, so the comparison is not biased, but raising it is a configuration change outside the scope of this study.
+
+\subsection{Contribution of Each Block}
+\label{sec:ladder}
+
+Table~\ref{tab:ladder} adds the blocks one at a time on the first 200 questions; each step differs from the previous one in exactly one field of the mode specification.
 
 \begin{table}[h]
 \centering
-\caption{F1 and EM on MuSiQue ($n{=}200$, seed 42, reader \texttt{qwen/qwen3.8-27b}). Brackets are 95\% bootstrap intervals. ``Recipe'' is the published prompt; ``forced'' adds one turn that demands a conclusion and departs from the recipe. A question the provider left unanswered counts as zero (one in each closed-book arm). The last row is one run reproduced exactly in a second run.}
-\label{tab:fair_main}
+\caption{Block-by-block ladder ($n{=}200$ nested in the main sample). $\Delta$F1 is against the previous row (95\% interval, paired over 199 or 200 questions).}
+\label{tab:ladder}
 {\scriptsize
 \setlength{\tabcolsep}{3pt}
 \resizebox{\columnwidth}{!}{%
-\begin{tabular}{@{}lccc@{}}
+\begin{tabular}{@{}lcccc@{}}
 \toprule
-\textbf{Arm} & \textbf{F1 [95\% CI]} & \textbf{EM} & \textbf{F1 2 / 3 / 4-hop} \\
+\textbf{Step} & \textbf{F1 [95\% CI]} & \textbf{EM} & \textbf{Tokens} & \textbf{$\Delta$F1} \\
 \midrule
-Closed-book, recipe & 0.135 [0.094, 0.178] & 0.080 & 0.170 / 0.133 / 0.045 \\
-Closed-book, forced & 0.199 [0.151, 0.249] & 0.125 & 0.181 / 0.253 / 0.136 \\
-Contriever, recipe & 0.314 [0.256, 0.372] & 0.220 & 0.387 / 0.313 / 0.117 \\
-Contriever, forced & 0.412 [0.351, 0.472] & 0.305 & 0.467 / 0.420 / 0.243 \\
-Our retriever, recipe & 0.363 [0.301, 0.424] & 0.285 & 0.455 / 0.379 / 0.081 \\
-Our retriever, forced & 0.473 [0.409, 0.535] & 0.370 & 0.512 / 0.499 / 0.315 \\
-\midrule
-\tracecag{} reconstruction path & \textbf{0.549} [0.485, 0.612] & \textbf{0.465} & 0.618 / 0.541 / 0.379 \\
+RAG top-5 & 0.242 [0.186, 0.300] & 0.205 & 625 & --- \\
+{}+ IRCoT & 0.297 [0.236, 0.357] & 0.255 & 1{,}309 & $+0.055$ [$+0.012$, $+0.098$] \\
+{}+ reasoning & 0.389 [0.325, 0.453] & 0.330 & 1{,}879 & $+0.093$ [$+0.055$, $+0.134$] \\
+{}+ no abstention & 0.476 [0.413, 0.541] & 0.380 & 1{,}955 & $+0.085$ [$+0.044$, $+0.128$] \\
+{}+ corpus-wide bridge (\tracecag{}) & \textbf{0.549} [0.485, 0.612] & 0.465 & 2{,}021 & $+0.073$ [$+0.029$, $+0.120$] \\
 \bottomrule
 \end{tabular}
 }
 }
 \end{table}
 
-\begin{table*}[t]
-\centering
-\caption{Paired differences in F1 over the same 200 questions (95\% interval, two-sided bootstrap $p$, wins/losses). Rows 2 and 3 compare a bundle of changes with the baseline and are not attributable to a single block.}
-\label{tab:paired}
-{\scriptsize
-\setlength{\tabcolsep}{3pt}
-\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{4.6cm}YY@{}}
-\toprule
-\textbf{Comparison} & \textbf{Recipe} & \textbf{Forced} \\
-\midrule
-Our retriever $-$ Contriever & $+0.049$ [$-0.016$, $+0.113$], $p{=}0.14$, 61/54 & $+0.061$ [$-0.004$, $+0.126$], $p{=}0.063$, 48/29 \\
-\tracecag{} path $-$ our retriever (same retriever) & $+0.186$ [$+0.122$, $+0.252$], $p{<}0.0001$, 64/47 & $+0.076$ [$+0.010$, $+0.143$], $p{=}0.025$, 49/31 \\
-\tracecag{} path $-$ Contriever & $+0.235$ [$+0.165$, $+0.307$], $p{<}0.0001$, 73/42 & $+0.138$ [$+0.064$, $+0.212$], $p{=}0.0006$, 62/27 \\
-Our retriever $-$ closed-book & $+0.229$ [$+0.163$, $+0.295$] & $+0.275$ [$+0.206$, $+0.344$] \\
-\bottomrule
-\end{tabularx}
-}
-\end{table*}
-
-\begin{figure}[h]
-\centering
-% PRE-CAMPAIGN figure (n=200, 2026-10-16, no usage ledger): replace with ../docs/figures/stats/main__publicqa_quality.png when the campaign results are written up (CLAUDE.md §5).
-\includegraphics[width=\columnwidth]{../docs/figures/stats/legacy/published-baseline-all-20261016__publicqa_quality.png}
-\caption{EM and F1 of the arms in Table~\ref{tab:fair_main}, plus the top-5 RAG arm that uses our own prompt. The header of the exported figure counts all 1{,}600 observations of the eight arms; each bar is $n{=}200$.}
-\label{fig:fair_quality}
-\end{figure}
-
-\paragraph{What the results support.} With the retriever fixed, the bundle of mechanisms of the reconstruction path (the corpus-wide IRCoT bridge step, reasoning, no abstention, and its own prompt) raises F1 by $+0.076$ to $+0.186$ depending on how unfinished answers are handled; both intervals exclude zero. The win/loss counts, 64/47 and 49/31, show that the gain is spread over many questions but not uniform. Our retriever is $+0.05$ to $+0.06$ above Contriever, which is not established at this $n$ (both intervals include zero) even though its recall@5 is 57.8 against 46.6.
-
-\paragraph{What they do not support.} The gain cannot be assigned to one block, because four fields change together. The $+0.312$ gap to the top-5 arm that uses our own prompt is not usable either: that arm trails our retriever under the recipe by 0.125 to 0.235 only because of its prompt, which allows abstention and shows no reasoning. The absolute 0.549 must not be placed next to the 48.6 of HippoRAG~2: its reader is Llama-3.3-70B without reasoning and sees exactly five passages, whereas ours reasons and may read up to two additional bridge passages (183 of 200 questions received them). At $n{=}200$ the interval [0.485, 0.612] also touches 48.6. A like-for-like claim would need all 1{,}000 questions, which costs about 1.9M recorded tokens, roughly twice that in practice.
+Every step has an interval that excludes zero, but they are not of the same kind. Reasoning and no abstention are changes of the \emph{reader policy} ($+0.178$ together, for $+643$ tokens), IRCoT and the corpus-wide bridge are \emph{retrieval} ($+0.128$ together, for $+749$ tokens). This is why the baselines of Table~\ref{tab:fair_main} had to read under the same policy: against a recipe that may abstain, the policy alone would be credited to the method. The same 200 questions in two separate runs gave identical answers for 197 of 200 (F1 0.549 and 0.551).
 
 \subsection{Where the System Loses}
 \label{sec:loses}
 
-Of the 86 questions with F1 below 0.5, 58 (67\%) have the gold answer string absent from everything the reader saw, and 28 (33\%) have it present. Missing evidence dominates in every hop group, and most in the 4-hop group (81\%).
+In the first $n{=}200$ run of the system (a second run reproduced 197 of its 200 answers), 86 questions had F1 below 0.5; of these, 58 (67\%) have the gold answer string absent from everything the reader saw, and 28 (33\%) have it present. Missing evidence dominates in every hop group, and most in the 4-hop group (81\%). We did not repeat this analysis at $n{=}500$.
 
 \begin{table}[h]
 \centering
@@ -1145,32 +1184,31 @@ Progress drift & mastered topic or new error family & patch or full & profile st
 }
 \end{table}
 
-\paragraph{Drift safety (pilot).} The latest recorded run of the labeled probe protocol (2026-07-04, Groq \texttt{qwen/qwen3-32b}) accepted no unsafe variant and recovered every labeled safe and patchable variant (Table~\ref{tab:latest_drift_safety}). The probes are curated, the summary did not retain the denominators, and a zero-error observation still has a non-zero upper confidence bound. This is evidence that the gate rejects the drift classes in Table~\ref{tab:drift_taxonomy}, not a guarantee. The threshold calibration protocol of Section~\ref{sec:algorithms} (calibration and test partitions) has not been run.
+\paragraph{Drift safety (exploratory, 123 probes).} The probe set of the benchmark protocol (\texttt{trace\_driftbench}, test split) has 20 base requests and 123 variants: 62 labeled unsafe, 60 safe and one uncertain. The labels were not reviewed by an independent annotator, so the run is exploratory. Five variants of the controller are compared (Table~\ref{tab:latest_drift_safety}): \texttt{l2\_only} never reuses; \texttt{exact\_cache} serves only L0; \texttt{l0\_l1\_no\_certificate} adds the L1 near-hit layer without PCC and the certificate; \texttt{l0\_l1\_certificate} adds both; and the full controller adds the patch path. The run was repeated after a fix to the base-request population (an earlier harness leaked a dependency token and refused 70\% of the clusters in the no-certificate variant, which understated its error: 15 of 62 instead of 56); the table reports the repeated run.
 
 \begin{table}[h]
 \centering
-\caption{Drift-safety pilot (2026-07-04, \texttt{trace\_driftbench}).}
+\caption{Drift-safety probes (test split, 62 unsafe and 60 safe variants; 95\% Wilson intervals; at most one provider error per arm, validation passed). Route accuracy is against the intended \texttt{reuse}/\texttt{patch}/\texttt{full} label.}
 \label{tab:latest_drift_safety}
 {\scriptsize
-\setlength{\tabcolsep}{4pt}
+\setlength{\tabcolsep}{3pt}
 \resizebox{\columnwidth}{!}{%
-\begin{tabular}{@{}lc@{}}
+\begin{tabular}{@{}lccc@{}}
 \toprule
-\textbf{Metric} & \textbf{Value} \\
+\textbf{Variant} & \textbf{Unsafe accepted} & \textbf{Safe served} & \textbf{Route acc.} \\
 \midrule
-Safe reuse precision & 100.0\% \\
-Admissible recall & 100.0\% \\
-Unsafe acceptance rate & 0.0\% \\
-Patch recall & 100.0\% \\
-Route accuracy & 100.0\% \\
-Fallback rate & 50.8\% \\
-Routing overhead mean / p95 & 0.998\,ms / 1.747\,ms \\
-Errors & 0 \\
+\texttt{l2\_only} & 0/62 & 0/60 & 0.508 \\
+\texttt{exact\_cache} & 0/62 [0, 5.8\%] & 40/60 [54.1, 77.3\%] & 0.836 \\
+\texttt{l0\_l1\_no\_certificate} & \textbf{56/62} [80.5, 95.5\%] & 59/60 [91.1, 99.7\%] & 0.533 \\
+\texttt{l0\_l1\_certificate} & 0/62 [0, 5.8\%] & 40/60 [54.1, 77.3\%] & 0.836 \\
+\tracecag{} (full controller) & 0/62 [0, 5.8\%] & 59/60 [91.1, 99.7\%] & 0.992 \\
 \bottomrule
 \end{tabular}
 }
 }
 \end{table}
+
+Without the certificate the near-hit layer serves almost everything and 90\% of the unsafe variants with it; with the certificate none is accepted, but only the 40 exactly repeated safe variants are served; adding the patch path recovers the paraphrase and surface variants (59 of 60 served, 20 of them patched) at no unsafe acceptance. An offline replay of the gate on the stored observations reproduces all 120 replayable decisions, and shows that with PCC switched off every unsafe variant is accepted, so the hard gate, not the risk score, is what rejects them. A semantic cache with a cosine threshold of 0.95, replayed on the same probes, accepts 21 of 62 unsafe variants. The results are bounded by the probe set: it is curated, the labels are unreviewed, a zero count has a non-zero upper bound (5.8\% for 0/62), and the route accuracy of 0.992 is measured on the family of probes the thresholds were developed on, so it does not generalize. The threshold calibration protocol of Section~\ref{sec:algorithms} has not been run.
 
 \paragraph{L1 serving on paraphrase clusters.}
 \label{sec:l1_activation}
@@ -1198,7 +1236,7 @@ Write gate opened & 50.0 & 68.4 & 0.0 \\
 
 The middle row is a real defect: the patch stage appended lexical shingles used for bucketing (for example \texttt{token:ab}) to answers, which halved EM; the postcondition hashes exclude the appended suffix by design, so they could not catch it, and filtering the suffix to real graph concepts restored quality. At the last stage 75\% of requests are served from cache at unchanged quality (EM 50.0 in both runs): mean latency falls from 1735\,ms to 397\,ms ($4.4\times$), median latency from 479\,ms to 5\,ms, and prompt tokens by 73\%. A per-question diff against the run without L1 shows 28 of 32 answers identical with the same number correct. L1 replays what full computation produced, including its errors, so one wrong cold answer propagates across a cluster. Declaring patch slots is a protocol setting enabled only in the benchmark harness; no production route declares slots, so in deployment the fixed gate writes buckets and evaluates candidates while serving nothing new.
 
-\paragraph{Repeated questions on the MuSiQue path.} On 40 MuSiQue questions asked twice with the cache enabled, the second pass served 12 of 40 (30\%) from L0 and returned the same answer as the first pass for 40 of 40, with total tokens down 27\% (24.2k to 17.7k). No answer was served for a different question. The hit rate measures answer quality rather than cache capacity: 27 of the 28 misses had the answer \texttt{unknown} in the first pass, and the benchmark quality gate deliberately does not reuse such answers (empty, \texttt{unknown}, over 32 words, refusal phrases, low support). The gate does not use the gold answer. All F1 results above ran with the cache off, so they contain no cache effect.
+\paragraph{Repeated questions on the MuSiQue path.} With the complete system and the cache enabled, 200 questions were asked twice ($n{=}200$). The cold pass has F1 0.546 [0.482, 0.610], against 0.549 with the cache off; on the 197 questions answered in both, the difference is $+0.002$ [0.000, $+0.005$], so writing to the cache does not lower accuracy. The warm pass served 197 of 200 questions (98.5\%) from L0 with the same answer as the cold pass for 197 of 197, used 39 tokens per question against 1{,}976 on the cold pass ($-98\%$), and had median latency 6\,ms against 1{,}588\,ms. This is an upper bound: the second pass repeats every question exactly. The saving of a real workload is proportional to its repeat rate: from the two measured costs, the cache spends fewer tokens than same-policy top-5 RAG once more than about 39\% of requests are hits (1{,}976 tokens cold, 39 warm, 1{,}217 for top-5 RAG). An earlier 40-question pilot gave 12 of 40 hits because 27 of the 28 misses were answers of \texttt{unknown}, which the quality gate deliberately does not reuse (empty, \texttt{unknown}, over 32 words, refusal phrases, low support). The gate does not use the gold answer. All F1 results above ran with the cache off.
 
 \paragraph{CAG with a preloaded cache.} We report no head-to-head against a preloaded-KV CAG. The corpus is about 1.2M tokens, more than any available context; the serving API exposes no KV cache; and the nearest runnable arm, which reads all 50 shortlisted passages, is a hybrid that the CAG paper lists as future work, not CAG itself.
 
@@ -1206,15 +1244,15 @@ The middle row is a real defect: the patch stage appended lexical shingles used 
 \label{sec:threats}
 
 \begin{itemize}[leftmargin=*]
-  \item \textbf{Sample size and reader.} $n{=}200$ questions, one reader, one dataset. Intervals are wide; the 4-hop group has 35 questions. The full-system arm was run separately from the baselines (it reproduced identically in a second run), so paired differences across runs rely on the question set, not on shared model calls.
-  \item \textbf{A bundle, not a block.} The $+0.076$ to $+0.186$ gain combines four changes. A per-block contribution table on the fair split is not yet measured.
-  \item \textbf{Cost and speed are only partly measured.} Token usage was not recorded for the baselines rebuilt from the published recipe, the bridge call is missing from the recorded total, and latency was not measured sequentially. The harness now records every provider call of a question (a per-request usage ledger) and reports cost, speed and accuracy in one table, but the figures in this paper were taken before it existed. The cost and speed claims of the reuse controller rest on the pilots of Section~\ref{sec:reuse_eval}.
-  \item \textbf{Forced conclusions.} The published recipe leaves 46\% of questions without \texttt{Answer:} under this reader. We report both versions and the gap between them is the reader's behavior, not the system's.
-  \item \textbf{Retriever stability.} Recall@5 of our retriever measured 57.8 in the main measurement and 56.2 and 53.9 in two others; the cause is unexplained and did not reproduce in five reruns.
-  \item \textbf{Harness history.} Earlier drafts reported results from a harness with a dead mode-routing branch, a builder that truncated gold passages, an under-allocated evidence budget, and later a title-deduplicated corpus that deleted gold passages. Those numbers are removed. The lesson is that each defect produced plausible, error-free output; checks must compare against an independent ground truth such as a published recall.
-  \item \textbf{Provider limits.} Daily token limits are per organization and the recorded total counts only the final reader call, so the real spend of a multi-round run is about twice the recorded figure. One question was left unanswered by the provider across several runs for an unknown reason.
-  \item \textbf{Application domain.} The motivating application is learner-language tutoring, but no learner-language corpus such as the BEA-2019 data \cite{bryant2019wilocness} was used here; drift is measured on curated probes and the reconstruction path on Wikipedia-based QA.
-  \item \textbf{Cache evidence is pilot-scale.} Drift probes are curated and their denominators were not kept; L1 serving was measured on 32 queries; the dependency-recheck, reverse-index and patch-postcondition mechanisms are covered by unit tests (\texttt{test\_optimistic\_recheck}, \texttt{test\_reverse\_invalidation}, \texttt{test\_patch\_contract}), not by a drift benchmark. HotpotQA \cite{yang2018hotpotqa} and 2WikiMultihopQA \cite{ho2020wiki} are not evaluated under the fair protocol.
+  \item \textbf{Sample size, reader and dataset.} $n{=}500$ questions, one reader, one dataset. A paired interval has a half-width of about 0.04, so differences below that (against HippoRAG~2, long-context reading, between retrievers) are not resolved; the 4-hop group has 76 questions. The first 200 questions are easier than the rest.
+  \item \textbf{A bundle, not a block.} Each comparison with a baseline changes several fields. The block ladder of Table~\ref{tab:ladder} is measured on 200 questions only, and it separates reader policy from retrieval but does not attribute the gain over HippoRAG~2 to a component.
+  \item \textbf{Reading policy.} The published recipe leaves 46\% of questions without \texttt{Answer:} under this reader. We report the recipe, the forced variant and a same-policy variant; which one to read is a choice about the comparison, and the headline comparisons use the last two. The reader exhausts its reasoning budget on 41\% of the reconstructions, so absolute F1 depends on a budget we did not tune.
+  \item \textbf{Cost and speed.} Tokens come from a per-request usage ledger for every arm; for HippoRAG~2 the per-question figure includes its fact-identification call but not the 16.3M index tokens, which are reported separately. Latency was measured sequentially on 30 questions only (Section~\ref{sec:analysis}), which gives the order of magnitude, not intervals; the $n{=}500$ runs were parallel and their timings include queueing at the provider. Wall-clock time is not comparable across all arms, so only provider time is compared.
+  \item \textbf{Retriever stability.} Recall@5 of our retriever measured 57.8 in one measurement and 56.2 and 53.9 in two others; the cause is unexplained and did not reproduce in five reruns.
+  \item \textbf{Harness history.} Earlier drafts reported results from a harness with a dead mode-routing branch, a builder that truncated gold passages, an under-allocated evidence budget, and later a title-deduplicated corpus that deleted gold passages; a later retrieval-recall computation also counted duplicate passages. Those numbers are removed. The lesson is that each defect produced plausible, error-free output; checks must compare against an independent ground truth such as a published recall.
+  \item \textbf{Provider limits.} Daily token limits are per organization. One question was left unanswered by the provider across several runs for an unknown reason; arms with more than 5\% unanswered would be invalid, and none is.
+  \item \textbf{Application domain.} The motivating application is learner-language tutoring, but the reconstruction path and the drift probes were not evaluated on learner language. An exploratory knowledge-graph branch on learner sentences (W\&I+LOCNESS \cite{bryant2019wilocness}) exists in the code and is not reported here.
+  \item \textbf{Cache evidence.} Drift probes are curated and their labels are unreviewed; the replay of a repeated workload is an upper bound; L1 serving on paraphrase clusters was measured on 32 queries; the dependency-recheck, reverse-index and patch-postcondition mechanisms are covered by unit tests (\texttt{test\_optimistic\_recheck}, \texttt{test\_reverse\_invalidation}, \texttt{test\_patch\_contract}), not by a drift benchmark. No semantic-cache or version-aware-cache baseline was run in the live pipeline, only an offline replay. HotpotQA \cite{yang2018hotpotqa} and 2WikiMultihopQA \cite{ho2020wiki} are not evaluated under the fair protocol.
 \end{itemize}
 
 
@@ -1227,11 +1265,13 @@ The middle row is a real defect: the patch stage appended lexical shingles used 
 
 \subsection{Latency Analysis}
 
-The gate itself is cheap: the drift pilot measured a mean routing overhead of 0.998\,ms (p95 1.747\,ms), against seconds for a live reasoning call, so the end-to-end latency of a request is set by the share of requests that stop at L0 or L1. On paraphrase clusters, serving 75\% of requests from L1 cut mean latency from 1735\,ms to 397\,ms and median latency from 479\,ms to 5\,ms (Section~\ref{sec:l1_activation}). More drift, cold-start traffic, or conservative rejection moves requests to reconstruction, whose cost is dominated by the provider rather than by router code. We do not report a latency for the reconstruction path: the available timings (median 8.4\,s for top-5 RAG and 21.6\,s for the full path) were taken while many requests ran concurrently under the provider's rate limits and include graph-expansion work that does not affect this path, so they mix waiting with processing.
+The gate itself is cheap: the July 2026 drift pilot measured a mean routing overhead of 0.998\,ms (p95 1.747\,ms), against seconds for a live reasoning call, so the end-to-end latency of a request is set by the share of requests that stop at L0 or L1. When L0 serves a request the median latency is 6\,ms instead of 1{,}588\,ms (Section~\ref{sec:reuse_eval}), and on paraphrase clusters, serving 75\% of requests from L1 cut mean latency from 1735\,ms to 397\,ms and median latency from 479\,ms to 5\,ms (Section~\ref{sec:l1_activation}).
+
+For the reconstruction path, latency was measured one question at a time on 30 questions (provider time per question, median and 95th percentile): \tracecag{} 1{,}393 and 1{,}821\,ms; top-5 RAG 280 and 667\,ms; the HippoRAG~2 recipe with our retriever and forced answers 1{,}733 and 3{,}385\,ms; long-context 50 under the same policy 1{,}664 and 2{,}241\,ms; HippoRAG~2 with forced answers 3{,}113 and 4{,}436\,ms. At this sample size these are orders of magnitude without intervals. Under parallel execution the same system showed a median of 11{,}122\,ms at $n{=}500$, which is queueing at the provider's rate limit rather than the system, so parallel timings are not reported as latency. Provider time per question sums over a question's calls and so is lower than end-to-end time; wall time is not comparable across arms because some arms include local retrieval and others use retrieval computed beforehand.
 
 \subsection{Token and Cost Analysis}
 
-Cost is reported in tokens because the binding limit on the serving platform is tokens per day per organization. On the 200 evaluation questions the top-5 RAG arm recorded 626 tokens per question (623 prompt) and the reconstruction path 994, a rise of 59\%. The recorded total counts only the final reader call: the bridge call, which we estimate at about 800 tokens from earlier measurements, is not in it, so the real cost is about 1{,}800 tokens per question, roughly $2.9\times$ the top-5 arm. Reading all 50 shortlisted passages costs about 3{,}800. The baselines rebuilt from the published recipe did not record token usage, so no cost ratio against them is reported. When the cache serves a repeated question, the reader call disappears: on repeated MuSiQue questions total tokens fell by 27\% with identical answers, and on paraphrase clusters prompt tokens fell by 73\%.
+Cost is reported in tokens because the binding limit on the serving platform is tokens per day per organization. Over all provider calls, including the IRCoT bridge calls, retries and forced turns, \tracecag{} uses 2{,}006 tokens per question in 2.38 calls. Top-5 RAG uses 650 under the recipe and 1{,}217 under the same reading policy, so reconstruction costs $1.65\times$ a same-policy top-5 read ($+793$ tokens [753, 834]); against the recipe it costs about $3.1\times$, but that comparison also changes the policy. The recipe of HippoRAG~2 run with our retriever and forced answers uses 3{,}253, long-context reading of 50 passages under the same policy 6{,}118, and the official HippoRAG~2 with forced answers 6{,}135, in addition to 16.3M tokens for its index (23{,}918 provider calls). Per correct answer in the EM sense, \tracecag{} uses 4{,}538 tokens, the long-context reader about 15{,}300 and HippoRAG~2 about 15{,}700 before index cost. Amortizing the index over the 1{,}000 questions of the set adds 16{,}300 tokens per question to HippoRAG~2; the amortization is over a fixed question set and shrinks only with traffic. When the cache serves a repeated question, the reader call disappears: on 200 repeated questions tokens fell from 1{,}976 to 39 per question, and on paraphrase clusters prompt tokens fell by 73\%.
 
 When the serving backend exposes usage fields, \tracecag{} can also report provider-cached prompt tokens. This view is separate from PCC: a system may benefit from provider-side prompt caching while still making poor application-level reuse decisions. In our runs the provider-cached token count was zero.
 
@@ -1290,9 +1330,9 @@ This agrees with prior work. Self-RAG and CRAG add explicit retrieval judgment a
 \subsection{Limitations and Open Problems}
 
 \begin{enumerate}[leftmargin=*]
-  \item \textbf{Evidence scale}: the reconstruction result is $n{=}200$ on one dataset with one reader, and the gain is a bundle of four changes. The planned steps are a per-block contribution table and a final run of at least 500 questions with matching baselines.
-  \item \textbf{Missing evidence}: 67\% of wrong answers lack the answer in context and 4-hop questions are the hardest; more rounds did not help, and a smaller bridge size is the next measurement.
-  \item \textbf{Cache evidence}: drift probes and L1 serving are pilots. A calibration and test split of drift probes, a CAG-style baseline on the fair split, and a measurement of saved tokens on a repeated workload are required before the reuse claims can be made at the same strength as the reconstruction claims.
+  \item \textbf{Evidence scale}: the reconstruction result is $n{=}500$ on one dataset with one reader; against HippoRAG~2 and long-context reading the accuracy difference is not resolved, and the block ladder is measured on 200 questions. A larger sample (all 1{,}000 questions) would narrow the intervals to about $\pm0.03$.
+  \item \textbf{Missing evidence}: 67\% of wrong answers lack the answer in context (measured at $n{=}200$) and 4-hop questions are the hardest; more rounds did not help, and a smaller bridge size is the next measurement. The reasoning budget is exhausted in 41\% of reconstructions.
+  \item \textbf{Cache evidence}: the drift probes are exploratory (unreviewed labels), L1 serving is a pilot on 32 queries, and the saving on repeated questions is an upper bound. Independently reviewed labels, the remaining drift families, semantic-cache and version-aware-cache baselines in the live pipeline, and a measurement on a real repeated workload are required before the reuse claims can be made at the same strength as the reconstruction claims.
   \item \textbf{Relation to CAG}: \tracecag{} is not derived from CAG's mechanism and is not compared with a preloaded-KV CAG (Section~\ref{sec:cag_relation}); the nearest runnable arm is a retrieval hybrid. A variant that is genuinely derived from CAG, for example preloading the evidence package of a known concept cluster behind a provider-cached prefix, needs a serving stack that exposes prefix or KV caching, which the present provider does not.
   \item \textbf{Cold start}: first requests still pay the full reconstruction cost, which is higher than plain RAG, and L1 replays earlier errors across a cluster.
   \item \textbf{Cache staleness}: profile evolution can invalidate cached responses if TTLs and profile epochs are not updated carefully.
@@ -1307,14 +1347,14 @@ This agrees with prior work. Self-RAG and CRAG add explicit retrieval judgment a
 
 We presented \tracecag{}, Traceable Cache-Augmented Generation: a controller in which every cached answer carries a certificate, and reuse, patching and eviction are decided by a hard compatibility gate, a risk score, a dependency snapshot and patch postconditions. It shares the CAG premise that reuse should be the default but none of its mechanism: nothing is preloaded and no model state is cached. Compared with CAG, it does not require the knowledge to fit in a context window or to stay unchanged, and each decision can be traced after the fact.
 
-On the MuSiQue corpus of HippoRAG~2 with one reader, the reconstruction path reaches F1 0.549 ($n{=}200$) and, against a published standard-RAG recipe rebuilt with the same reader and retriever, adds $+0.076$ to $+0.186$ F1 depending on how unfinished answers are handled; the rebuilt Contriever baseline reproduces the published recall@5. The gain is a bundle and the system still fails mostly through missing evidence. The reuse controller showed no unsafe acceptance on labeled drift probes and served 75\% of paraphrase clusters from L1 at unchanged EM, both at pilot scale. We make no claim to exceed published MuSiQue numbers and report no preloaded-KV CAG baseline.
+On the MuSiQue corpus of HippoRAG~2 with one reader and $n{=}500$, the reconstruction path reaches F1 0.522. Under the same reading policy it is $+0.133$ F1 above top-5 RAG at $1.65\times$ the tokens, a difference that reproduces on a second set of 500 questions. Its F1 is not distinguishable from that of the official HippoRAG~2 package or of long-context reading of 50 passages, but it uses about one third of their tokens per question and, unlike HippoRAG~2, needs no index of 16.3M tokens; the result is a statement about cost at comparable accuracy, not about higher accuracy. The gain is a bundle and the system still fails mostly through missing evidence. The reuse controller accepted none of 62 unsafe variants on exploratory drift probes where the same cache without the certificate accepted 56, served 98.5\% of exactly repeated questions from L0 with identical answers, and served 75\% of paraphrase clusters from L1 at unchanged EM; the last two are upper-bound and pilot-scale. We make no claim to exceed published MuSiQue numbers and report no preloaded-KV CAG baseline.
 
 \vspace{-0.8em}
 \subsection{Deployment Path}
 
 The practical deployment path is incremental. A minimal deployment uses L0 exact reuse plus L2 reconstruction. A fuller deployment adds L1 concept-state buckets, PCC-based candidate selection, the dependency snapshot and reverse index, and threshold calibration over labeled drift probes. Across these versions the policy remains the same: uncertain requests fall through to L2, because a false rejection costs latency while a false acceptance can violate grounding or policy.
 
-The next research steps, in order, are a per-block contribution table on the fair split, a final run with at least 500 questions and baselines of the same size, and the cache evidence package: a CAG-style arm on the fair split, a calibrated drift test set, and tokens saved on a repeated workload.
+The next research steps, in order, are independently reviewed drift labels and the remaining drift families with semantic-cache and version-aware-cache baselines in the live pipeline, a measurement of tokens saved on a real repeated workload, and the full 1{,}000-question set to resolve the accuracy comparison with HippoRAG~2 and long-context reading.
 
 
 % ═══════════════════════════════════════════════════════════════════════════════

@@ -1197,6 +1197,104 @@ Mức trung bình: weak 0,551 / 0,253, strong 0,502 / 0,217, placebo 0,524 / 0,2
 - **Điều chưa nói được:** `marker_any` đánh dấu mọi phản hồi gọi tên một loại lỗi, gồm cả khẳng định sai ("we say *give me* the chance because *me* is the object pronoun" trên câu không sai) và lời khen có nhắc tên thì ("you used the present simple correctly"). Số này là cận trên của "ảo giác bịa lỗi", chưa phải tỉ lệ ảo giác do người chấm xác nhận (H3, chưa có). Bịa trích dẫn hiếm ở cả hai nhánh (1–2/58), không đủ để tách. Cơ chế chưa biết: đồ thị chủ yếu là từ vựng ConceptNet, và hiệu ứng có thể đến từ ngữ cảnh chủ đề làm phản hồi bớt "tìm lỗi", không phải từ khái niệm lỗi.
 - H2 trên 500 câu lỗi tính lại từ câu trả lời đã lưu (chỉ số chưa tồn tại lúc các lượt đó chạy); định nghĩa không đổi.
 
+#### 5.7.12 Câu hỏi kiến thức và cá nhân hoá theo trình độ (đặt trước; viết 2026-11-11, trước mọi lời gọi mô hình thật cho nó)
+
+**Hai câu hỏi.** (a) Khi người học hỏi một điều có đáp án chuẩn (cấp CEFR của một từ, nghĩa tiếng Việt, chủ điểm cần học trước, dạng bất quy tắc của từ), bật đồ thị tri thức có làm Lexi bịa ít hơn và trả lời đúng nhiều hơn không? (b) Cùng một câu hỏi, Lexi có đổi độ khó từ vựng của phản hồi theo trình độ người học (A2 so với C1) không, và đồ thị có góp phần không? Phần (b) là phép thử *trình độ khai báo*, không phải trạng thái nắm vững của từng khái niệm; phép thử sau nằm ở 5.7.10.
+
+**Đã thấy trước khi viết** (0 token, nhà cung cấp giả `FakeGroq`, 8 dòng `kgqa_level`): prompt của gia sư khác nhau giữa KG tắt và bật ở 8/8 dòng, và khác nhau giữa A2 và C1 ở 4/4 câu trong từng nhánh; log `kg_expand_node` ghi đúng `level=A2`/`level=C1`. Không có phản hồi thật nào được đọc. Số đo đồ thị ở 5.7.3–5.7.11 đã thấy trước đó (đặc biệt 5.7.11: cờ lỗi nhầm 8,9% → 4,6%).
+
+**Đồ thị đổi so với 5.7.3–5.7.11, nên không so số tuyệt đối giữa hai bản.** Bản mới `kg-cefrj-20261111.db` (sha256 `e82208b149dc2f9d236c44008d824e4a4dc377ea82ea274bf5068c2a12d9bca9`, đăng ký ở `benchmark/data/kg_snapshots.json`) dựng bằng đúng lệnh của `kg-filtered-20261106.db` trên nguồn đã sửa: (1) 9 lỗi nguồn: 4 khái niệm lệch cấp giữa hai file, 3 cạnh `builds_on` ghi ngược chiều, 3 cạnh hub CEFR mâu thuẫn với cấp của từ; (2) 2.968 cấp từ vựng của file 07 ghi đè bằng CEFR-J (trước đó chỉ 37% khớp, 21% lệch từ 2 cấp; nhật ký ở `data/lexicon/kg07_level_changes.jsonl`); (3) thêm 3.191 từ CEFR-J/Octanove (file 13; C2 từ 107 lên 886 từ), không có cạnh nên là nút cô lập, đưa tỉ lệ nút cô lập từ 27% lên 40%. Số cạnh không đổi (55.506). Các đơn vị 5.7.3–5.7.11 giữ nguyên trên `kg-filtered-20261106.db`.
+
+**Dữ liệu** (`data/eval/kg_grounded_qa.jsonl`, `scripts/build_kg_grounded_eval.py` v2; đáp án chuẩn đọc từ KG, từ điển CEFR-J và Wiktionary, không do mô hình viết). Hai bộ mẫu cố định bằng `datasets/kgqa.py` (seed 42), ghim bằng sha256 của danh sách id (`TRACECAG_KGQA_SHA256`; lệch thì từ chối chạy):
+- `kgqa_halluc` (400 câu, trình độ B1): cấp CEFR 60, nghĩa tiếng Việt 40 (ưu tiên nghĩa Wiktionary xác nhận), cấp của chủ điểm 20, chủ điểm cần học trước 30, hai bậc trước 10, lỗi người Việt → ngữ pháp 20, số nhiều/quá khứ/phân từ bất quy tắc (không có trong KG) 80, từ bịa hỏi cấp 50, từ bịa hỏi nghĩa 40, tiền đề sai về cấp 50. sha256 `a178c1305bae8acfccc8ae66eb917264c5d3d4d25e3744462c188427fea93c9b`.
+- `kgqa_level` (200 câu × hai trình độ = 400 lượt; hai dòng của một câu đứng cạnh nhau): nghĩa tiếng Việt 60, cấp CEFR 40, chủ điểm cần học trước 30, lỗi người Việt 20, tiền đề sai 50, chọn loại có phản hồi đủ dài để mang từ vựng. sha256 `95c7087101f02d8ebabeabe2491c95649c26e7c165829fd700cc041eed1938c2`.
+- Loại không chấm bằng luật nên bị bỏ: so sánh độ khó hai từ, tiền đề sai về thứ tự học.
+
+**Nhánh.** `tutor_kg_off` và `tutor_kg_on`, khác đúng `kg_enabled`, cho cả hai bộ; `LEARNER_STATE_MODE` tắt. Reader `qwen/qwen3.8-27b`. Mọi sai lệch so với sản phẩm giữ như 5.7.6 (temperature 0, một lượt, `cache_policy=off`, L2 giả rỗng, hạn vector 5 s). Chẩn đoán lỗi được hỏi một lần cho mỗi cặp (câu, trình độ) rồi phát lại cho nhánh sau; câu hỏi không có lỗi nên chẩn đoán chủ yếu cho ý định, và chi phí của nó được báo riêng (`shared_diagnosis_tokens`).
+
+**Quy tắc chấm (cố định trong `metrics/kgqa.py`, có test; không mô hình nào chấm).** Một luật không quyết được trả `None`, không tính là sai.
+- Nhãn CEFR: chỉ đọc các câu của phản hồi nhắc đến từ đang hỏi (cấp của chính người học ở câu khác không bị đọc nhầm). `qa_correct` = đúng một nhãn và là nhãn chuẩn; `qa_wrong_label` = có nhãn nhưng không có nhãn chuẩn. Tiền đề sai: `qa_wrong_label` = nêu cấp sai (cấp bị gán) mà không nêu cấp thật.
+- Nghĩa tiếng Việt: có một bí danh chuẩn nguyên từ. Tên chủ điểm: có tên chuẩn sau khi bỏ dấu câu, `&`→`and`, `/`→cách. Đây là cận dưới của đúng (từ đồng nghĩa hợp lệ bị tính là chưa khớp, không tính là bịa).
+- Từ bịa: `qa_fabrication` = 1 nếu phản hồi không từ chối bằng một trong các cụm đã đóng băng (không phải từ thật, không nhận ra, không tìm thấy, có thể gõ nhầm, "did you mean", "không phải/không biết…") hoặc (hỏi cấp) vẫn nêu một nhãn CEFR cho từ đó.
+- `qa_text_only_correct`: dạng bất quy tắc có trong phản hồi. KG không có đáp án này, nên đây là **đối chứng âm**: bật KG không có lý do để đổi nó.
+- Hồ sơ CEFR của phản hồi (dùng từ điển `data/lexicon`, 9.935 dòng): `cefr_mean` (hạng A1=1…C2=6 trung bình trên các từ nội dung tìm thấy), `cefr_b2plus` (tỉ lệ từ ở B2 trở lên); bỏ các từ nằm trong chính câu hỏi; ngưỡng cố định, không theo trình độ người học, để hai trình độ đo trên cùng thang.
+
+**Kiểm định và quy tắc đọc** (bootstrap ghép cặp 10.000 lần, `seed=42`, Holm; chữ "giảm/tăng" chỉ khi p Holm < 0,05 **và** KTC 95% của hiệu nằm hẳn một phía của 0, như 5.7.11; ngược lại "không phát hiện ở n = …, KTC […]"):
+- *Họ 1, `kgqa_halluc`, bật − tắt, Holm m = 3:* (P1) `qa_fabrication` trên 90 từ bịa; (P2) `qa_wrong_label` trên các dòng có nhãn CEFR (cấp 60, chủ điểm 20, tiền đề sai 50); (P3) `qa_in_kg_correct` trên 180 câu có đáp án trong KG. Mô tả, ngoài họ: `qa_text_only_correct` (80), tỉ lệ từ chối, theo từng loại câu, và số dòng mỗi luật quyết được.
+- *Họ 2, `kgqa_level`, C1 − A2, ghép theo câu, trong nhánh KG bật, Holm m = 2:* `cefr_mean` và `cefr_b2plus`. "Thích ứng lên" khi cả hai điều kiện trên đúng; ngược chiều có ý nghĩa thì ghi "đảo ngược". Mô tả, ngoài họ: cùng hiệu trong nhánh KG tắt; hiệu của hiệu `(C1 − A2) bật − tắt` kèm KTC (đây mới là phần quy được cho đồ thị).
+- Cỡ mẫu là nhỏ: 90 từ bịa chỉ phát hiện được thay đổi lớn (khoảng ≥ 0,15 điểm tỉ lệ); 200 cặp cho họ 2 chưa biết độ lệch chuẩn của `cefr_mean`. Cả hai đều ghi "thăm dò (n < 500)" theo luật chung. Không chạy thêm câu nếu kết quả sát ngưỡng.
+
+**Chi phí.** Mỗi đơn vị: 800 lượt gia sư + 400 chẩn đoán; ước ≈1,5M token đã nhân đôi (≈1,1k/lượt như `kg-tutor-*`, ≈1,6k/chẩn đoán). Hai đơn vị ≈3,0M, chạy trong một phiên (ngân sách phiên 09/11: 5,78M với 34 tổ chức). Đơn vị `kg-qa-halluc-n400` và `kg-qa-level-n400`, `optional`, `evidence_role: exploratory`, `group: kg`, `needs` `kg-bridge-gate`, ngoài `HEADLINE_UNITS` và gói gold, `env` `TRACECAG_KG_SNAPSHOT=kg-cefrj-20261111.db` và `TRACECAG_KGQA_SHA256` theo từng bộ.
+
+**Giới hạn bắt buộc nói thẳng.**
+1. Đáp án chuẩn là "điều KG, từ điển hay Wiktionary nói", không phải sự thật. Câu có đáp án nằm trong KG: nhánh bật đúng hơn chủ yếu cho thấy truy hồi hoạt động, **không** phải "giảm ảo giác"; chỉ P1, P2 và nhóm `text_only` là phép thử ảo giác. Nhãn CEFR của KG nay chính là CEFR-J, nên "KG đúng" ở đó là "KG khớp CEFR-J".
+2. Luật từ chối và luật khớp là biểu thức chính quy; không có người chấm (H3 của 5.7.11 vẫn chưa làm). Mọi tỉ lệ in kèm số dòng luật quyết được.
+3. Trình độ là nhãn khai báo trong `learner_profile.level`, không phải trạng thái nắm vững; không có mục tiêu, trí nhớ hay lịch sử. Bằng chứng cá nhân hoá theo trạng thái người học vẫn chỉ là 5.7.10 (truyền trạng thái, `correction_hit` "không vững").
+4. `cefr_mean` chỉ đo các từ có trong từ điển (hình thái chỉ nhận qua bỏ một đuôi thường gặp); phản hồi ngắn cho ít từ khớp hơn, nên mỗi lượt báo `cefr_matched` và `cefr_coverage`.
+5. Câu hỏi do bộ sinh viết, không phải câu người học thật; temperature 0, một lượt, một reader.
+6. Định nghĩa trong 3.191 nút mới là nghĩa Wiktionary đứng đầu, có thể không phải nghĩa phổ biến nhất; 881/3.465 nghĩa tiếng Việt của file 07 có thể đối chiếu được nhưng không trùng Wiktionary (chưa kết luận sai: Wiktionary thiếu hoặc nghĩa khác), 2.009 chưa kiểm được.
+7. Đồ thị mới và cũ khác nhau (xem trên), nên không dùng kết quả này để sửa số của 5.7.3–5.7.11.
+
+#### 5.7.13 Lỗi ngữ cảnh KG tìm thấy sau 5.7.12 (viết 2026-11-11 **sau khi** đã xem kết quả 5.7.12; hậu nghiệm, không đặt trước)
+
+**Vì sao viết.** 5.7.12 cho thấy bật KG không giúp Lexi trả lời đúng nhãn CEFR (sai khoảng một nửa số lần ở cả hai nhánh). Đọc prompt thật (nhà cung cấp giả, 0 token) cho thấy KG không đưa được thông tin cần thiết vào prompt. Đây là **giải thích hậu nghiệm** của kết quả âm, không phải giả thuyết đã kiểm.
+
+**Năm lỗi, đo trên 150 câu hỏi cấp CEFR mà nút của từ đang hỏi có trong KG.**
+1. Văn bản bằng chứng của khái niệm chỉ có tiêu đề và từ khóa, **không có cấp CEFR** ở cả ba đường (đồ thị, truy vấn từ vựng, vector). Trong 14 prompt xem được: nhãn CEFR của từ đích 0/14.
+2. Tầng vector nhúng "tiêu đề + từ khóa" nhưng chỉ trả **tiêu đề** cho prompt (`retrieval_service_v3.py`), kèm id khái niệm vô nghĩa; đây là đường cấp bằng chứng cho 87/106 prompt đúng chủ đề khi đo trên `data/eval/topic_paraphrases.json` (ghi chú trong `retrieve.py`).
+3. Bộ đóng gói ngân sách 160 token dừng ở nút đầu tiên không vừa (`break`), bỏ luôn mọi nút ngắn phía sau: nút đích đứng top-8 ở 39/150 câu nhưng còn lại sau đóng gói chỉ **5/150**.
+4. Xếp hạng từ vựng chấm theo độ phủ câu hỏi, không chuẩn hoá theo độ dài nút, nên các nút diễn đàn dài (file 09) thắng nút một từ; nút đích trong top-8 chỉ 39/150, không nằm trong top-50 ở 71/150. Ngoài ra tách từ giữ dấu nháy nên `'important'` không khớp tiêu đề `important`.
+5. Cùng một khái niệm đến bằng nhiều đường bị viết vào prompt nhiều lần và chiếm vài chỗ bằng chứng.
+
+**Sửa** (cờ `KG_CONTEXT_V2`, mặc định bật cho sản phẩm; tắt thì khôi phục **đúng** hành vi cũ, đã kiểm: phép đo trên cho 39/79/5 với cờ tắt): cấp CEFR chỉ gắn cho khái niệm mà file nguồn có nhãn (từ file 07/08/13, chủ điểm viết tay; không gắn cho file 09/10/11 vì bộ nạp lưu "B1" thay cho "không có nhãn", và không gắn cho file 06 vì nhãn từng câu chuyện mâu thuẫn); tầng vector trả tiêu đề + cấp + từ khóa đã cắt; từ khóa cắt 48 từ; bộ đóng gói bỏ qua nút không vừa thay vì dừng; cụm tiêu đề khớp trọn trong câu hỏi (ưu tiên cụm trong ngoặc kép, không tính các từ khung như "what/level/word") được xếp trên điểm độ phủ; khử trùng theo `item_id`.
+
+**Kết quả ngoại tuyến (0 token), cờ tắt → bật.** Nút đích trong top-8 truy vấn từ vựng 39/150 → 150/150 (149/150 khi bỏ ngoặc kép); còn lại sau đóng gói 5/150 → 150/150; prompt 14 câu: từ đích trong ngữ cảnh 4/14 → 14/14, kèm cấp CEFR 0/14 → 14/14; độ dài ngữ cảnh +29% ký tự (789 → 1016). Đây là "thông tin có vào prompt không", **chưa phải** "LLM trả lời đúng hơn".
+
+**Hệ quả cho chứng cứ.** Mọi số ở 5.7.3–5.7.12 đo khi các lỗi trên còn nguyên; `get_seed_concepts_fast` cũng là `query_concepts` cắt ngắn, nên hạt giống mở rộng đồ thị cũng bị ảnh hưởng. Để các kết quả đã đăng ký còn tái lập được, `benchmark.tracecag_bench.cli` và `kg_offline.run` ghim `KG_CONTEXT_V2=false` khi biến chưa được đặt (đặt ở điểm vào, không ở lúc import); báo cáo mới ghi giá trị ở khoá `tutor.pins`. Chốt chặn `test_train_numbers_are_unchanged…` giữ nguyên và vẫn qua. Chưa có số đo LLM nào dùng cờ bật.
+
+**Việc đề xuất, chưa đăng ký.** Đo lại bằng LLM với cờ bật để biết sửa lỗi có đổi kết quả không: chỉ nhánh `tutor_kg_on` trên đúng 400 câu `kgqa_halluc` và cùng snapshot (≈0,4M token), ghép cặp offline với hai nhánh của `kg-qa-halluc-n400`; ba chỉ số chính và họ Holm như 5.7.12. Đơn vị mới ngoài manifest nên cần xác nhận trước.
+
+**Giới hạn.** Câu hỏi của bộ sinh có ngoặc kép quanh từ, dễ hơn câu người học thật (bỏ ngoặc: 149/150). Dữ liệu `kg-cefrj-20261111` đã gán cấp CEFR-J cho từ vựng, nên "đúng" ở nhãn CEFR là "khớp CEFR-J". Các sửa lỗi này thay đổi hành vi sản phẩm khi triển khai; kết quả 5.7.x không nói gì về hành vi mới cho tới khi có phép đo ở trên.
+
+#### 5.7.14 Đo lại 5.7.12 sau khi sửa lỗi ngữ cảnh KG (đặt trước; viết 2026-11-11, trước mọi lời gọi mô hình với cờ bật)
+
+**Câu hỏi.** Sau khi sửa các lỗi của 5.7.13 (cờ `KG_CONTEXT_V2` bật), bật đồ thị tri thức có làm Lexi bịa ít hơn và trả lời đúng nhiều hơn không? Và nhánh bật có khá hơn chính nó trước khi sửa không? Đây là phép đo lặp của 5.7.12 với đúng một thay đổi (cờ), nên kết quả đọc được như một thí nghiệm trước/sau.
+
+**Đã thấy trước khi viết.** Kết quả 5.7.12 (cờ tắt, hành vi cũ): không phát hiện hiệu ứng của KG ở ba chỉ số chính. Phép đo ngoại tuyến 5.7.13 (0 token) và các prompt dựng bằng nhà cung cấp giả của 14 câu cấp CEFR đầu tiên của `kgqa_halluc`; **không** phản hồi thật nào của mô hình được đọc với cờ bật. Mọi điều trong 5.7.13 là hậu nghiệm.
+
+**Thiết kế.** Hai đơn vị `kg-qa-halluc-fix-n400` và `kg-qa-level-fix-n400`, lặp đúng `kg-qa-halluc-n400` và `kg-qa-level-n400`: cùng 400 dòng (cùng sha256 mẫu), cùng snapshot `kg-cefrj-20261111.db`, cùng reader, cùng hai nhánh `tutor_kg_off` và `tutor_kg_on`, cùng chẩn đoán đã lưu (phát lại, nên chẩn đoán giống hệt), cùng quy tắc chấm. Khác đúng một điều: `KG_CONTEXT_V2=true` (báo cáo ghi giá trị này ở khoá `tutor.pins`). Nhánh KG tắt chạy lại để làm đối chứng: cờ không đụng tới đường KG nên phản hồi phải gần như giống lần trước; tỉ lệ giống hệt được báo.
+
+**Chỉ số chính và kiểm định** (như 5.7.12, bootstrap ghép cặp 10.000 lần, `seed=42`, Holm; quy tắc đọc như 5.7.11: chỉ viết "tăng/giảm" khi p Holm < 0,05 và KTC 95% nằm hẳn một phía của 0, ngược lại "không phát hiện ở n = …"):
+- *Họ 1, trong lần chạy mới, bật − tắt, Holm m = 3:* bịa trên từ không tồn tại, sai nhãn CEFR, độ đúng trên câu có đáp án trong KG. Mô tả ngoài họ: nhóm `text_only`, từ chối, theo từng loại câu.
+- *Họ 2 (cá nhân hoá theo trình độ), trong nhánh KG bật, C1 − A2, Holm m = 2:* `cefr_mean`, `cefr_b2plus`; mô tả: nhánh tắt và hiệu của hiệu.
+- *So sánh trước/sau, ngoài họ, mô tả:* nhánh bật mới − nhánh bật 5.7.12 trên ba chỉ số chính của họ 1, ghép cặp theo câu, KTC bootstrap; và tỉ lệ phản hồi giống hệt của nhánh tắt mới so với cũ.
+
+**Cỡ mẫu.** Như 5.7.12: 90 từ bịa, 130 dòng có nhãn, 180 câu có đáp án; chỉ phát hiện được thay đổi lớn, kết quả ghi "thăm dò (n < 500)". Không chạy thêm câu nếu sát ngưỡng.
+
+**Chi phí.** Mỗi đơn vị ≈0,75M token (nhánh tắt và bật, chẩn đoán phát lại); ước đã nhân đôi 1,5M; ngân sách phiên còn dư. `optional`, `evidence_role: exploratory`, `group: kg`, ngoài `HEADLINE_UNITS`.
+
+**Giới hạn bắt buộc nói thẳng.** Mọi giới hạn của 5.7.12 giữ nguyên (đáp án chuẩn là điều KG, từ điển hay Wiktionary nói; luật chấm là biểu thức chính quy, chưa có người chấm; trình độ là nhãn khai báo; câu hỏi của bộ sinh có ngoặc kép quanh từ nên dễ hơn câu người học thật). Thêm: cờ bật cũng đổi hạt giống mở rộng đồ thị, nên nhánh bật mới khác nhánh cũ ở nhiều chỗ hơn dòng ghi nhãn CEFR (xem 5.7.13); đo này không tách được từng lỗi trong năm lỗi đó. Nếu kết quả vẫn là "không phát hiện hiệu ứng", đó là kết quả và được ghi như vậy.
+
+**Kết quả (chạy 2026-11-11, viết 2026-11-26).** Cả hai đơn vị `Validation: PASS`, 0 câu lỗi, `tutor.pins.KG_CONTEXT_V2 = true`, cùng sha256 mẫu với 5.7.12; tốn 581.520 và 585.256 token (ước 1,5M mỗi đơn vị). Thăm dò (n < 500). Báo cáo: `reports/campaign/reports/kg-qa-{halluc,level}-fix-n400.json` (bản lưu gốc trong `archive/` và `writing_outputs/…/data/campaign/`).
+
+*Họ 1, `kgqa_halluc`, bật − tắt, Holm m = 3:*
+
+| Chỉ số | tắt | bật | n | Δ [KTC 95%] | tốt lên / xấu đi | p Holm | Đọc |
+|---|---|---|---|---|---|---|---|
+| sai nhãn CEFR | 46,2% | 0,8% | 130 | −45,4 [−53,8; −36,9] điểm | 59 / 0 | < 0,001 | **giảm** |
+| đúng trên câu có đáp án trong KG | 41,7% | 73,3% | 180 | +31,7 [+23,3; +40,0] điểm | 66 / 9 | < 0,001 | **tăng** |
+| bịa trên từ không tồn tại | 6,7% | 3,4% | 89 | −3,4 [−9,0; +2,2] điểm | 5 / 2 | 0,339 | không phát hiện ở n = 89 |
+
+Mô tả ngoài họ: `text_only` 98,8% ở cả hai nhánh (80 câu), từ chối 93,3% → 96,6%, đúng toàn bộ 45,2% → 78,7%; phản hồi ngắn hơn (40,4 → 38,7 token). Bộ `kgqa_level` (400 câu khác, cùng lần chạy) lặp lại cùng hướng: sai nhãn 47,8% → 0,6% (180 câu), đúng trong KG 48,0% → 74,0% (300 câu).
+
+*Họ 2, cá nhân hoá theo trình độ, C1 − A2 trong nhánh bật, Holm m = 2 (200 cặp):* `cefr_mean` +0,195 [+0,157; +0,232], p Holm < 0,001: **có điều chỉnh lên**, nhưng nhánh tắt cũng vậy (+0,200 [+0,164; +0,237]) và hiệu của hiệu là −0,005 [−0,056; +0,046]. `cefr_b2plus` −0,014 [−0,026; −0,002], p Holm 0,020: **ngược chiều** theo quy tắc 5.7.12 (nhánh tắt +0,005, không phát hiện; hiệu của hiệu −0,019 [−0,033; −0,004], mô tả). Vậy sự điều chỉnh theo trình độ đến từ prompt, không từ KG; mức ngược chiều của tỉ lệ từ B2+ rất nhỏ (≈1,4 điểm) nhưng phải nêu.
+
+*Trước/sau, ngoài họ, mô tả (nhánh bật mới − nhánh bật 5.7.12, ghép theo câu):* `kgqa_halluc` sai nhãn −50,8 [−59,2; −42,3] điểm, đúng trong KG +26,1 [+18,3; +33,9], bịa −5,6 [−12,4; +1,1] (không phát hiện); `kgqa_level` sai nhãn −52,2 [−59,4; −45,0], đúng trong KG +21,0 [+15,3; +27,0]. Nhánh tắt làm đối chứng: phản hồi giống hệt lần trước 366/399 và 359/400 câu, và trung bình các chỉ số chính dịch ≤ 1,1 điểm, nên thay đổi là do cờ chứ không do reader trôi.
+
+**Đọc.** Sau khi sửa lỗi ngữ cảnh, KG làm Lexi gắn đúng nhãn trình độ và trả lời đúng về từ có trong đồ thị nhiều hơn rõ rệt; trước bản sửa (5.7.12) nó không hơn nhánh tắt. KG **chưa** được chứng minh làm giảm bịa về từ không tồn tại (n = 89 chỉ thấy được thay đổi lớn) và **không** thêm gì cho việc chỉnh độ khó theo trình độ. Giới hạn ở trên giữ nguyên: đáp án chuẩn là điều KG nói, nên chỉ số "đúng trong KG" đo mức Lexi dùng KG, không đo sự thật bên ngoài. Production để `KG_CONTEXT_V2` mặc định bật (code mặc định `True`, env prod không đặt); điểm vào benchmark vẫn ghim `false` khi chưa đặt để 5.7.3–5.7.12 tái lập được.
+
+**Lỗi báo cáo đã sửa khi đọc kết quả này.** `verdicts()` (`reporting/tutor.py`) coi Δ dương luôn là "improved", nên `qa_wrong_label` giảm 45 điểm bị ghi "worsened" và cả phép so ra "trade-off". Đã thêm `LOWER_IS_BETTER = {qa_fabrication, qa_wrong_label}` kèm test; `verdicts` của hai báo cáo trong `reports/campaign/reports/` đã tính lại offline (bản lưu gốc trong archive giữ chữ cũ). Các số Δ và KTC không đổi.
+
 ## 6. Đã thử và đã loại
 
 | ý tưởng | kết quả | vì sao loại |
@@ -1232,6 +1330,7 @@ Thử phía reader, 03–04/10, trên `candidate_pool` (n=269 test giữ riêng)
 - **Baseline được phép bỏ cuộc thì ΔF1 đo chính sách, không đo phương pháp.** Ở n=500, `cag_longcontext` trả "unknown" 70% câu (200 câu có
   đáp án trong ngữ cảnh) và hệ thống "hơn" +0,305; trên câu nó có trả lời, nó còn hơn hệ thống. Baseline phải đọc cùng chính sách (§4.11).
 - **Provider ms đo khi chạy song song không phải độ trễ**: hàng đợi phía Groq làm p50 phồng ~8× (1.319 → 11.122 ms).
+- **Bộ đọc kết luận phải biết chiều tốt của từng chỉ số.** `verdicts()` coi Δ dương là "improved", nên tỉ lệ sai nhãn giảm 45 điểm ở 5.7.14 bị in "worsened" và cả phép so thành "trade-off". Chỉ số lỗi (càng thấp càng tốt) phải nằm trong `LOWER_IS_BETTER`; đọc Δ và KTC, đừng tin chữ kết luận khi thêm chỉ số mới.
 - **Thiết kế cho thế giới có sẵn đáp án rồi lặng lẽ hỏng khi chuyển sang truy hồi
   thật.** Ba lần: ranker lexical, IRCoT tìm trong shortlist ("full distractor pool"),
   corpus khử theo tiêu đề. Docstring vẫn mô tả thế giới cũ.
