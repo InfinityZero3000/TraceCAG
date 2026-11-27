@@ -1548,6 +1548,8 @@ def close_kgs(kgs: dict[str, Any]) -> None:
 
 
 def run(cfg: Config) -> Path:
+    # Tier 1 is registered against the seed finder as it was before the 2026-11-11 KG context fixes (docs/TRACE_CAG.md 5.7.13).
+    os.environ.setdefault("KG_CONTEXT_V2", "false")
     pins = load_pins(cfg)
     stats_before: dict[str, tuple[int, int, str]] = {}
     for key, pin in pins.items():

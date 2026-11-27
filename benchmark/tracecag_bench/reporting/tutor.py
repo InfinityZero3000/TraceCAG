@@ -187,6 +187,9 @@ def pers_checks(observations: Sequence[Mapping[str, Any]], fairness: Mapping[str
             "checks": checks, "stop": stop, "all_pass": all(ok is True for ok in checks.values()), "harness_valid": c1 is not False}
 
 
+LOWER_IS_BETTER = frozenset({"qa_fabrication", "qa_wrong_label"})   # error rates: a drop is the improvement
+
+
 def verdicts(rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
     """5.7.3 decision rule per primary metric of each comparison: improved / worsened / no effect detected, trade-off if they disagree."""
     by_cmp: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
@@ -196,10 +199,11 @@ def verdicts(rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
     for cmp_id, group in by_cmp.items():
         per_metric = {}
         for r in group:
+            up, down = ("worsened", "improved") if r["metric"] in LOWER_IS_BETTER else ("improved", "worsened")
             if r["p_value_holm"] < 0.05 and r["ci_low"] > 0:
-                state = "improved"
+                state = up
             elif r["p_value_holm"] < 0.05 and r["ci_high"] < 0:
-                state = "worsened"
+                state = down
             else:
                 state = f"no effect detected at n={r['n']}, CI [{r['ci_low']:+.3f}, {r['ci_high']:+.3f}]"
             per_metric[r["metric"]] = state
@@ -285,7 +289,7 @@ def render(report: Mapping[str, Any]) -> str:
                      f"| {_f(tq['mean'] if tq else None, '.0f')} | {rate('routed_turn_rate')} | {rate('vector_budget_exhausted_rate')} | {rate('hint_rate')} |")
     paired = report.get("paired_metrics") or []
     if paired:
-        lines += ["", "| comparison (to - from) | metric | n | delta [95% CI] | p (Holm, m=2) |", "|---|---|---|---|---|"]
+        lines += ["", "| comparison (to - from) | metric | n | delta [95% CI] | p (Holm, per comparison) |", "|---|---|---|---|---|"]
         lines += [f"| {r['to']} - {r['from']}{'' if r['attributable'] else ' [NOT attributable]'} | {r['metric']} | {r['n']} "
                   f"| {r['mean_delta']:+.3f} [{r['ci_low']:+.3f}, {r['ci_high']:+.3f}] | {r['p_value_holm']:.4f} |"
                   for r in paired]

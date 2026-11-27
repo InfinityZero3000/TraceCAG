@@ -5,6 +5,8 @@ from pathlib import Path
 
 from .config import DATASETS_DIR
 
+AI_SERVICE_DATA = Path(__file__).resolve().parents[3] / "data"
+
 
 @dataclass(frozen=True)
 class DatasetSpec:
@@ -195,6 +197,9 @@ DATASETS = {
     # Dev split of 5.7.8: the hold-out. Its own protocol name keeps the train-split `tutor` command from listing it.
     "wi_locness_dev_errors": DatasetSpec("wi_locness_dev_errors", DATASETS_DIR / "wi_locness" / "splits-dev" / "error.jsonl", "wi_locness_dev", "W&I+LOCNESS dev, 5.7.8 error sentences (hold-out), registered order."),
     "wi_locness_dev_clean": DatasetSpec("wi_locness_dev_clean", DATASETS_DIR / "wi_locness" / "splits-dev" / "clean.jsonl", "wi_locness_dev", "W&I+LOCNESS dev, 5.7.8 clean (noop) sentences (hold-out)."),
+    # 5.7.12: questions with a gold answer in the KG (or Wiktionary, or none), run through the tutor arms. Rows come from datasets/kgqa.py.
+    "kgqa_halluc": DatasetSpec("kgqa_halluc", AI_SERVICE_DATA / "eval" / "kg_grounded_qa.jsonl", "kgqa", "5.7.12: 400 knowledge questions, KG off vs on, graded by rule."),
+    "kgqa_level": DatasetSpec("kgqa_level", AI_SERVICE_DATA / "eval" / "kg_grounded_qa.jsonl", "kgqa", "5.7.12: 200 questions asked as an A2 and as a C1 learner; CEFR profile of the reply."),
     "trace_driftbench": DatasetSpec("trace_driftbench", DATASETS_DIR / "trace_driftbench" / "test.jsonl", "drift_safety", "Clustered state-drift safety probes."),
 }
 

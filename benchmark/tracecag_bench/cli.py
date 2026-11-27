@@ -21,6 +21,7 @@ from .config import (
 )
 from .datasets.driftbench import load_driftbench
 from .datasets.public_qa import load_public_qa
+from .datasets.kgqa import load_kgqa, sample_sha256
 from .datasets.wi_locness import detokenise, load_wi_locness
 from .protocols.drift_safety import run_drift_safety_protocol
 from .protocols.public_qa import run_public_qa_protocol
@@ -68,7 +69,7 @@ def build_parser() -> argparse.ArgumentParser:
     _common_args(public)
 
     tutor = subparsers.add_parser("tutor", help="Run the KG tutor arms on W&I+LOCNESS sentences (docs/TRACE_CAG.md 5.7.3)")
-    tutor.add_argument("--dataset", choices=[n for n, d in DATASETS.items() if d.protocol in ("wi_locness", "wi_locness_dev")], default="wi_locness_errors",
+    tutor.add_argument("--dataset", choices=[n for n, d in DATASETS.items() if d.protocol in ("wi_locness", "wi_locness_dev", "kgqa")], default="wi_locness_errors",
                        help="the *_dev_* sets are the 5.7.8 hold-out: real runs only, a dry run never reads them")
     tutor.add_argument("--n", type=int, default=30)
     tutor.add_argument("--offset", type=int, default=0, help="skip the first OFFSET sentences in registered order (5.7.11: sentences no earlier tutor run answered)")
@@ -304,6 +305,10 @@ def _fake_diagnoses(rows: list[dict]) -> dict[str, list[tuple[str, str]]]:
     return out
 
 
+def spec_is_kgqa(dataset: str) -> bool:
+    return get_dataset(dataset).protocol == "kgqa"
+
+
 async def _run_tutor(args: argparse.Namespace, config: BenchmarkConfig) -> int:
     import contextlib
     import tempfile
@@ -319,6 +324,10 @@ async def _run_tutor(args: argparse.Namespace, config: BenchmarkConfig) -> int:
         print(f"The tutor reader is {READER}, not {config.model}.")
         return 3
     modes = get_modes(args.profile, args.modes)
+    if spec_is_kgqa(args.dataset):
+        if args.stratum or args.top_up or args.offset or args.aa_repeat or not {m.name for m in modes} <= {"tutor_kg_off", "tutor_kg_on"}:
+            print("5.7.12: the knowledge suites run tutor_kg_off and tutor_kg_on only, with no --stratum, --top-up, --offset or --aa-repeat")
+            return 3
     if args.stratum and (args.top_up or args.dataset not in ("wi_locness_errors", "wi_locness_dev_errors") or (not args.dry_run and not args.diag_store)):
         print("--stratum s1 goes with an error dataset, an explicit --diag-store, and no --top-up")
         return 3
@@ -349,7 +358,14 @@ async def _run_tutor(args: argparse.Namespace, config: BenchmarkConfig) -> int:
     if args.offset and (args.stratum or args.top_up):
         print("--offset does not combine with --stratum or --top-up")
         return 3
-    rows = load_wi_locness(spec.path, None if args.stratum else max(args.n, TOP_UP_MAX) if args.top_up else args.n + args.offset)[args.offset:]
+    if spec_is_kgqa(args.dataset):
+        rows = load_kgqa(args.dataset)
+        pinned_sample = os.getenv("TRACECAG_KGQA_SHA256")
+        if pinned_sample and pinned_sample != sample_sha256(rows):   # before a single row is asked
+            print(f"Tutor run refused: the {args.dataset} sample hashes to {sample_sha256(rows)}, registered {pinned_sample}")
+            return 3
+    else:
+        rows = load_wi_locness(spec.path, None if args.stratum else max(args.n, TOP_UP_MAX) if args.top_up else args.n + args.offset)[args.offset:]
     path = args.report_json or config.report_dir / f"tutor-{args.dataset}-n{args.n}{'-dryrun' if args.dry_run else ''}.json"
     try:
         tutor_concurrency()
@@ -499,6 +515,9 @@ def _config_from_args(args: argparse.Namespace) -> BenchmarkConfig:
 
 
 def main() -> None:
+    # The registered results (docs/TRACE_CAG.md 5.7.3-5.7.12) were measured before the KG context fixes of 2026-11-11.
+    # A unit that wants the fixed behaviour says so (env KG_CONTEXT_V2=true); every other run reproduces what was registered.
+    os.environ.setdefault("KG_CONTEXT_V2", "false")
     args = build_parser().parse_args()
     if getattr(args, "dry_run", False):   # touches no provider and no shared file: it must not wait for, or block, a live campaign
         raise SystemExit(asyncio.run(run_args(args)))

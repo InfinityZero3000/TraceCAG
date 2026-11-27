@@ -28,7 +28,7 @@ from ..datasets.wi_locness import FROZEN_SHA256, sha256_file
 from ..schemas import RunObservation
 
 READER = "qwen/qwen3.8-27b"
-SNAPSHOT_NAME = "kg-filtered-20261106.db"
+SNAPSHOT_NAME = os.getenv("TRACECAG_KG_SNAPSHOT") or "kg-filtered-20261106.db"   # 5.7.12 units name the rebuilt snapshot here
 SNAPSHOT_DIR = MODEL_DEV / "benchmark" / "snapshots"
 SNAPSHOT_MANIFEST = MODEL_DEV / "benchmark" / "data" / "kg_snapshots.json"
 # Long enough for Settings' validator, and worth nothing: the learner client is a local fake.
@@ -468,6 +468,14 @@ async def run_turn(pipeline, row: Mapping[str, Any], mode: ModeSpec, *, session_
     usage = summary or {}
     meta = dict(result.get("retrieval_meta") or {})
     scores = score_row(response, row, markers, (tap[0] if tap else {}).get("hint_phrase", ""))
+    kq = row.get("kgqa")
+    if kq:   # 5.7.12: a knowledge question, graded by rule; the tutor scores above are empty for it (no edits)
+        from ..metrics.kgqa import cefr_profile, grade
+
+        scores.update(grade(kq["item"], response))
+        scores.update(cefr_profile(response, row["text"]))
+        meta["kgqa"] = {"suite": kq["suite"], "type": kq["item"]["type"], "stratum": kq["item"]["stratum"], "item_id": kq["item"]["id"],
+                        "level": row["simulated_level"]}
     if pers:
         scores["donor_mention"] = donor_mention(response, row, markers, pers.get("donor_types") or ()) if pers["policy"] == "placebo_g" else None
         meta["pers"] = {k: pers.get(k) for k in ("policy", "g", "d", "donor_id")}

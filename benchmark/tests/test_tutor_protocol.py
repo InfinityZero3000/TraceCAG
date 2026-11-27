@@ -586,6 +586,10 @@ def test_verdicts_follow_the_decision_rule():
     assert tr.verdicts([row("a", 0.01, 0.1, 0.01), row("b", -0.2, -0.01, 0.01)])[0]["verdict"] == "trade-off"
     assert tr.verdicts([row("a", 0.01, 0.1, 0.2), row("b", 0.0, 0.1, 0.01)])[0]["per_metric"]["a"].startswith("no effect")   # p not significant after Holm
     assert tr.verdicts([row("a", 0.01, 0.1, 0.01, n=120), row("b", 0.01, 0.1, 0.01, n=120)])[0]["evidence"].startswith("exploratory")
+    # 5.7.14: KG cut the wrong-label rate and raised in-KG correctness; both are improvements, not a trade-off
+    v = tr.verdicts([row("qa_wrong_label", -0.54, -0.37, 0.001), row("qa_in_kg_correct", 0.23, 0.40, 0.001)])[0]
+    assert v["per_metric"]["qa_wrong_label"] == "improved" and v["verdict"] != "trade-off"
+    assert tr.verdicts([row("qa_fabrication", 0.02, 0.1, 0.01)])[0]["per_metric"]["qa_fabrication"] == "worsened"
 
 
 def test_merge_reports_keeps_a_cross_report_pair_attributable():

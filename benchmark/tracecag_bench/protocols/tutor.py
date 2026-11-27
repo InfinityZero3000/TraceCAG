@@ -48,7 +48,7 @@ DEVIATIONS = {
 
 
 def pins_in_effect() -> dict[str, str]:
-    return {k: os.environ[k] for k in (*PINS, "KUZU_DB_PATH") if k in os.environ}
+    return {k: os.environ[k] for k in (*PINS, "KUZU_DB_PATH", "KG_CONTEXT_V2") if k in os.environ}
 
 
 def checkpoint_key(mode: ModeSpec, config: BenchmarkConfig, context: Mapping[str, Any]) -> str:
@@ -258,7 +258,14 @@ async def run_tutor_protocol(
     # also reports its primary family without them, since those outcomes were already seen.
     seen = s1["ids"][:AA_N] if s1 and len(s1["ids"]) > AA_N else ()
     extra = {"pers_checks": pers_checks(rows_d, fairness, seen)} if any(m.state_policy for m in modes) else {}
-    scorers = tutor_scorers()
+    kgqa_suite = dataset if dataset.startswith("kgqa_") else ""
+    if kgqa_suite:
+        from ..reporting.kgqa import kgqa_block, kgqa_scorers
+
+        extra = {**extra, "kgqa": kgqa_block(kgqa_suite, rows_d, [m.name for m in modes])}
+        scorers = kgqa_scorers(kgqa_suite)
+    else:
+        scorers = tutor_scorers()
     paired = paired_metric_deltas(rows_d, fairness, scorers)
     import api.services.trace_cag.retrieve as retrieve
 

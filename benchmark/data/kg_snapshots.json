@@ -121,6 +121,67 @@
       "role": "fresh rebuild with the real seed+sync path, 12_lexical_relations.json noisy edges dropped by drop_noisy_edges; nothing else varied",
       "build_command": "cd LexiLingo-kg/ai-service && SECRET_KEY=dummy-for-test PYTHONDONTWRITEBYTECODE=1 venv/bin/python scripts/rebuild_runtime_kg.py --snapshot-out <scratch>/kg-filtered-20261106.db --kg-dir LexiLingo/ai-service/data/kg ; then kuzu CHECKPOINT",
       "built": "2026-11-06"
+    },
+    "kg-cefrj-20261111.db": {
+      "file": "kg-cefrj-20261111.db",
+      "sha256": "e82208b149dc2f9d236c44008d824e4a4dc377ea82ea274bf5068c2a12d9bca9",
+      "size_bytes": 14811136,
+      "wal_present": false,
+      "concepts": 18320,
+      "edges": 55506,
+      "edges_per_relation_top15": {
+        "is_a": 9358,
+        "has_context": 6894,
+        "antonym": 4778,
+        "manner_of": 4297,
+        "at_location": 4027,
+        "derived_from": 2214,
+        "distinct_from": 1956,
+        "has_cefr_level": 1860,
+        "used_in_scenario": 1800,
+        "belongs_to_domain": 1380,
+        "related_to": 1362,
+        "etymologically_related_to": 1345,
+        "part_of": 934,
+        "introduced_by": 780,
+        "has_property": 779
+      },
+      "edges_per_relation_named": {
+        "related_to": 1362,
+        "builds_on": 19,
+        "has_prerequisite": 464,
+        "contrasts_with": 2,
+        "prerequisite_of": 24
+      },
+      "level_distribution": {
+        "B2": 4246,
+        "B1": 7132,
+        "A1": 1301,
+        "A2": 2435,
+        "C2": 1064,
+        "C1": 2142
+      },
+      "isolated_concepts": 7294,
+      "source_files_md5": {
+        "knowledge_extended.json": "fbceb5d44590bf51b26ad4bb3f98f265",
+        "01_grammar_gaps.json": "e8405e58cb152f2741cc8dbf44fb7808",
+        "02_functional_language.json": "a785b863880e7a78880d1a0eaf012c1d",
+        "03_errors_vietnamese.json": "1669af4928892a12ddf649f783393f89",
+        "04_writing_phonology.json": "adf71c72044a9c3e117010a0a61423fe",
+        "05_vocabulary_advanced.json": "45c8ac1f8127fabc83eee3a7ebe3acea",
+        "06_tracecag_topic_expansion.json": "799c61b1b2c57e38df2b1e888287e60c",
+        "seed_graph.json": "58949e08e794ce9a4e1cd98bcca2eb71",
+        "07_vocabulary_anki.json": "549e8ae9d3a10b55422d442ad2ec0af4",
+        "08_cefr_sentences.json": "39fb4950e7b34f877c4795d23a118938",
+        "09_grammar_usage.json": "6f05def6370e461ff4528f19a9b98f0d",
+        "10_collocations.json": "ef0effde2c99790309ae7ddd39e7d15d",
+        "11_idioms.json": "4f93b6cdb7d978ffec041b3e849a55e4",
+        "12_lexical_relations.json": "a46854af9cec2507c9230eb70611bc80",
+        "13_cefrj_vocabulary.json": "33517bcf37a45ae3aa86cb0039defafd"
+      },
+      "role": "kg-filtered-20261106 rebuilt after 2026-11-11 data work: 9 source defects fixed (4 cross-file levels, 3 backwards builds_on edges, 3 contradicting CEFR hub edges), 2,968 file-07 levels set to CEFR-J, 3,191 CEFR-J/Octanove words added as file 13 (isolated nodes). Same seed+sync path and drop_noisy_edges; used by the 5.7.12 units only.",
+      "build_command": "cd LexiLingo/ai-service && SECRET_KEY=<32+ chars> PYTHONDONTWRITEBYTECODE=1 venv/bin/python scripts/rebuild_runtime_kg.py --snapshot-out <scratch>/kg-cefrj-20261111.db --kg-dir data/kg",
+      "built": "2026-11-11"
     }
   }
 }
