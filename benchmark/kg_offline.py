@@ -236,10 +236,12 @@ def isolated(kuzu_copy: Path) -> Iterator[Counters]:
     from api.core.config import settings
     from api.services.trace_cag import llm_client
 
+    # hasattr: GEMINI_API_KEY is being removed from Settings; a missing field must not fail the run.
     saved_settings = {k: getattr(settings, k) for k in ("KUZU_DB_PATH", "GEMINI_API_KEY", "LEARNER_STATE_MODE", "KG_ENABLED",
-                                                         "KG_EXPANSION_ENABLED", "KG_MASTERY_TRAVERSAL")}
+                                                         "KG_EXPANSION_ENABLED", "KG_MASTERY_TRAVERSAL") if hasattr(settings, k)}
     settings.KUZU_DB_PATH = str(kuzu_copy)
-    settings.GEMINI_API_KEY = ""
+    if "GEMINI_API_KEY" in saved_settings:
+        settings.GEMINI_API_KEY = ""
 
     async def refuse(*_a: Any, **_k: Any) -> Any:
         counters.llm_calls += 1
