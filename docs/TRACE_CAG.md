@@ -1,244 +1,265 @@
-# TRACE-CAG — thuật toán, quy trình và phương thức đo
+# TRACE-CAG — bài toán, thuật toán, quy trình và phương thức đo
 
-Tài liệu chuẩn duy nhất cho TRACE-CAG. Cập nhật 2026-10-18.
+Tài liệu chuẩn duy nhất cho TRACE-CAG. **Viết lại §1–§3 ngày 2026-11-30.** Hai lý do: đợt audit 2026-11-23 (`TRACE_CAG_AUDIT_2026-11-23.md`), và lần đo nền trên production cùng ngày (§1.3).
+§4–§9 giữ số đo cũ, chỉ sửa chỗ sai.
 
-Thay thế 13 tài liệu cũ (sổ nghiên cứu F1 30/09 → 14/10, báo cáo benchmark tháng 6,
-đánh giá nghiên cứu tháng 7) và `KIEN_TRUC_TRACECAG.pdf` cùng ba ảnh kiến trúc cũ — hai
-trong số đó vẽ thành phần không có trong code (KV cache tính sẵn, community summary,
-knowledge prefix). Ba hình ở đây sinh từ `docs/figures/make_tracecag_figures.py`;
-sửa kiến trúc thì sửa script rồi chạy lại. Dữ liệu thô của các run nằm ở
-`writing_outputs/20261005_f1_literature_survey/data/` (bảng từng run ở `RUN_INDEX.md`, file thô nén trong
-`runs.tar.gz`), nguồn đã kiểm ở `…/sources/`.
+Mọi con số trong tài liệu này hoặc **đo trên code hiện tại**, hoặc **đọc từ bảng kết quả gốc** của bài báo được trích. Mỗi tuyên bố mang một nhãn trạng thái (§1.5):
 
-Mọi con số trong tài liệu này đều **đo trên code hiện tại** hoặc **đọc trong bảng
-kết quả gốc** của bài báo được trích. Số nào đo trên thiết lập cũ (đã biết là sai)
-được ghi rõ là như vậy.
+- **[prod]**: đo trên production;
+- **[bench]**: chỉ đo trên đường benchmark;
+- **[chưa đo]**.
+
+Hình:
+- `docs/figures/make_tracecag_figures_Noto_Sans.py`: hình 1–5, font Mali;
+- `docs/figures/make_tracecag_audit_figures.py`: hình audit 1–7, trong đó `audit_6` là tổng quát, `audit_7` là cổng thuần.
+
+Dữ liệu thô: `writing_outputs/20261005_f1_literature_survey/data/` (`RUN_INDEX.md`) và `reports/campaign/`.
+
+Giải thích quy trình cho người đọc ngoài nhóm: `TRACE_CAG_QUY_TRINH.md`. So sánh với CAG gốc: `CAG_vs_TRACE_CAG.md`.
 
 ---
 
-## 1. TRACE-CAG là gì, phạm vi, phương thức
+## 1. Bài toán, câu hỏi nghiên cứu, phạm vi
 
-### 1.0 Bài toán và mục tiêu
+### 1.0 Bài toán (định nghĩa lại 2026-11-30)
 
-**Đầu vào:** một yêu cầu gồm câu hỏi và trạng thái người học (trình độ, hồ sơ, ý định, phiên bản chính sách/KG/bằng chứng), cùng một kho tri thức có thể lớn hơn ngữ cảnh.
-**Đầu ra:** một câu trả lời, kèm quyết định (`reuse` / `patch` / `full`) và lý do của quyết định.
-**Mục tiêu (ba trục, `CLAUDE.md` mục 0):** *chi phí* (token thật mỗi câu), *tốc độ* (độ trễ p50/p95, tỉ lệ trúng cache), *độ chính xác* (F1/EM; không tái dùng sai khi trạng thái đổi).
-**Ràng buộc:** cùng reader khi so sánh; mỗi phép so khác đúng một field; hạn mức Groq 200k token/ngày/tổ chức (§5.4).
+Một trợ giảng ngôn ngữ phải trả lời và luyện tập cho người học có **trạng thái thay đổi**: trình độ, khái niệm yếu, lịch ôn. Tri thức nằm trong một kho lớn hơn ngữ cảnh. Có ba yêu cầu cùng lúc:
 
-| Trục | Thước đo | Nguồn cải thiện | Tiêu chí kết luận (đặt trước) |
-|---|---|---|---|
-| Độ chính xác | F1, EM, F1 theo hop, recall@5 | đường dựng lại L2 (§4); cổng PCC | CI 95% của ΔF1 so với RAG chuẩn cùng reader **loại 0** trên ≥500 câu, báo cả bản gốc và bản ép kết luận |
-| Chi phí | token thật mỗi câu (gồm lần gọi IRCoT); token tiết kiệm nhờ cache | tái dùng L0/L1; cửa sổ 5 đoạn | báo Δ token kèm CI trong cùng bảng với ΔF1. **Ngưỡng chưa chốt**, nên chỉ *báo*, chưa viết "đạt" |
-| Tốc độ | p50/p95 đo tuần tự; tỉ lệ trúng; chi phí cổng | trúng L0/L1 bỏ lần gọi reader | như trên: báo Δ kèm CI, **ngưỡng chưa chốt** |
-| An toàn tái dùng (điều kiện của hai trục trên) | unsafe acceptance, kèm CI | PCC, SCAR-L1, chứng chỉ | trên tập probe có nhãn, cận trên CI của unsafe acceptance; đáp án khi trúng cache giống lần sinh gốc |
+1. **Đúng:** câu trả lời có căn cứ (độ chính xác của đường dựng lại).
+2. **Đúng người, đúng lúc:** không phục vụ lại một artifact khi trạng thái người học hay bằng chứng mà nó dựa vào đã đổi; và trạng thái người học thực sự đổi được điều người học nhận.
+3. **Rẻ:** không tính lại những gì đã tính, **ở mức hạt thật sự lặp lại**.
 
-Bằng chứng hiện có cho từng trục và chỗ còn thiếu nằm ở `CLAUDE.md` mục 0; các bước đo ở mục 4b của file đó.
+Phiên bản đầu (2026-10) giả định mức hạt lặp lại là **câu hỏi**, nên cache câu trả lời. Lần đo nền trên production (§1.3) bác giả định đó: người dùng thật gần như không hỏi lại cùng một câu. Vì vậy bài toán được phát biểu lại:
+
+> **TRACE-CAG = tái dùng có chứng nhận các artifact học tập dưới drift trạng thái người học.** Đơn vị tái dùng được chọn bằng dữ liệu lặp thật, không giả định trước. Mọi artifact được tái dùng mang chứng chỉ κ, và mọi thay đổi phụ thuộc loại đúng các artifact trỏ vào nó.
+
+Lõi kỹ thuật không đổi: chứng chỉ κ, cổng PCC, SCAR-L1, chỉ mục phụ thuộc ngược, vá có hậu điều kiện. Thứ thay đổi là **câu hỏi nghiên cứu** và **cách đánh giá**.
 
 ### 1.1 Định nghĩa
 
-**TRACE-CAG = Traceable Cache-Augmented Generation** (sinh văn bản tăng cường bằng bộ nhớ đệm có khả năng truy vết). "TRACE" là phần đầu viết hoa của "Traceable", không phải
-viết tắt từng chữ cái. Đây là pipeline sinh câu trả lời của trợ giảng AI trong LexiLingo, xây bằng LangGraph (`api/services/trace_cag/`).
+**TRACE-CAG = Traceable Cache-Augmented Generation.** "TRACE" là phần đầu viết hoa của "Traceable", không phải viết tắt từng chữ cái. Code nằm ở `api/services/trace_cag/` (LangGraph).
 
-Một cache **truy vết được** khi mỗi câu trả lời cache mang một **chứng chỉ khả nhận** κ ghi: các chiều trạng thái bắt buộc (ý định, trình độ, epoch hồ sơ, phiên bản chính sách/KG, đích câu trả lời, và bằng chứng/nguồn khi có),
-danh sách phụ thuộc kèm phiên bản, các slot được phép vá, hash phần sự kiện và hash nguồn. Nhờ vậy trả lời được ba câu hỏi bất cứ lúc nào: **vì sao** câu này được phục vụ, nó **phụ thuộc vào gì**,
-và khi một phụ thuộc đổi thì phải **loại những gì**.
+Một cache **truy vết được** khi mỗi artifact m mang chứng chỉ κ(m) gồm:
+1. các chiều trạng thái bắt buộc;
+2. tập phụ thuộc K(m) = {(khoá, phiên bản)};
+3. các slot được phép vá;
+4. hash phần sự kiện và hash nguồn.
 
-Trong tên, "cache-augmented" chỉ **cái được cache** (câu trả lời và gói bằng chứng, ở tầng ứng dụng), không phải **cách CAG cache** (KV của ngữ cảnh nạp sẵn). Quan hệ với CAG: §1.2 (hình so sánh luồng: `docs/figures/tracecag_4_cag_vs_tracecag.png`; hai việc và số đo: `tracecag_5_hai_viec.png`, cùng sinh bởi `docs/figures/make_tracecag_figures.py`).
+Nhờ đó luôn trả lời được ba câu hỏi: **vì sao** artifact được phục vụ, nó **phụ thuộc vào gì**, và khi một phụ thuộc đổi thì phải **loại những gì**.
 
-### 1.2 Quan hệ với CAG: chung gì, khác gì (chốt 2026-10-25)
+"Cache-augmented" chỉ **cái được cache** (artifact ở tầng ứng dụng), không phải **cách CAG cache** (KV của ngữ cảnh nạp sẵn).
 
-> **TRACE-CAG không phát triển từ cơ chế của CAG và không phải bản mở rộng của nó.** Nó là bộ điều khiển tái dùng câu trả lời có chứng nhận ở tầng ứng dụng, đặt trên một đường RAG
-> (truy hồi lai + IRCoT). Điểm chung với CAG là tiền đề và mục tiêu (không tính lại điều đã tính), và tên gọi.
+### 1.2 Quan hệ với CAG (giữ nguyên chốt 2026-10-25)
 
-CAG (Chan et al., WWW'25 Companion, arXiv 2412.15605) nạp trước toàn bộ tri thức vào ngữ cảnh dài, cache trạng thái mô hình (KV) và **không truy hồi lúc hỏi**; hợp với tri thức nhỏ và không đổi.
+> **TRACE-CAG không phát triển từ cơ chế của CAG và không phải bản mở rộng của nó.** Hai bên chung tiền đề (tái dùng là mặc định) và mục tiêu. CAG (Chan et al., WWW Companion '25, arXiv 2412.15605, DOI 10.1145/3701716.3715490) nạp trước cả kho vào ngữ cảnh, cache KV và không truy hồi lúc hỏi; nó chỉ áp dụng cho kho vừa ngữ cảnh.
 
-**Chung (ở mức ý tưởng, không phải cơ chế):** (i) tiền đề *tái dùng là mặc định*, không lặp lại việc đã làm khi còn chứng minh được nó còn đúng; (ii) mục tiêu suy ra từ đó, giảm chi phí và độ trễ cho yêu cầu cùng một kho tri thức.
-Cả hai cũng phải trả lời "khi nào kết quả đã lưu hết hiệu lực": CAG bằng cách tính lại cache, TRACE-CAG bằng chứng chỉ.
+- **TRACE-CAG xử lý hạn chế "tái dùng mà không biết khi nào sai" của CAG** bằng chứng chỉ và vô hiệu hoá có mục tiêu.
+- **Hạn chế "kho phải nhỏ" thì TRACE-CAG né bằng RAG** (đường dựng lại), chứ không giải. Câu hỏi lần đầu vì thế tốn hơn RAG chuẩn.
 
-**Khác:**
+Bảng so sánh đầy đủ và các giới hạn của chính bài CAG: `CAG_vs_TRACE_CAG.md`.
 
-| | CAG | TRACE-CAG |
+**Cách viết:** không viết "phát triển từ CAG", "CAG tiền nhiệm", "hơn CAG ở mọi mặt". `cag_longcontext` (LC-50) là baseline lai truy hồi mà bài CAG để làm việc tương lai, **không phải CAG nạp KV**.
+
+### 1.3 Câu hỏi nghiên cứu, ngưỡng đặt trước, và số đo nền
+
+Ngưỡng dưới đây chốt **trước** khi xem kết quả của bước sau.
+
+| RQ | Câu hỏi | Đo bằng | Ngưỡng đặt trước |
+|---|---|---|---|
+| **RQ1** | Artifact học tập lặp lại ở mức hạt nào? | `benchmark/reuse_census/` trên prod: (a) câu hỏi Lexi chuẩn hoá lặp; (b) khái niệm chẩn đoán lặp; (c) cặp (bài tập, đáp án sai) lặp | Một tầng chỉ được cache khi tỉ lệ trúng ước tính **≥ 20%** số lượt của tầng đó |
+| **RQ2** | Tái dùng có chứng nhận có tránh phục vụ artifact sai trạng thái không? | Probe drift có nhãn [bench]; `v1:l1_shadow:stats` [prod] | Unsafe acceptance: cận trên Wilson ≤ 10%; luôn báo `low_similarity` của shadow |
+| **RQ3** | Trạng thái người học có làm đổi điều người học nhận được không? | Tỉ lệ lượt overlay đọc được ≥ 1 trạng thái thật; tỉ lệ đổi thứ hạng top-k; tỉ lệ gợi ý điểm yếu được kích hoạt | Chỉ mô tả. Hiệu quả học tập (Pre/Post, ANCOVA) để làm sau, vì chưa đủ người học |
+| **RQ4** | Độ chính xác của đường dựng lại | n=500 MuSiQue, gold (§4.13) | Như cũ. **Đây là đường benchmark, không phải đường chat** (§2) |
+
+**Số đo nền, 2026-11-30 [prod]** (chỉ đọc, tài khoản test bị loại theo email/username):
+
+| Đo | Kết quả | Đọc thế nào |
 |---|---|---|
-| tri thức | nhỏ, tĩnh, nằm vừa ngữ cảnh | bất kỳ cỡ nào, truy hồi khi dựng lại (kho MuSiQue gộp ≈ 1,2M token) |
-| nạp trước | cả kho, một lần, vào ngữ cảnh | **không nạp trước gì** |
-| truy hồi lúc hỏi | không | mọi yêu cầu chưa chứng nhận được việc tái dùng; câu hỏi lần đầu **luôn** truy hồi |
-| cache gì | KV của mô hình cho tri thức nạp sẵn | câu trả lời và gói bằng chứng, ở tầng ứng dụng (**không** có KV) |
-| yêu cầu về nhà cung cấp | kiểm soát được trạng thái mô hình (tự host, hoặc API lộ KV cache) | API chat bất kỳ; prompt caching của nhà cung cấp là phần bổ trợ và **không hoạt động** trong các run (`cached_tokens` = 0 ở 15/15 báo cáo) |
-| tri thức/trạng thái đổi | tính lại cache | kiểm chứng chỉ, loại đúng phần phụ thuộc, vá hoặc dựng lại |
-| vì sao tin một lần trúng | ngữ cảnh chứa mọi thứ | cổng cứng PCC, rủi ro SCAR-L1, kiểm lại ảnh chụp phụ thuộc |
-| **độ chính xác đến từ** | ngữ cảnh nạp sẵn | **đường dựng lại** (truy hồi lai, cross-encoder, cầu nối IRCoT, chính sách reader), không phụ thuộc cache |
-| **tiết kiệm đến từ** | không truy hồi, không mã hoá lúc hỏi | bỏ qua cả pipeline khi trúng có chứng nhận; **không có** với câu hỏi lần đầu |
+| Lexi chat | 7 người thật, 53 câu; **1 câu lặp ≈ 2%** (Wilson 95% ≈ 0,3–10%). 7 tài khoản test (tạo 24/11, mỗi phiên một câu) chiếm 529/582 câu | **RQ1(a) không đạt ngưỡng.** Cache câu trả lời chat không có giá trị với người dùng thật; tỉ lệ lặp 45% của số thô là do tài khoản test |
+| Bài tập | 14 người, 46 câu sai, 38 cặp khác nhau; cận trên số lần trúng nếu cache = **8/46 ≈ 17%** (Wilson ≈ 9–31%) | **RQ1(c) chưa đạt ngưỡng**, mẫu quá nhỏ. Chưa xây cache giải thích bài tập; đo lại khi đủ dữ liệu |
+| Trạng thái khái niệm | 573 dòng, trong đó 478 của tài khoản test. Người thật: 95 dòng của 10 người, 88 dòng `vocab:*`. **0 dòng ngữ pháp** | RQ3: trước 2026-11-30, overlay của chat **không bao giờ** đọc được dòng nào (§2.3) |
+| Spool quan sát chat | Từ 11/11 chỉ có `skill:*` được gửi (583 dòng, đều `delivered`). 1.099 dòng `dead` (12/8–1/9) là lỗi `TypeError` cũ, đã hết | Chat không sinh bằng chứng khái niệm khi `KG_DIAGNOSIS_BRIDGE` tắt (§2.3) |
+| L1 shadow | `compared` = 69, `low_similarity` = 0 | RQ2 [prod]: chưa có lần L1 nào lệch xa câu dựng mới; n nhỏ, chủ yếu từ tài khoản test |
 
-**Hệ quả cho cách đọc kết quả.** Hai việc của hệ thống đo riêng, không gộp: (1) mọi con số F1/EM chạy với **cache tắt** (`cache_policy="off"`), nên chúng đo một pipeline RAG và không nói gì về CAG hay cache;
-nhãn của nhánh đó là "TRACE-CAG, đường dựng lại (cache tắt)"; (2) chi phí và tốc độ do bộ điều khiển cache mang lại, chỉ có ở tải lặp hoặc diễn đạt lại, và đo ở `final_system_cache` (lặp y hệt, cận trên) và `controller_ablation`
-(diễn đạt lại, mức pilot). Câu hỏi lần đầu tốn **hơn** RAG chuẩn (3,1× token ở n=500, §4.11), không rẻ hơn. `cag_longcontext` đọc 50 đoạn đã truy hồi trong một ngữ cảnh: đó là baseline lai truy hồi mà bài CAG ghi là việc tương lai, **không phải CAG**.
+### 1.4 Phạm vi
 
-**Cách viết.** Không viết "phát triển từ CAG", "CAG tiền nhiệm", "CAG có đồ thị / CAG mà…", "CAG, không phải RAG", "nguồn gốc ý tưởng: CAG". Viết "chung tiền đề với CAG, khác cơ chế", "hơn baseline `cag_longcontext`
-(ngữ cảnh dài, không nạp KV)", "đường dựng lại là RAG; cache chặn đường đó khi chứng nhận được việc tái dùng".
+| Tuyên bố (có bằng chứng) | Nhãn | Không tuyên bố |
+|---|---|---|
+| Chứng chỉ κ làm unsafe acceptance trên 123 probe drift giảm từ 56/62 xuống 0/62 | [bench] | An toàn khi triển khai; ngưỡng học được |
+| Đường dựng lại: F1 0,522 [0,481; 0,562], hơn RAG top-5 cùng chính sách +0,133 | [bench] | Đây là F1 của chat (chat không dùng BM25/IRCoT, §2) |
+| So với HippoRAG 2 và LC-50: **F1 không phân biệt được** (+0,038, +0,029; CI chứa 0), EM hơn, với khoảng ⅓ token | [bench] | "F1 cao hơn CAG/HippoRAG"; vượt số đã công bố |
+| L0 trên câu lặp y hệt: 197/200 trúng (cận trên) | [bench] | "Cache giảm 98%" mà không nêu điều kiện lặp; tiết kiệm L1 ở production |
+| Người dùng thật gần như không lặp câu hỏi (≈2%) | [prod] | |
+| Cổng cầu nối chẩn đoán → khái niệm: `closed` qua cổng (§5.7.8) | [bench, dev W&I] | Cá nhân hoá cải thiện kết quả học tập |
 
-### 1.3 Phạm vi
+### 1.5 Bảng trạng thái từng thành phần (2026-11-30)
 
-Một bộ điều khiển giải hai bài toán: **tái dùng dưới trôi trạng thái** (reuse / patch / full, có dấu vết) và **chất lượng dựng lại** (khi `full`, trả lời câu hỏi nhiều bước trên kho có thể lớn hơn ngữ cảnh).
-
-| Tuyên bố (có bằng chứng) | Không tuyên bố |
-|---|---|
-| bộ điều khiển tái dùng có chứng nhận: PCC, SCAR-L1, chứng chỉ, vô hiệu hoá theo phụ thuộc, vá có hậu điều kiện | retriever, index hay KV-cache mới; kế thừa hay mở rộng cơ chế nạp sẵn/KV của CAG |
-| đường dựng lại multi-hop, một bộ dữ liệu (MuSiQue 1.000 câu), một reader | kết quả HotpotQA / 2Wiki trên giao thức công bằng |
-| hơn **hai baseline CAG và HippoRAG** cùng reader, cùng câu hỏi, cùng corpus (`CLAUDE.md` mục 1c); RAG chuẩn công bố dựng lại làm hiệu chuẩn (§4.8) | vượt số đã công bố (reader và thiết lập khác nhau); gọi `cag_longcontext` là CAG nạp KV |
-| an toàn tái dùng trên probe có nhãn và L1 trên cụm diễn đạt lại (mức pilot, §3.8) | an toàn của L1 khi triển khai; ngưỡng học được |
-| | hơn CAG có nạp sẵn KV (kho không vừa ngữ cảnh, API không có KV cache) |
-
-### 1.4 Phương thức, một yêu cầu đi qua
-
-1. **Cổng cache** (§3.1): L0 khoá chính xác → L1 gần-trúng: PCC (cổng cứng) → SCAR-L1 (rủi ro ρ) → kiểm lại ảnh chụp phụ thuộc. Kết quả `reuse` / `patch` / `full`.
-2. `reuse`: trả câu cũ. `patch`: sửa hai slot khai báo sẵn, chỉ nhận nếu hash sự kiện và hash nguồn còn khớp chứng chỉ (§3.5); hỏng thì `full`.
-3. `full`: truy hồi lai (BM25 + dense → RRF → cross-encoder → cửa sổ 5), một bước IRCoT cầu nối trên **toàn kho**, rồi reader (§4).
-4. Câu trả lời qua cổng chất lượng thì ghi cache cùng chứng chỉ và các cạnh phụ thuộc ngược (§3.4).
-
-Bản thảo: `pdf/TRACE-CAG.tex` mục 2 (cùng nội dung, kèm Algorithm 1) và mục 8 (kết quả).
-
-Claim an toàn khi viết khoá luận:
-
-> TRACE-CAG introduces an application-level reuse controller that organizes
-> reusable grounded-generation artifacts by graph-local concept state and admits
-> them through an explicit profile-state compatibility boundary, and records a
-> certificate for every admission.
-
-Claim **phải tránh**: *"TRACE-CAG is the first state-aware cache system."* — quá rộng,
-dễ bị bác bởi các nghiên cứu semantic cache, context-aware cache, verified cache. Cũng tránh
-*"hơn CAG ở mọi mặt"* (§1.3).
+| Thành phần | Code | Production | Bằng chứng |
+|---|---|---|---|
+| L0, khoá `MD5(HMAC(user) ‖ câu ‖ level ‖ context_digest)` | có | **bật** | [bench]; [prod]: tỉ lệ trúng thật ≈ tỉ lệ lặp ≈ 2% |
+| L1 reuse / patch | có | `TRACECAG_L1_MODE=shadow`: tính, **không phục vụ** | [bench]; reuse **không thể trúng** ở prod (§3.3) |
+| Chứng chỉ κ, kiểm lại phụ thuộc, chỉ mục ngược | có | bật cho L0 | [bench] probe; P3/P4 đã sửa (#844, #848) |
+| Overlay xếp lại bằng chứng theo mastery | có | `LEARNER_STATE_MODE=read` | Tới 2026-11-30 đọc 0 dòng. PR #907 (deploy 2026-11-30) nối namespace; kiểm trên prod: 3/3 trạng thái `vocab:*` trả về khi hỏi bằng id KG |
+| Cầu nối chẩn đoán → khái niệm | có | **`KG_DIAGNOSIS_BRIDGE=closed` từ 2026-11-30** | Cổng chọn `closed` (§5.7.8). Số dòng `grammar:*` thật: đo lại bằng `reuse_census` sau khi có lượt chat |
+| Duyệt KG theo mastery | có | `KG_MASTERY_TRAVERSAL` tắt | KG ~90% từ vựng, ít tín hiệu sư phạm (§5.7) |
+| Đường dựng lại BM25/dense/RRF/cross-encoder/IRCoT | có | **chỉ benchmark** | [bench] §4 |
 
 ---
 
-## 2. Quy trình — luồng graph
+## 2. Quy trình
 
-`graph.py` dựng `StateGraph(TraceCAGState)`:
+Có **hai đường** dùng chung graph nhưng khác thành phần. Mọi số đo phải ghi rõ đến từ đường nào.
+
+### 2.1 Graph (`graph.py`)
 
 ```
-input_node
+input_node            hồ sơ, lịch sử, epoch người học (Redis + backend batch-get)
    │
-cache_gate_node ──── cache_hit ────────────────────────────► END
-   │ process
-kg_diagnose_node            (kg_expand ∥ diagnose, chạy song song bằng asyncio.gather)
+cache_gate_node ──── reuse/patch ─────────────────────────► END   (0 lời gọi LLM)
+   │ full
+kg_diagnose_node      kg_expand ∥ diagnose ∥ JIT, rồi nạp overlay trạng thái người học
    │ route_after_diagnosis
    ├──► ask_clarify_node ─────────────────────────────────► END
-   ├──► vietnamese_node ──┐
-   └──► retrieve_node ◄───┘
+   ├──► vietnamese_node ──┐   gợi ý tiếng mẹ đẻ (không chỉ tiếng Việt)
+   └──► retrieve_node ◄───┘   KG + dense (+ L2 web khi thiếu) → fusion → ranker → overlay
            │
-       generate_node ─────────────────────────────────────► END
+       generate_node ─── JSON: sinh tại đây; SSE: route tự stream ─► END
 ```
 
-| node | việc | file |
+`input_node` không chuẩn hoá câu hỏi; việc đó nằm ở khoá cache. Hình chi tiết: `figures/audit_2026-11-23/audit_2_graph_io.png`; hình tổng quát: `audit_6_tracecag_overview.png`.
+
+### 2.2 Đường chat sản phẩm và đường benchmark
+
+| | Đường chat (Lexi, topic) | Đường benchmark (`public-qa`) |
 |---|---|---|
-| `cache_gate_node` | quyết định reuse / patch / full (§3.1) | `cache_utils.py` |
-| `kg_diagnose_node` | mở rộng khái niệm trên KG (Kuzu) và chẩn đoán lỗi người học, song song | `nodes_v2.py` |
-| `retrieve_node` | truy hồi lai có ngân sách, chấm điểm hợp nhất (§3.6) | `retrieve.py` |
-| `generate_node` | sinh câu trả lời; tác vụ benchmark rẽ sang reader QA (§4) | `generate.py` |
-| `ask_clarify_node` | hỏi lại khi ý định không rõ | `nodes_v2.py` |
-| `vietnamese_node` | xử lý yêu cầu tiếng Việt rồi quay lại truy hồi | `nodes_v2.py` |
+| Truy hồi | KG best-first + MiniLM dense; L2 web (Tavily) khi < 3 bằng chứng | BM25 + dense → RRF → cross-encoder → cửa sổ 5 + một bước IRCoT trên toàn kho |
+| Cache | L0 bật; L1 shadow; topic chat tắt cache | Theo `cache_policy` của từng nhánh; mọi nhánh F1 **tắt** cache |
+| Trạng thái người học | Overlay (`read`), gợi ý điểm yếu trong prompt | `state_hints` bơm vào để thử drift |
+| Số đo có | §1.3 (RQ1, RQ3) | §4 (RQ4), §3.8 và probe drift (RQ2) |
 
-![Luồng xử lý một yêu cầu](figures/tracecag_1_luong_xu_ly.png)
+### 2.3 Vòng dữ liệu người học
 
-Cache được **ghi trong `generate_node`** (`generate.py`, `qa_generation.py`), không phải
-ở `END`.
+```
+lượt chat ─ diagnose ─► diagnosis_root_causes ─► learner_observation_spool (Mongo)
+                                                    │ forwarder (retry, dead-letter)
+lesson / vocab / game ─► record_concept_observation ┤
+                                                    ▼
+                         backend: canonical_concept_id ─► learner_concept_states (delta + FSRS)
+                                                    │
+         ┌──────────────── batch-get (theo id người gọi gửi) ─────────────┐
+         ▼                                                                ▼
+ overlay chat (retrieve_node)                          recommendation (lesson concept_ids)
+```
+
+Ba chỗ hỏng tìm thấy ngày 2026-11-30, và cách xử lý:
+
+1. **Namespace.** Chat và KG dùng `concept:grammar.x` / `concept:vocab.word.x`; bài học, từ vựng và game dùng `grammar:x` / `vocab:x`. Hai bên không bao giờ gặp nhau.
+   **Sửa (PR #907):** `canonical_concept_id` ở backend lưu mọi id ở dạng ngắn; `batch-get` trả kết quả theo id người gọi gửi.
+2. **Chẩn đoán không ra khái niệm.** Khi `KG_DIAGNOSIS_BRIDGE` tắt, prompt chẩn đoán trả nhãn thô ("grammar"), không khớp bảng ánh xạ cũ, nên `diagnosis_root_causes` luôn rỗng. `LEARNER_OBSERVATION_DIAGNOSED_ONLY=true` thì (đúng) không cho khái niệm đoán bằng regex thay vào.
+   **Sửa:** bật `closed`, chế độ đã qua cổng §5.7.8. Đã đặt trong `.env.production` ngày 2026-11-30 (bản cũ lưu `.env.production.pre-kgbridge-20261130161409`) và triển khai bằng `deploy-one-shot.sh`.
+3. **Gợi ý bài học không mang khái niệm.** Ứng viên lesson có `concept_ids=[]`.
+   **Sửa (PR #907):** lấy từ `content.exercises[*].concept_id`. Content-agent chỉ được đặt id ngữ pháp có trong KG (`checked_concept_id`); id khác bị bỏ.
 
 ---
 
-## 3. Thuật toán
+## 3. Thuật toán (theo code hiện tại)
 
-### 3.1 Cổng cache RAPID — quyết định ba nhánh
-
-`cache_gate_node` (docstring: *RAPID Risk-Aware Cache Gate, paper Alg. 1*). Với rủi ro
-tái dùng ρ ∈ [0, 1]:
+### 3.1 Cổng cache RAPID
 
 | quyết định | điều kiện | hành động |
 |---|---|---|
-| **reuse** | ρ ≤ τ₀ **và** PCC hợp lệ | trả câu trả lời đã cache |
-| **patch** | ρ ≤ τ₁ **và** PCC cho phép vá | vá phần chênh của câu trả lời cũ |
-| **full** | còn lại | chạy toàn bộ pipeline |
+| **reuse** | trúng L0, hoặc L1 với cùng câu chuẩn hoá, PCC hợp lệ, ρ ≤ τ₀ | trả artifact đã lưu |
+| **patch** | L1, PCC hợp lệ, ρ ≤ τ₁, slot vá được khai báo, hậu điều kiện giữ | vá rồi trả |
+| **full** | còn lại | chạy đường dựng lại, ghi cache nếu qua cổng chất lượng |
 
-τ₀ = `TRACECAG_PCC_TAU_REUSE` = **0,25**, τ₁ = `TRACECAG_PCC_TAU_PATCH` = **0,55**.
+τ₀ = `TRACECAG_PCC_TAU_REUSE` = 0,25; τ₁ = `TRACECAG_PCC_TAU_PATCH` = 0,55.
 
-Ba lớp:
+Cổng dừng ở `full`, không bao giờ đoán, trong các trường hợp sau:
+- cache tắt;
+- không đọc được epoch người học;
+- thiếu secret tạo phạm vi người dùng;
+- người dùng ẩn danh.
 
-- **L0** — khoá chính xác `MD5(input chuẩn hoá ‖ trình độ [‖ phạm vi benchmark])`.
-- **L1** — gần-trúng có chứng nhận trạng thái (SCAR-L1, §3.3), gom ứng viên theo
-  bucket khái niệm.
-- **L2** — không tái dùng, chạy pipeline đầy đủ.
-
-Cổng dừng ngay ở `full` nếu cache tắt, nếu không đọc được epoch hồ sơ học viên, hoặc
-không xác định được phạm vi người dùng — không bao giờ đoán.
-
-![Cổng cache: L0 → PCC → SCAR-L1 → reuse / patch / full](figures/tracecag_2_cong_cache.png)
-
-### 3.2 PCC — Profile Cache Compatibility (cổng cứng)
-
-`tracecag_benchmark/tracecag/pcc.py`:
+**Khoá L0** (`_build_cache_key`, `cache_utils.py`):
 
 ```
-PCC(x, m) = S(x, m) ∧ A(x, m)
+MD5( HMAC-SHA256(user_id)[:24] ‖ câu.strip().lower() ‖ level [‖ benchmark] [‖ "ctx:" + context_digest] )
+```
+
+`context_digest` là SHA-256 của 4 tin nhắn gần nhất cộng `session_recap`. Hai hệ quả:
+- Câu "what about that one?" ở hai hội thoại khác nhau **không** dùng chung khoá. Đây là lỗi P1 của audit, đã sửa ở #844.
+- Ngoại lệ có chủ ý: lượt **đầu tiên** của hai phiên (lịch sử rỗng, không có recap) với cùng một câu thì dùng chung khoá, vì khi đó không có ngữ cảnh nào khác nhau.
+
+TTL là 1.800 s, hoặc 3.600 s nếu câu trả lời có sửa lỗi. Khoá Redis: `v1:resp:{md5}`.
+
+Hình: `figures/tracecag_2_cong_cache.png` và `figures/audit_2026-11-23/audit_7_tracecag_core.png`.
+
+### 3.2 PCC — cổng cứng
+
+Logic đang chạy nằm trong `l1_state_cache.decide_l1_reuse`. File `tracecag_benchmark/tracecag/pcc.py` là bản tham chiếu; `api/` không import nó.
+
+```
+PCC(x, m) = S ∧ A
   S = IntentOK ∧ ProfileOK ∧ ConceptOK ∧ EpochOK
   A = VersionOK ∧ Fresh ∧ TargetOK ∧ EvidenceOK
 ```
 
-Trả **False khi lệch bất kỳ chiều nào** — không chấm điểm mềm ở bước này. Các chiều
-bắt buộc: `intent, level, profile_epoch, policy_version, kg_version, answer_target`.
+Lệch hoặc thiếu bất kỳ chiều bắt buộc nào thì `full`. Ngoài ra luôn loại cứng khi:
+- `user_scope` khác;
+- `context_digest` khác;
+- phiên bản schema chứng chỉ khác.
 
-### 3.3 SCAR-L1 — rủi ro tái dùng có chứng nhận trạng thái
-
-`l1_state_cache.decide_l1_reuse`. Sau khi qua các ràng buộc cứng, rủi ro là tổng có
-trọng số:
-
-```
-ρ = 0,20 · intent_drift
-  + 0,30 · (1 − Jaccard(khái niệm))
-  + 0,15 · (1 − Jaccard(quan hệ))
-  + 0,20 · evidence_drift
-  + 0,15 · max(age_ratio, version_drift)        (kẹp vào [0, 1])
-```
-
-- **reuse** nếu câu hỏi chuẩn hoá trùng khớp và ρ ≤ 0,25
-- **patch** nếu ρ ≤ 0,55 (`state_compatible_near_hit`)
-- **full** nếu khác, hoặc nếu Jaccard khái niệm < 0,50, hoặc ứng viên đã hết hạn
-
-Chiều nào thiếu giá trị ở bất kỳ phía nào cũng đẩy về `full`. Phiên bản schema
-chứng chỉ khác nhau cũng đẩy về `full`.
-
-### 3.4 Chứng chỉ khả nhận và vô hiệu hoá có mục tiêu
-
-- Mỗi câu trả lời cache mang một **chứng chỉ khả nhận** liệt kê các phụ thuộc của nó
-  (`_build_admissibility_certificate`).
-- Trước khi reuse, **kiểm lại ảnh chụp phụ thuộc** (`recheck_dependency_snapshot`):
-  phụ thuộc nào đã đổi phiên bản thì loại.
-- **Chỉ mục phụ thuộc ngược** (`invalidation.py`): đổi một phụ thuộc thì vô hiệu đúng
-  các artifact trỏ vào nó, không xoá cả cache.
-- **Phiên bản bucket** theo epoch hồ sơ: hồ sơ học viên đổi thì bucket cũ hết hiệu lực.
-
-### 3.5 Vá câu trả lời
-
-Vá **không viết lại nội dung**. `_patch_response` chỉ chạm hai slot khai báo sẵn:
-
-1. đổi nhãn trình độ trong câu trả lời, `(A2)` → `(B1)`;
-2. nối `(Also related: …)` với các khái niệm mới — chỉ khái niệm đồ thị (`concept:`,
-   `intent:`), không bao giờ token từ vựng (`token:…` từng lọt ra và làm EM giảm một
-   nửa lần đầu L1 phục vụ).
-
-Hai cửa:
-
-- `_patch_allowed`: chiều nào đổi (khái niệm, câu hỏi) cũng phải nằm trong
-  `patchable_slots` của chứng chỉ.
-- `_patch_postconditions_hold`: sau khi vá, hash **phần sự kiện** (câu trả lời bỏ hai
-  slot trên) và hash **nguồn** (`item_id`, `title` của `retrieval_trace`) phải trùng
-  với chứng chỉ. Vỡ thì chạy `full`.
-
-### 3.6 Truy hồi ở luồng sản phẩm
-
-`retrieve_node` (*Budgeted hybrid retrieval, paper Alg. 5*), hai giai đoạn: bằng chứng
-cục bộ trên đồ thị (rẻ) rồi bằng chứng vector (có ngân sách). Điểm hợp nhất:
+### 3.3 SCAR-L1 — rủi ro tái dùng
 
 ```
-s = 0,5 · 1/(1 + độ_sâu_KG) + 0,3 · cos(MiniLM) + 0,2 · exp(−0,01 · Δlượt)
+ρ = 0,20 · lệch_ý_định + 0,30 · (1 − Jaccard khái niệm) + 0,15 · (1 − Jaccard quan hệ)
+  + 0,20 · lệch_bằng_chứng + 0,15 · max(tỉ_lệ_tuổi, lệch_phiên_bản)        (kẹp vào [0, 1])
 ```
+
+Nếu Jaccard khái niệm < 0,50 hoặc ứng viên đã hết hạn thì `full`.
+
+**Vì sao L1 reuse không thể trúng ở production [đọc code].** Ba điều kiện loại trừ nhau:
+1. Reuse đòi cùng `query_norm` (`l1_state_cache.py:202`).
+2. Cổng bỏ qua ứng viên có khoá trùng khoá hiện tại (`cache_utils.py:1584`).
+3. Ở prod, hai khoá với cùng câu chỉ khác nhau qua `context_digest`, mà lệch `context_digest` là điều kiện loại cứng (`l1_state_cache.py:135`).
+
+**Patch** thì đạt được về lý thuyết. Prod khai báo slot `wording` (`_wording_patchable`) khi bằng chứng `stable`, ý định là `explain`/`ask` và không có lỗi chẩn đoán. Nhưng với tỉ lệ lặp ≈ 2% (§1.3), số ứng viên gần như bằng 0.
+
+**Quyết định:** L1 giữ `shadow` làm công cụ đo (RQ2). Không đầu tư thêm vào L1 câu trả lời chat. Tầng tái dùng tiếp theo sẽ được chọn theo RQ1, ở mức khái niệm hoặc bài tập.
+
+### 3.4 Chứng chỉ κ và vô hiệu hoá có mục tiêu
+
+- `_build_admissibility_certificate` ghi các thành phần sau:
+  - các chiều bắt buộc;
+  - phụ thuộc (`learner:{id}:profile`, `kg:tracecag:main`, `evidence:retrieval:{scope}`, `source:retrieval:{scope}`, `policy:tracecag:generation`);
+  - slot vá được phép;
+  - `evidence_hash`, `source_version`, `freshness_class`. Ở prod các giá trị này lấy từ `retrieval_meta`, nên đã có giá trị; P8 của audit đã sửa.
+- **Ghi nhận nhưng chưa ép:** cổng chạy *trước* truy hồi, nên phía request không có `evidence_hash` để so. Bằng chứng chỉ được kiểm qua phiên bản phụ thuộc và tuổi (`unverified_evidence_age` khi tuổi > ⅓ TTL).
+- **Phiên bản hồ sơ.** Phụ thuộc hồ sơ dùng `prompt_profile_version` (hash của level, ngôn ngữ mẹ đẻ, mục tiêu, sở thích, tóm tắt, lỗi hàng đầu), **không** dùng epoch. Epoch tăng sau mỗi quan sát, nên nếu dùng epoch thì cache sẽ bị khoá liên tục (P3). `publish_dependency_version` loại đúng các mục phụ thuộc.
+- **Phạm vi bằng chứng theo người học:** `_evidence_scope` = `hash(user:policy:query)`. Trước đây hai người học dùng chung một token bằng chứng (P4).
+- **Hạn chế còn lại:** sổ token nằm trong bộ nhớ tiến trình. Sau mỗi lần deploy hoặc khởi động lại, mục L0 còn trong Redis bị từ chối (`dependency_token_unavailable`) cho tới khi token được quan sát lại. Hệ quả là tốn thêm, không sai nội dung. ai-service chạy 1 worker.
+
+### 3.5 Vá
+
+Vá không viết lại nội dung. Slot `wording` của prod chỉ chấp nhận khi hai câu có cùng tập từ sau khi bỏ từ lịch sự ("please", "hi", …). Slot `concepts` và `query` chỉ có trên benchmark. Hậu điều kiện: hash phần sự kiện và hash nguồn phải trùng với chứng chỉ; không trùng thì `full`.
+
+### 3.6 Truy hồi của đường chat
+
+```
+s = 0,5 · 1/(1 + độ_sâu) + 0,3 · cos(MiniLM) + 0,2 · exp(−0,01 · Δlượt)
+```
+
+Hai lỗi đã biết, chưa sửa vì nằm ngoài phạm vi đợt này:
+- `depth` của KG bị rơi trước bước fusion, nên luôn bằng 1 (D08).
+- `Δlượt` là số lượt trong phiên, không phải tuổi của item (D09).
+
+Sau fusion là online pairwise ranker (chỉ nằm trong RAM, D13), rồi overlay người học:
+
+```
+0,50 · rel + 0,25 · (1 − mastery) + 0,15 · forget + 0,10 · error − 0,20 · (1 − prereq)
+```
+
+Mục chưa có trạng thái dùng prior 0,5.
 
 ### 3.7 Mô hình sinh
 
@@ -253,7 +274,7 @@ chỉ chèn `"none"` khi caller **không** tự đặt.
 
 ### 3.8 Cache trong thực tế: kiểm chứng 2026-10-18
 
-Không có "nạp trước KV cache" nào trong ai-service (không có `kv_cache`, `past_key_values`, `prefix_cache`; `cached_tokens` của nhà cung cấp bằng 0).
+Không có "nạp trước KV của kho tri thức" nào trong ai-service. Có `api/services/llama_kv_service.py` sau cờ `TRACECAG_ENABLE_LOCAL_LLAMA_KV` (mặc định tắt), nhưng nó chỉ ghim system prompt của mô hình cục bộ, nên vẫn không phải CAG. `cached_tokens` của nhà cung cấp bằng 0 trong các run.
 Cache của TRACE-CAG là **cache câu trả lời**: lượt đầu sinh và ghi, lượt sau mới trúng. Nhánh `cag_longcontext` là CAG theo nghĩa nhét cả danh sách
 50 đoạn vào ngữ cảnh, không phải nạp KV. **Mọi nhánh F1 ở §4 đều tắt cache** (`cache_policy="off"`), nên số F1 không dính cache.
 
@@ -541,7 +562,7 @@ khoảng 0,03; số báo cáo là n=500.
 lần gọi). CI loại 0 ở n=500 nên đạt tiêu chí đặt trước; hiệu nhỏ (gần mức MDE 0,059 của n=500) và **NOT attributable** (khác nhiều field). So với `ours` nguyên công thức: +0,181
 [+0,137; +0,225], token 0,95×.
 
-### 4.13 So với hai baseline chính cùng chính sách đọc (2026-11-04, CHƯA qua `gold-readiness-gate`)
+### 4.13 So với hai baseline chính cùng chính sách đọc (2026-11-04; đã qua `gold-readiness-gate`)
 
 Cùng reader, cùng mẫu lồng nhau seed 42, ΔF1 ghép cặp bootstrap, bỏ câu lỗi ở một trong hai vế. Chi phí tính mọi lần gọi; HippoRAG gồm một lần gọi nhận diện fact khi truy hồi (≈3.100 token, đo trên 499 câu). CI lấy từ `reporting/paired.py`; thứ tự câu đổi thì cận CI lệch ±0,001 (nhiễu Monte Carlo).
 
@@ -1005,7 +1026,7 @@ Nguyên nhân gốc đứng đầu `R` vì chúng vào bằng chứng ở độ 
 | B11 | lập bảng | Haiku | B10 | 0 |
 | **GB6** | rà số cuối, cập nhật tài liệu này, `RUN_INDEX.md` | Opus | B11 | 0 |
 
-**Trạng thái triển khai (2026-11-07; cập nhật khi có số).** B1–B5 xong. Mã: `benchmark/tracecag_bench/{protocols,metrics,reporting}/diag_bridge.py`, lệnh `python -m benchmark.tracecag_bench.cli diag-bridge` (`--probe 30`, `--dry-run`, `--replay-only`, `--fresh`), kho chẩn đoán khoá theo (id câu, reader, sha256 lời nhắc đã dựng; dòng cũ không có sha **không** được dùng lại, kho trống là bình thường). Hàm cổng `kg-bridge-gate` là hàm thuần (`reporting/diag_bridge.py: arm_conditions / passes / select_bridge / evaluate_gate`), có test từng điều kiện tại biên (53 test trong `benchmark/tests/test_diag_bridge.py`). Manifest có hai đơn vị `kg-diag-bridge-probe30` (≈0,07M, nhân đôi) và `kg-diag-bridge-dev` (≈1,52M, nhân đôi; `needs` đơn vị thăm dò), cả hai `optional`, `evidence_role: exploratory`, `group: kg`, ngoài `HEADLINE_UNITS` của gold; đơn vị lặp `kg-offline` (0 token, 00:20 UTC) ở `config.recurring`. Tập kết quả `kg` (chỉ hình: `kg_bridge_rc_recall`, `kg_bridge_clean_rc`). **Chưa có số nào của cầu nối trên dev**: chưa chạy 30 câu, chưa chạy 500 + 200; cổng chưa đọc. Ước lượng token trong bảng trên vẫn là ước lượng từ mã (chạy khô dùng bộ đếm ký tự/4 của `FakeGroq`, không phải số của nhà cung cấp: lời nhắc đóng thêm ≈78 token vào theo cách đếm đó, không phải ≈110); sẽ hiệu chỉnh bằng đơn vị 30 câu. Lưu ý đọc tài liệu: cổng đặt trước của cầu nối nằm ở §5.7.8 (không phải §5.7.9, vốn nói về quan sát người học gán cho khái niệm chủ đề). Sau khi mã và manifest đổi, `gold-readiness-gate` chạy lại sẽ không còn khớp bản đóng băng (hash triển khai và manifest); các đơn vị gold đã `done` nên không bị chạy lại.
+**Trạng thái triển khai (2026-11-07; cập nhật khi có số).** B1–B5 xong. Mã: `benchmark/tracecag_bench/{protocols,metrics,reporting}/diag_bridge.py`, lệnh `python -m benchmark.tracecag_bench.cli diag-bridge` (`--probe 30`, `--dry-run`, `--replay-only`, `--fresh`), kho chẩn đoán khoá theo (id câu, reader, sha256 lời nhắc đã dựng; dòng cũ không có sha **không** được dùng lại, kho trống là bình thường). Hàm cổng `kg-bridge-gate` là hàm thuần (`reporting/diag_bridge.py: arm_conditions / passes / select_bridge / evaluate_gate`), có test từng điều kiện tại biên (53 test trong `benchmark/tests/test_diag_bridge.py`). Manifest có hai đơn vị `kg-diag-bridge-probe30` (≈0,07M, nhân đôi) và `kg-diag-bridge-dev` (≈1,52M, nhân đôi; `needs` đơn vị thăm dò), cả hai `optional`, `evidence_role: exploratory`, `group: kg`, ngoài `HEADLINE_UNITS` của gold; đơn vị lặp `kg-offline` (0 token, 00:20 UTC) ở `config.recurring`. Tập kết quả `kg` (chỉ hình: `kg_bridge_rc_recall`, `kg_bridge_clean_rc`). **Kết quả trên dev (đơn vị `kg-diag-bridge-dev`, chạy xong 2026-11-07; cổng `kg-bridge-gate` PASS, chọn `closed`):** `diag_closed_map` có recall nguyên nhân gốc 0,332 [0,295; 0,369] (n=501), precision 0,649 [0,598; 0,698] (n=315), câu sạch bị gán nguyên nhân 7,5% [4,6; 12,0] (n=200), nhãn hợp lệ 100%, lỗi 0,6%; hơn `diag_v1_map` +0,331 [+0,294; +0,368] về recall; chặn sửa lỗi không giảm (+0,003 [−0,015; +0,021], p=0,76). `diag_v1_map` trượt điều kiện recall; `diag_v1_linker` là nhánh thăm dò. Báo cáo: `reports/campaign/reports/kg-diag-bridge-dev.json`. Bật trên production ngày 2026-11-30 (§1.5). Ước lượng token trong bảng trên vẫn là ước lượng từ mã (chạy khô dùng bộ đếm ký tự/4 của `FakeGroq`, không phải số của nhà cung cấp: lời nhắc đóng thêm ≈78 token vào theo cách đếm đó, không phải ≈110); sẽ hiệu chỉnh bằng đơn vị 30 câu. Lưu ý đọc tài liệu: cổng đặt trước của cầu nối nằm ở §5.7.8 (không phải §5.7.9, vốn nói về quan sát người học gán cho khái niệm chủ đề). Sau khi mã và manifest đổi, `gold-readiness-gate` chạy lại sẽ không còn khớp bản đóng băng (hash triển khai và manifest); các đơn vị gold đã `done` nên không bị chạy lại.
 
 **Lịch chạy KG và chỉ số chứng minh hiệu quả (2026-11-07; ghi trước khi có số).** Chuỗi đơn vị trong manifest, tất cả `optional`, `exploratory`, nhóm `kg`, ngoài gold: `kg-diag-bridge-probe30` → `kg-diag-bridge-dev` → `kg-bridge-gate` (0 token, đọc báo cáo bằng `benchmark/kg_bridge_gate.py`) → `kg-tutor-off-n500` → `kg-tutor-dense-n500` → `kg-tutor-on-n500` (kèm kiểm A/A 30 câu, §5.7.6) → `kg-tutor-overlay-n500` → `kg-tutor-traversal-n500` → `kg-tutor-traversal-b-n100` (người học ngược, 100 câu đầu), cộng `kg-tutor-clean-n100` (100 câu sạch dev trên `tutor_kg_off` và `tutor_kg_on`, đo báo động nhầm). Mỗi nhánh tutor là một đơn vị riêng để vừa ngân sách ngày; chúng chạy trên **dev** (§5.7.8, "Tầng 2 đổi gì") và dùng chung kho chẩn đoán với đơn vị chẩn đoán, nên câu đã chẩn đoán bằng lời nhắc v1 được phát lại (chi phí 0 cho phần chẩn đoán). Ước lượng token (đã nhân đôi theo §4): 0,85M mỗi nhánh 500 câu (0,90M cho `tutor_kg_on` vì có A/A), 0,17M cho `traversal_b`, 0,45M cho đơn vị câu sạch, tổng 4,92M cho chuỗi tutor (kế hoạch gốc 2,15M + 0,85M + 1,87M = 4,87M), cộng 0,07M + 1,52M cho phần chẩn đoán; chưa hiệu chỉnh bằng số đo.
 
@@ -1304,6 +1325,8 @@ Mô tả ngoài họ: `text_only` 98,8% ở cả hai nhánh (80 câu), từ ch�
 | shortlist sâu 100 / 200 | không tăng | cross-encoder là nút thắt, không phải shortlist |
 | ngân sách suy luận 640 | F1 +0,0001, p=0,999; 56 lỗi OTPM | fallback là triệu chứng câu khó, không phải nguyên nhân |
 | nới hợp đồng cầu nối | sẽ đổi 2 đoạn đúng lấy 19 đoạn sai | hợp đồng đang lọc đúng |
+| câu trả lời chat làm đơn vị tái dùng chính (L1 trên câu hỏi) | prod: người thật lặp ≈2% câu (1/53), L1 reuse không thể trúng (§3.3) | RQ1(a) dưới ngưỡng 20%; giữ L0 vì rẻ, L1 chỉ còn shadow để đo (2026-11-30) |
+| cache giải thích bài tập theo (bài, đáp án sai) | prod: cận trên 8/46 ≈17%, n=14 người | dưới ngưỡng 20%, mẫu nhỏ; đo lại khi đủ dữ liệu, chưa xây (2026-11-30) |
 | ưu tiên đoạn có tiêu đề khớp đúng thực thể cầu nối; bỏ rerank ở bước cầu nối; k=1 *(phát lại offline, 481 câu, 0 token)* | đoạn đúng/câu 0,360 → 0,358 / 0,310 / 0,299; độ phủ đủ bằng chứng 49,3% → 49,1% / 47,0% / 45,1% | bước chọn đoạn đã gần tối ưu với thực thể LLM trích ra; điểm yếu nằm ở thực thể và ở số vòng (câu thiếu ≥2 đoạn: sửa đủ 0/128) |
 | bỏ qua lần gọi suy luận khi câu hỏi dài *(offline, `final-n500`)* | dự báo cú pháp chỉ đúng ~0,6; tiết kiệm 13,5% token nhưng mất suy luận ở 40% câu bị bỏ | xem §7, mục "Cắt cụt suy luận" |
 | E2G (bằng chứng → đáp án) | EM 46,9% → 39,1% (Run 23, n=64) | ép chuỗi suy luận sai |
@@ -1504,3 +1527,19 @@ Luôn xem `retrieved_count` trước khi tin một chỉ số @10: cửa sổ 5 
 | admissibility certificate | chứng chỉ khả nhận | danh sách phụ thuộc cho phép tái dùng (§3.4) |
 | profile epoch | kỷ nguyên hồ sơ | số tăng mỗi khi hồ sơ học viên đổi |
 | state drift | trôi trạng thái | trạng thái đổi làm câu trả lời cũ hết hiệu lực |
+
+---
+
+## 10. Đồng bộ còn phải làm (ghi 2026-11-30)
+
+Các nơi sau còn nội dung trước đợt viết lại này. Chưa sửa vì là bản thảo bài và luận văn, ngoài phạm vi đợt này:
+
+- `pdf/TRACE-CAG.tex`:
+  - §2 cần câu hỏi nghiên cứu RQ1–RQ4 và số đo nền production (§1.3);
+  - trích dẫn [2] cần bổ sung venue WWW Companion '25 và DOI 10.1145/3701716.3715490;
+  - phần L1 ghi rõ là [bench], và nêu lý do không trúng ở prod (§3.3).
+- `docs/technical-report/chapters/08-tracecag.tex`: còn số HotpotQA n=64 và tỉ lệ trúng cache 48,4%, là số trước bộ công bằng.
+- `docs/thesis/work/draft/ch7_b.md`: L23 so với RAG top-5 0,221 và LC-50 0,217, là nhánh được trả "unknown". Phải dùng nhánh cùng chính sách (§4.13).
+- `TONG_KET_BENCHMARK.md` §2.2: còn coi cache là đóng góp chính.
+- Hình `tracecag_1_luong_xu_ly.png`: vẫn vẽ `input_node` "chuẩn hoá câu hỏi" và `vietnamese_node` "câu hỏi tiếng Việt" (D24). Hình đúng là `audit_2` / `audit_6`.
+

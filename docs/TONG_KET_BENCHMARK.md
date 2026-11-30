@@ -66,14 +66,16 @@ Các thí nghiệm nhỏ khác (cùng 200 câu, so trong cùng một lần chạ
 Không thể kết luận "ta thắng HippoRAG 2": reader khác, ta đọc nhiều đoạn hơn, và mẫu nhỏ. Mốc 0,7 chỉ từng đạt ở thiết lập *đọc hiểu có reader được huấn
 luyện* (Beam Retrieval 69,2), không phải thiết lập hỏi đáp trên cả kho văn bản.
 
-### 2.2 Phần A — cache an toàn (phần được coi là đóng góp chính)
+### 2.2 Phần A — cache an toàn
+
+> **Cập nhật 2026-11-30** (`TRACE_CAG.md` §1.0, §1.3): cache câu trả lời **không còn** là đóng góp chính. Trên production, người dùng thật chỉ lặp ≈2% câu hỏi (1/53), và L1 reuse không thể trúng (§3.3). Bài toán được phát biểu lại thành tái dùng có chứng nhận **các artifact học tập**, với mức hạt chọn bằng dữ liệu lặp thật (RQ1). Các số dưới đây vẫn đúng, nhưng chỉ cho đường benchmark [bench].
 
 | Kiểm tra | Kết quả |
 |---|---|
 | Cache nạp ở lượt đầu, trúng ở lượt hai (40 câu) | Lượt 1 trúng 0/40; lượt 2 trúng 12/40 (30%), **đáp án giống hệt 40/40** |
 | Trúng nhầm giữa các câu khác nhau | 0 trường hợp |
 | Vì sao chỉ 30% trúng | 27/28 câu trượt có đáp án là "unknown", và cổng chất lượng cố ý không tái dùng |
-| Preload KV cache | **Không tồn tại** trong code, và không phải mục tiêu: TRACE-CAG không phát triển từ cơ chế CAG. "Cache" trong tên = cache câu trả lời; nhánh baseline `cag_longcontext` = nhét 50 đoạn đã truy hồi vào ngữ cảnh (không phải CAG) |
+| Preload KV của kho tri thức | **Không tồn tại** trong code (`llama_kv_service.py`, mặc định tắt, chỉ ghim system prompt cục bộ), và không phải mục tiêu: TRACE-CAG không phát triển từ cơ chế CAG. "Cache" trong tên = cache câu trả lời; nhánh baseline `cag_longcontext` = nhét 50 đoạn đã truy hồi vào ngữ cảnh (không phải CAG) |
 | Checklist bài báo (101 mục) | **24 mục đã tick**; thiếu 9/11 baseline cache, thống kê Holm/McNemar/cluster bootstrap, 5/12 họ drift, nhãn chưa được duyệt |
 | Bộ dữ liệu drift | 20 cụm / 123 biến thể ở tập test, bị gắn `exploratory` |
 

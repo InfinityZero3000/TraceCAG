@@ -286,9 +286,229 @@ def figure_lineage() -> Path:
     return save(fig, "audit_5_rag_cag_tracecag.png")
 
 
+# ---------------------------------------------------------------------------
+# Overview figures: blue = retrieval / generation / app cache, teal = knowledge
+# graph, orange = TRACE-CAG decision. The decision edges follow edges.py: L0 and
+# L1 (reuse or patch) end the graph with 0 LLM calls; only L2 rebuilds.
+# ---------------------------------------------------------------------------
+BLUE, TEAL, ORANGE = "#1D4ED8", "#0F766E", "#EA580C"
+STYLE.update({
+    "blue": ("#FFFFFF", BLUE),
+    "teal": ("#FFFFFF", TEAL),
+    "trace": ("#FFF7ED", ORANGE),
+})
+
+
+def badge(ax, x, y, label, color, r=0.2):
+    ax.add_patch(plt.Circle((x, y), r, facecolor=color, edgecolor="white", linewidth=1.2, zorder=5))
+    ax.text(x, y, label, ha="center", va="center", fontsize=9.5 if r < 0.25 else 11.5,
+            fontweight="bold", color="white", zorder=6)
+
+
+def step(ax, x, y, w, h, n, title, body="", kind="blue", body_size=8.4, title_size=10.5, dashed=False):
+    b = box(ax, x, y, w, h, title, body, kind, dashed=dashed, title_size=title_size, body_size=body_size)
+    badge(ax, x + 0.26, y + h - 0.26, str(n), STYLE[kind][1])
+    return b
+
+
+def zone(ax, x, y, w, h, n, head, color=BLUE):
+    ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0.02,rounding_size=0.15",
+                                facecolor="#F8FAFF", edgecolor=color, linewidth=1.2, alpha=1, zorder=0))
+    badge(ax, x + 0.38, y + h - 0.38, str(n), color, r=0.27)
+    ax.text(x + 0.8, y + h - 0.38, head, ha="left", va="center", fontsize=13, fontweight="bold", color=color)
+
+
+def path(ax, pts, color, dashed=False, label="", label_at=None):
+    style = (0, (4, 3)) if dashed else "solid"
+    xs, ys = zip(*pts[:-1])
+    ax.plot(xs, ys, color=color, linewidth=1.6, linestyle=style, zorder=1, solid_capstyle="round")
+    arrow(ax, pts[-2], pts[-1], color=color, dashed=dashed)
+    if label and label_at:
+        ax.text(*label_at, label, ha="center", va="center", fontsize=8.8, fontweight="bold", color=color,
+                zorder=4, bbox=dict(boxstyle="round,pad=0.18", facecolor="white", edgecolor="none"))
+
+
+def color_legend(ax, x, y, items, w=4.3):
+    h = 0.5 + 0.42 * len(items)
+    ax.add_patch(FancyBboxPatch((x, y - h), w, h, boxstyle="round,pad=0.02,rounding_size=0.1",
+                                facecolor="white", edgecolor=BLUE, linewidth=1.1, linestyle=(0, (4, 3)), zorder=2))
+    ax.text(x + w / 2, y - 0.28, "CHÚ THÍCH", ha="center", va="center", fontsize=10, fontweight="bold",
+            color=TEAL, zorder=3)
+    for i, (color, label) in enumerate(items):
+        yy = y - 0.7 - i * 0.42
+        ax.add_patch(FancyBboxPatch((x + 0.25, yy - 0.1), 0.5, 0.2, boxstyle="round,pad=0.01,rounding_size=0.05",
+                                    facecolor=color, edgecolor=color, zorder=3))
+        ax.text(x + 0.95, yy, label, fontsize=9.2, color=TEXT, va="center", zorder=3)
+
+
+def branch(ax, x, y, w, h, letter, title, body):
+    b = box(ax, x, y, w, h, "", kind="trace")
+    badge(ax, x + 0.34, y + h / 2, letter, ORANGE, r=0.25)
+    ax.text(x + 0.72, y + h - 0.27, title, ha="left", va="center", fontsize=10.8, fontweight="bold",
+            color=ORANGE, zorder=3)
+    ax.text(x + 0.72, y + h - 0.55, body, ha="left", va="top", fontsize=8.6, color=TEXT, zorder=3, linespacing=1.2)
+    return b
+
+
+def card(ax, x, y, w, h, n, title, body, kind="blue"):
+    b = box(ax, x, y, w, h, "", kind=kind)
+    badge(ax, x + 0.27, y + h - 0.27, str(n), STYLE[kind][1])
+    small = h < 2.0
+    ax.text(x + w / 2, y + h - (0.62 if small else 0.85), title, ha="center", va="center", fontsize=10.3, fontweight="bold",
+            color=TEXT, zorder=3, linespacing=1.15)
+    if body:
+        body_y = y + h - 1.6 if h > 3.0 else y + (0.36 if small else 0.45)
+        ax.text(x + w / 2, body_y, body, ha="center", va="center", fontsize=8.3, color=MUTED, zorder=3,
+                linespacing=1.15)
+    return b
+
+
+def figure_overview() -> Path:
+    W, H = 20.4, 12.4
+    fig, ax = canvas(W, H, "TRACE-CAG tổng quát: chuẩn bị tri thức và định tuyến câu trả lời",
+                     "offline dựng đồ thị và chỉ mục một lần; online cổng RAPID chọn L0 / L1 / L2 cho từng lượt hỏi")
+
+    zone(ax, 0.25, 6.45, 19.9, 4.75, 1, "Giai đoạn offline — chuẩn bị tri thức")
+    w, gap, y, h = 2.15, 0.3, 8.3, 2.05
+    specs = [
+        ("Tài liệu nguồn", "giáo trình, ngữ pháp,\ntừ điển mở", "blue"),
+        ("Làm sạch và\nchia đoạn", "chuẩn hoá, tách\nđoạn có nguồn", "blue"),
+        ("Chuẩn bị dữ liệu\nkhái niệm", "CEFR, nhãn kỹ năng,\nví dụ", "teal"),
+        ("Khái niệm và\nquan hệ", "tiên quyết, liên quan,\nlỗi thường gặp", "teal"),
+        ("Đồ thị tri thức\n(Kuzu)", "18.320 khái niệm\n55.506 cạnh", "teal"),
+        ("Chỉ mục đồ thị", "seed TF-IDF,\nbest-first 2 hop", "teal"),
+        ("Chỉ mục văn bản\n/ BM25", "inverted index,\nboost theo CEFR", "blue"),
+        ("Chỉ mục vector\n/ Dense", "MiniLM 384 chiều,\nchuẩn hoá", "blue"),
+    ]
+    off = []
+    for i, (title, body, kind) in enumerate(specs):
+        b = card(ax, 0.55 + i * (w + gap), y, w, h, i + 1, title, body, kind)
+        off.append(b)
+        if i:
+            arrow(ax, R(off[i - 1]), L(b), color=BLUE)
+
+    note = box(ax, 6.4, 6.75, 7.0, 0.95, "TRACE-CAG lưu câu trả lời, bằng chứng và chứng chỉ\nở tầng ứng dụng "
+               "(Redis), kèm chỉ mục phụ thuộc ngược", kind="trace", dashed=True, title_size=10)
+    ax.texts[-1].set_color(ORANGE)
+    for b in (off[2], off[5], off[6]):
+        bx = b[0] + b[2] / 2
+        side = note[0] if bx < note[0] + note[2] / 2 else note[0] + note[2]
+        path(ax, [(side, note[1] + note[3] / 2), (bx, note[1] + note[3] / 2), (bx, b[1])], ORANGE, dashed=True)
+    for b in (off[3], off[4]):
+        bx = b[0] + b[2] / 2
+        ax.plot([bx, bx], [b[1], note[1] + note[3]], color=TEAL, linewidth=1.4, linestyle=(0, (2, 2)), zorder=1)
+
+    zone(ax, 0.25, 0.15, 19.9, 6.05, 2, "Giai đoạn online — định tuyến và trả lời")
+    y2, h2, w2 = 2.85, 2.3, 2.05
+    q = card(ax, 0.55, y2, w2, h2, 1, "Truy vấn\nngười dùng", "Flutter / Web,\nchữ hoặc giọng nói")
+    norm = card(ax, 2.95, y2, w2, h2, 2, "Chuẩn hoá\nvà tạo khoá", "MD5(HMAC user ‖\ncâu ‖ level) + epoch")
+    intent = card(ax, 5.35, y2, w2, h2, 3, "Ý định, khái\nniệm và hồ sơ", "profile, lịch sử,\nepoch người học")
+    gate = card(ax, 7.75, y2, w2, h2, 4, "Cổng RAPID\nL0 → PCC →\nSCAR-L1", "cache_gate_node")
+    for a, b in ((q, norm), (norm, intent), (intent, gate)):
+        arrow(ax, R(a), L(b), color=BLUE)
+
+    bx, bw = 10.45, 4.55
+    a_ = branch(ax, bx, 4.55, bw, 0.95, "A", "L0 — Khớp chính xác", "Trả câu trả lời đã lưu · 0 lời gọi LLM")
+    b_ = branch(ax, bx, 3.2, bw, 1.15, "B", "L1 — Tái dùng hoặc vá",
+                "Kiểm trạng thái, ρ và phụ thuộc\nVá theo slot · 0 lời gọi LLM")
+    c_ = branch(ax, bx, 1.95, bw, 0.95, "C", "L2 — Dựng lại từ bằng chứng", "Truy hồi bằng chứng rồi sinh câu trả lời")
+
+    gx = gate[0] + gate[2] + 0.28
+    gy = gate[1] + gate[3] / 2
+    ax.plot([gate[0] + gate[2], gx], [gy, gy], color=BLUE, linewidth=1.6, zorder=1)
+    for br in (a_, b_, c_):
+        path(ax, [(gx, gy), (gx, br[1] + br[3] / 2), (br[0], br[1] + br[3] / 2)], BLUE)
+
+    gen = card(ax, 15.45, 0.55, 2.3, 2.0, 5, "Truy hồi + LLM", "KG ∥ BM25 ∥ dense → top 2–9\nqwen3.8-27b · ghi cache")
+    ans = card(ax, 18.0, 2.85, 1.9, 2.65, 6, "Câu trả lời", "SSE: chữa lỗi,\nđiểm, gợi ý")
+    cy = c_[1] + c_[3] / 2
+    path(ax, [R(c_), (15.2, cy), (15.2, gen[1] + 1.0), (gen[0], gen[1] + 1.0)], BLUE)
+    path(ax, [R(gen), (ans[0] + ans[2] / 2, gen[1] + 1.0), B(ans)], BLUE)
+    path(ax, [R(a_), (ans[0] + ans[2] / 2, a_[1] + a_[3] / 2), T(ans)], BLUE)
+    arrow(ax, R(b_), (ans[0], b_[1] + b_[3] / 2), color=BLUE)
+
+    path(ax, [B(off[7]), (off[7][0] + off[7][2] / 2, 6.05), (17.1, 6.05), (17.1, gen[1] + gen[3])], BLUE)
+    path(ax, [B(off[6]), (off[6][0] + off[6][2] / 2, 5.8), (16.3, 5.8), (16.3, gen[1] + gen[3])], BLUE, dashed=True)
+    path(ax, [B(note), (note[0] + note[2] / 2, 5.95), (gate[0] + gate[2] / 2, 5.95), T(gate)], TEAL, dashed=True)
+
+    kg = box(ax, 5.2, 0.5, 3.6, 1.05, "Mở rộng KG và chẩn đoán", "kg_expand ∥ diagnose ∥ JIT", kind="teal",
+             dashed=True, title_size=10, body_size=8.4)
+    path(ax, [B(intent), (intent[0] + intent[2] / 2, kg[1] + kg[3])], TEAL, dashed=True)
+    path(ax, [R(kg), (9.85, kg[1] + kg[3] / 2), (9.85, c_[1] + 0.25), (c_[0], c_[1] + 0.25)], TEAL, dashed=True)
+    ax.text(9.72, 1.3, "chỉ nhánh C", fontsize=8.4, color=TEAL, va="center", ha="right")
+
+    color_legend(ax, 0.55, 1.95, [(BLUE, "Truy hồi, sinh và cache ứng dụng"), (TEAL, "Đồ thị tri thức"),
+                                    (ORANGE, "Nhánh quyết định TRACE-CAG")], w=4.4)
+    return save(fig, "audit_6_tracecag_overview.png")
+
+
+def figure_core() -> Path:
+    W, H = 17.6, 10.4
+    fig, ax = canvas(W, H, "TRACE-CAG thuần: cổng chứng nhận quyết định tái dùng hay dựng lại",
+                     "cache_gate_node → edges.route_after_cache · reuse / patch kết thúc graph, chỉ full mới truy hồi và gọi LLM")
+
+    q = card(ax, 0.4, 6.9, 2.6, 1.45, 1, "Lượt hỏi", "câu · level · hồ sơ · epoch")
+    key = card(ax, 0.4, 4.9, 2.6, 1.45, 2, "Khoá L0", "MD5(HMAC user ‖ câu ‖ level)")
+    pre = card(ax, 0.4, 2.9, 2.6, 1.45, 3, "Điều kiện", "có user scope, đọc được epoch")
+    arrow(ax, B(q), T(key), color=BLUE)
+    arrow(ax, B(key), T(pre), color=BLUE)
+
+    store = box(ax, 0.4, 0.45, 2.6, 1.85, "Cache ứng dụng", "Redis: câu trả lời,\nbucket L1, chứng chỉ κ,\nchỉ mục phụ thuộc ngược",
+                kind="store", title_size=10, body_size=8.2)
+
+    gate = box(ax, 3.7, 2.9, 3.3, 5.45, "", kind="trace")
+    badge(ax, gate[0] + 0.27, gate[1] + gate[3] - 0.27, "4", ORANGE)
+    ax.text(gate[0] + gate[2] / 2, gate[1] + gate[3] - 0.32, "Cổng RAPID", ha="center", va="center",
+            fontsize=12, fontweight="bold", color=TEXT, zorder=3)
+    for i, (head, body) in enumerate((("L0", "khớp chính xác khoá"),
+                                       ("PCC", "điều kiện cứng: level,\nepoch, phụ thuộc còn hạn"),
+                                       ("ρ", "rủi ro tái dùng\ndưới ngưỡng"),
+                                       ("SCAR-L1", "bucket khái niệm,\nreuse hoặc vá slot"))):
+        yy = 7.4 - i * 1.15
+        ax.text(gate[0] + 0.25, yy, head, fontsize=10.5, fontweight="bold", color=ORANGE, va="top", zorder=3)
+        ax.text(gate[0] + 1.3, yy, body, fontsize=8.6, color=TEXT, va="top", zorder=3, linespacing=1.15)
+    path(ax, [R(pre), L(gate, -1.6)], BLUE)
+    path(ax, [(store[0] + store[2], store[1] + store[3] / 2), (gate[0] + gate[2] / 2, store[1] + store[3] / 2),
+              B(gate)], GREY, dashed=True, label="đọc ứng viên + κ", label_at=(5.0, store[1] + store[3] / 2))
+
+    bx, bw = 8.0, 4.6
+    a_ = branch(ax, bx, 7.2, bw, 1.15, "A", "L0 — Khớp chính xác", "Trả câu đã lưu · 0 lời gọi LLM")
+    b_ = branch(ax, bx, 5.2, bw, 1.55, "B", "L1 — Tái dùng hoặc vá",
+                "PCC + ρ đạt, phụ thuộc chưa đổi\nVá theo slot có hậu điều kiện\n0 lời gọi LLM")
+    c_ = branch(ax, bx, 2.9, bw, 1.85, "C", "L2 — Dựng lại (full)",
+                "trượt L0, L1 bị từ chối\nhoặc snapshot đã đổi\n→ đường RAG bên dưới")
+    gx = gate[0] + gate[2] + 0.3
+    gy = gate[1] + gate[3] / 2
+    ax.plot([gate[0] + gate[2], gx], [gy, gy], color=ORANGE, linewidth=1.6, zorder=1)
+    path(ax, [(gx, gy), (gx, a_[1] + a_[3] / 2), L(a_)], GREEN, label="trúng", label_at=(gx, 6.95))
+    path(ax, [(gx, gy), (gx, b_[1] + b_[3] / 2), L(b_)], GREEN)
+    path(ax, [(gx, gy), (gx, c_[1] + c_[3] / 2), L(c_)], RED, label="process", label_at=(gx, 4.3))
+
+    rx = 13.3
+    ret = card(ax, bx, 0.45, 2.15, 1.85, 5, "Truy hồi", "KG ∥ dense ∥ L2\n→ fusion → overlay")
+    gen = card(ax, bx + 2.45, 0.45, 2.15, 1.85, 6, "Sinh + ghi", "LLM, rồi ghi câu\n+ chứng chỉ κ", kind="llm")
+    arrow(ax, (ret[0] + ret[2] / 2, c_[1]), T(ret), color=RED)
+    arrow(ax, R(ret), L(gen), color=BLUE)
+    path(ax, [B(gen), (gen[0] + gen[2] / 2, 0.22), (store[0] + store[2] / 2, 0.22), B(store)], GREY, dashed=True,
+         label="ghi cache + phụ thuộc", label_at=(5.2, 0.22))
+
+    ans = card(ax, rx, 4.75, 3.9, 3.6, 7, "Câu trả lời", "SSE: chữa lỗi, điểm, gợi ý\ncache_hit = true ở A, B",
+               kind="reuse")
+    arrow(ax, R(a_), (rx, a_[1] + a_[3] / 2), color=GREEN)
+    arrow(ax, R(b_), (rx, b_[1] + b_[3] / 2), color=GREEN)
+    path(ax, [R(gen), (12.95, gen[1] + gen[3] / 2), (12.95, 5.1), (rx, 5.1)], BLUE)
+
+    color_legend(ax, rx, 4.35, [(BLUE, "Truy hồi, sinh"), (GREEN, "Tái dùng an toàn"), (RED, "Dựng lại"),
+                                (ORANGE, "Quyết định TRACE-CAG")], w=3.9)
+    inv = box(ax, rx, 0.45, 3.9, 1.3, "Vô hiệu hoá", "epoch tăng hoặc bằng chứng đổi\n→ phụ thuộc ngược gạch mục cũ",
+              kind="trace", dashed=True, title_size=10, body_size=8.4)
+    ax.texts[-2].set_color(ORANGE)
+    return save(fig, "audit_7_tracecag_core.png")
+
 if __name__ == "__main__":
     OUT.mkdir(exist_ok=True)
-    for make in (figure_end_to_end, figure_graph_io, figure_retrieval_vectors, figure_cache_reality, figure_lineage):
+    for make in (figure_end_to_end, figure_graph_io, figure_retrieval_vectors, figure_cache_reality, figure_lineage,
+                 figure_overview, figure_core):
         p = make()
         assert p.exists() and p.stat().st_size > 20_000, f"{p.name} was not rendered"
         print(f"wrote {p.name} ({p.stat().st_size // 1024} KB)")
