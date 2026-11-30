@@ -82,10 +82,11 @@ Bài học ─ trả lời ────┤──► quan sát (khái niệm, đ�
 - **Lịch ôn** theo FSRS: khái niệm nào sắp bị quên thì được ưu tiên.
 - **Chỉ những gì chấm được mới thành bằng chứng.** Câu viết tự do, hoặc khái niệm chỉ do đoán, không được ghi.
 
-**Trạng thái (2026-11-30):** cá nhân hoá đã bật nhưng tới hôm nay chưa có tác dụng, vì hai lỗi nối dưới đây. Cả hai đã được sửa trong ngày; tác dụng thật cần đo lại sau khi có lượt chat mới.
+**Trạng thái (2026-11-30):** cá nhân hoá đã bật nhưng tới hôm nay chưa có tác dụng, vì các lỗi nối dưới đây. Tất cả đã được sửa trong ngày và đã kiểm trên production: một lượt chat có lỗi giờ ghi được khái niệm ngữ pháp, và lượt sau đọc lại được mức nắm vững của khái niệm đó.
 
 1. Chat và bài học gọi cùng một khái niệm bằng hai tên khác nhau, như `concept:grammar.past_simple` và `grammar:past_simple`, nên dữ liệu không bao giờ gặp nhau. **Đã sửa (PR #907):** backend quy mọi tên về một dạng.
-2. Chẩn đoán lỗi trong chat chưa ánh xạ được sang khái niệm trong đồ thị. Chế độ ánh xạ `closed` đã qua cổng đánh giá đặt trước (recall 0,33, precision 0,65, chất lượng sửa lỗi không giảm). **Đã bật trên production ngày 2026-11-30.**
+2. Khâu gửi quan sát của chat Lexi bỏ mất các khái niệm đã chẩn đoán, do đọc sai tên trường. **Đã sửa (PR #908).**
+3. Chẩn đoán lỗi trong chat chưa ánh xạ được sang khái niệm trong đồ thị. Chế độ ánh xạ `closed` đã qua cổng đánh giá đặt trước (recall 0,33, precision 0,65, chất lượng sửa lỗi không giảm). **Đã bật trên production ngày 2026-11-30.**
 
 ## 5. Cái gì được đo, đo ở đâu
 
@@ -94,7 +95,7 @@ Bài học ─ trả lời ────┤──► quan sát (khái niệm, đ�
 | Đường dựng lại trả lời đúng tới đâu? | Benchmark MuSiQue, 1.000 câu, n=500 | F1 0,522; hơn RAG chuẩn cùng chính sách +0,133; ngang HippoRAG 2 và LC-50 về F1 với khoảng ⅓ token |
 | Cổng có ngăn dùng lại sai không? | 123 tình huống trạng thái thay đổi, có nhãn | Tỉ lệ nhận sai từ 56/62 xuống 0/62 khi có chứng chỉ |
 | Người dùng thật có lặp lại không? | Production, chỉ đọc, loại tài khoản test | Câu hỏi ≈2%; cặp (bài tập, đáp án sai) ≈17% |
-| Cá nhân hoá có đổi điều người học nhận không? | Production | Chưa có số; lỗi nối ở mục 4 đã sửa ngày 2026-11-30, cần đo lại |
+| Cá nhân hoá có đổi điều người học nhận không? | Production | Vòng dữ liệu đã chạy đầu-cuối (kiểm ngày 2026-11-30). Mức thay đổi thứ hạng và hiệu quả học tập chưa đo |
 
 **Lưu ý khi đọc số:** đường benchmark dùng bộ tìm kiếm mạnh hơn đường chat (thêm BM25, cross-encoder, IRCoT). Vì vậy F1 0,522 là của đường benchmark, không phải chất lượng chat.
 

@@ -96,11 +96,12 @@ Ngưỡng dưới đây chốt **trước** khi xem kết quả của bước sa
 
 | Thành phần | Code | Production | Bằng chứng |
 |---|---|---|---|
+| Ghi khái niệm từ chat Lexi | có | **sửa 2026-11-30 (#908)** | Trước đó spool đọc `diagnosis_root_causes`, nhưng phản hồi đã định dạng gọi nó là `weak_concepts`, nên chat Lexi chưa từng ghi khái niệm nào |
 | L0, khoá `MD5(HMAC(user) ‖ câu ‖ level ‖ context_digest)` | có | **bật** | [bench]; [prod]: tỉ lệ trúng thật ≈ tỉ lệ lặp ≈ 2% |
 | L1 reuse / patch | có | `TRACECAG_L1_MODE=shadow`: tính, **không phục vụ** | [bench]; reuse **không thể trúng** ở prod (§3.3) |
 | Chứng chỉ κ, kiểm lại phụ thuộc, chỉ mục ngược | có | bật cho L0 | [bench] probe; P3/P4 đã sửa (#844, #848) |
 | Overlay xếp lại bằng chứng theo mastery | có | `LEARNER_STATE_MODE=read` | Tới 2026-11-30 đọc 0 dòng. PR #907 (deploy 2026-11-30) nối namespace; kiểm trên prod: 3/3 trạng thái `vocab:*` trả về khi hỏi bằng id KG |
-| Cầu nối chẩn đoán → khái niệm | có | **`KG_DIAGNOSIS_BRIDGE=closed` từ 2026-11-30** | Cổng chọn `closed` (§5.7.8). Số dòng `grammar:*` thật: đo lại bằng `reuse_census` sau khi có lượt chat |
+| Cầu nối chẩn đoán → khái niệm | có | **`KG_DIAGNOSIS_BRIDGE=closed` từ 2026-11-30** | Cổng chọn `closed` (§5.7.8). Kiểm đầu-cuối trên prod (§2.3): một lượt chat → `grammar:*` trong `learner_concept_states` → lượt sau đọc được |
 | Duyệt KG theo mastery | có | `KG_MASTERY_TRAVERSAL` tắt | KG ~90% từ vựng, ít tín hiệu sư phạm (§5.7) |
 | Đường dựng lại BM25/dense/RRF/cross-encoder/IRCoT | có | **chỉ benchmark** | [bench] §4 |
 
@@ -151,13 +152,18 @@ lesson / vocab / game ─► record_concept_observation ┤
  overlay chat (retrieve_node)                          recommendation (lesson concept_ids)
 ```
 
-Ba chỗ hỏng tìm thấy ngày 2026-11-30, và cách xử lý:
+Bốn chỗ hỏng tìm thấy ngày 2026-11-30, và cách xử lý (sau khi sửa, đã kiểm trên prod bằng một tài khoản thật):
+
+- Hai lượt chat có lỗi ghi được `grammar:past_simple`, `grammar:subject_verb_agreement` và `error:tense_confusion`, mỗi khái niệm có mastery 0,352 và lịch ôn ngày hôm sau.
+- Lượt kế tiếp, overlay đọc được `concept:grammar.past_simple` = 0,351, không degraded, mất 26–33 ms.
+- **Rủi ro:** lần đọc đầu tiên (kết nối nguội) mất 42 ms, vượt `LEARNER_STATE_DEADLINE_MS` = 40, nên rơi về prior.
 
 1. **Namespace.** Chat và KG dùng `concept:grammar.x` / `concept:vocab.word.x`; bài học, từ vựng và game dùng `grammar:x` / `vocab:x`. Hai bên không bao giờ gặp nhau.
    **Sửa (PR #907):** `canonical_concept_id` ở backend lưu mọi id ở dạng ngắn; `batch-get` trả kết quả theo id người gọi gửi.
 2. **Chẩn đoán không ra khái niệm.** Khi `KG_DIAGNOSIS_BRIDGE` tắt, prompt chẩn đoán trả nhãn thô ("grammar"), không khớp bảng ánh xạ cũ, nên `diagnosis_root_causes` luôn rỗng. `LEARNER_OBSERVATION_DIAGNOSED_ONLY=true` thì (đúng) không cho khái niệm đoán bằng regex thay vào.
    **Sửa:** bật `closed`, chế độ đã qua cổng §5.7.8. Đã đặt trong `.env.production` ngày 2026-11-30 (bản cũ lưu `.env.production.pre-kgbridge-20261130161409`) và triển khai bằng `deploy-one-shot.sh`.
-3. **Gợi ý bài học không mang khái niệm.** Ứng viên lesson có `concept_ids=[]`.
+3. **Spool bỏ mất nguyên nhân gốc của chat Lexi.** `_format_response` trả `diagnosis_errors` và đặt nguyên nhân gốc dưới tên `weak_concepts`. Spool chế độ diagnosed-only thì đọc `diagnosis_root_causes` mỗi khi thấy `diagnosis_errors`. **Sửa (PR #908):** đọc `weak_concepts` khi không có khoá kia.
+4. **Gợi ý bài học không mang khái niệm.** Ứng viên lesson có `concept_ids=[]`.
    **Sửa (PR #907):** lấy từ `content.exercises[*].concept_id`. Content-agent chỉ được đặt id ngữ pháp có trong KG (`checked_concept_id`); id khác bị bỏ.
 
 ---
@@ -249,9 +255,11 @@ Vá không viết lại nội dung. Slot `wording` của prod chỉ chấp nhậ
 s = 0,5 · 1/(1 + độ_sâu) + 0,3 · cos(MiniLM) + 0,2 · exp(−0,01 · Δlượt)
 ```
 
-Hai lỗi đã biết, chưa sửa vì nằm ngoài phạm vi đợt này:
-- `depth` của KG bị rơi trước bước fusion, nên luôn bằng 1 (D08).
-- `Δlượt` là số lượt trong phiên, không phải tuổi của item (D09).
+Hai lỗi của audit đã sửa ở PR #908 (2026-11-30):
+- **D08:** nút mở rộng giờ mang `depth` của chính nó, nên nút 1 bước và nút 2 bước được chấm điểm khác nhau.
+- **D09:** không có mục nào ghi lần cuối được hiển thị, nên `Δlượt = 0` cho mọi mục; thành phần độ mới trở thành trung tính. Trước đây nó dùng số lượt trong phiên và chỉ trừ điểm bằng chứng truy hồi, không trừ bằng chứng chẩn đoán.
+
+Ảnh hưởng của hai sửa lên chất lượng câu trả lời **chưa đo**. Ablation 120 câu diễn đạt lại mà audit đề xuất cần tốn quota.
 
 Sau fusion là online pairwise ranker (chỉ nằm trong RAM, D13), rồi overlay người học:
 
