@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import random
-from typing import Any, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
 from ..metrics.text import token_f1
 
@@ -26,14 +26,19 @@ def keyed(observations: Sequence[Mapping[str, Any]]):
         yield (obs.get("sample_id") if k == 0 else f"{obs.get('sample_id')}#{k}"), obs
 
 
-def _per_question(observations: Sequence[Mapping[str, Any]]) -> dict[str, dict[str, float]]:
-    """mode -> {question key: F1}; errored and warm-cache rows are not quality evidence."""
+def _f1(obs: Mapping[str, Any]) -> float:
+    return token_f1(str(obs.get("answer") or ""), tuple(str(g) for g in (obs.get("gold_answers") or ())))
+
+
+def _per_question(observations: Sequence[Mapping[str, Any]], score: Callable[[Mapping[str, Any]], float | None] = _f1) -> dict[str, dict[str, float]]:
+    """mode -> {question key: score}; errored and warm-cache rows are not quality evidence, and a row the score declines (None) is no pair."""
     out: dict[str, dict[str, float]] = {}
     for key, obs in keyed(observations):
         if obs.get("error") or obs.get("is_warm"):
             continue
-        golds = tuple(str(g) for g in (obs.get("gold_answers") or ()))
-        out.setdefault(obs["mode"], {}).setdefault(key, token_f1(str(obs.get("answer") or ""), golds))
+        value = score(obs)
+        if value is not None:
+            out.setdefault(obs["mode"], {}).setdefault(key, value)
     return out
 
 
@@ -83,9 +88,10 @@ def comparison_pairs(fairness: Mapping[str, Any], modes: Sequence[str]) -> list[
     return pairs
 
 
-def paired_deltas(observations: Sequence[Mapping[str, Any]], fairness: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """`to - from` for each declared comparison; positive means `to` won."""
-    scores = _per_question(observations)
+def paired_deltas(observations: Sequence[Mapping[str, Any]], fairness: Mapping[str, Any],
+                  score: Callable[[Mapping[str, Any]], float | None] = _f1, holm: bool = True) -> list[dict[str, Any]]:
+    """`to - from` for each declared comparison; positive means `to` won. `score` defaults to token-F1 against the gold answers."""
+    scores = _per_question(observations, score)
     errors = _error_rates(observations)
     pairs = comparison_pairs(fairness, list(scores))
     rows = []
@@ -109,7 +115,35 @@ def paired_deltas(observations: Sequence[Mapping[str, Any]], fairness: Mapping[s
             "ci_method": CI_METHOD, "p_value": p, "wins": wins, "losses": losses,
             "n": len(ids), "attributable": attributable, "error_rate_exceeded": broken,
         })
+    if holm:
+        _holm_correct(rows)
     return rows
+
+
+def paired_metric_deltas(observations: Sequence[Mapping[str, Any]], fairness: Mapping[str, Any],
+                         scorers: Mapping[str, Callable[[Mapping[str, Any]], float | None]]) -> list[dict[str, Any]]:
+    """`paired_deltas` for several metrics; Holm runs inside each comparison across its metrics (5.7.3: m = 2), never across comparisons."""
+    rows = [{**r, "metric": name, **dict(zip(("to", "from"), r["comparison_id"].split("__minus__")))}
+            for name, fn in scorers.items() for r in paired_deltas(observations, fairness, fn, holm=False)]
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for r in rows:
+        groups.setdefault(r["comparison_id"], []).append(r)
+    for group in groups.values():
+        _holm_correct(group)
+    return rows
+
+
+def _holm_correct(rows: list[dict[str, Any]], alpha: float = 0.05) -> None:
+    """Attach Holm-adjusted p-values across the comparison family in this report."""
+    ordered = sorted(enumerate(rows), key=lambda pair: pair[1]["p_value"])
+    running = 0.0
+    m = len(ordered)
+    for rank, (original, row) in enumerate(ordered):
+        adjusted = min(1.0, (m - rank) * float(row["p_value"]))
+        running = max(running, adjusted)  # Holm adjusted values are monotone
+        rows[original]["p_value_holm"] = running
+        rows[original]["significant_holm_0_05"] = running < alpha
+        rows[original]["multiple_testing"] = f"holm_family_{m}"
 
 
 if __name__ == "__main__":

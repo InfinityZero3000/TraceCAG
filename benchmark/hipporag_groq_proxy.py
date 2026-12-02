@@ -43,6 +43,13 @@ CAPS = {"ner": 256, "triples": 640, "other": 400}
 # OpenIE reply is asked again once with a larger cap, up to this ceiling (a reservation near Groq's 1,000/min/key
 # limit; refused above it). Typical passages never need it, so the common call stays cheap.
 RETRY_CAP = 960
+# A reply that finished normally but is not the JSON the package needs (found 2026-10-25: "Tat\\u00és", a unicode escape with
+# a digit missing, for one passage in ~3,500). At temperature 0 asking again returns the same bytes, so the package failed
+# that passage three times and stopped the whole index day after day. A malformed reply is asked again, hotter, up to
+# RETRY_INVALID times (every call billed and in the ledger); only if all fail is the broken escape dropped (`repaired`).
+RETRY_INVALID = 2
+RETRY_TEMPERATURE = 0.6
+REPLY_FIELD = {"ner": "named_entities", "triples": "triples"}
 
 Forward = Callable[[dict], Awaitable["tuple[int, dict]"]]
 
@@ -55,6 +62,98 @@ def classify(messages: list[dict]) -> str:
     if "construct an RDF" in first:
         return "triples"
     return "other"
+
+
+def strip_think(content: Any) -> str:
+    return re.sub(r"<think>.*?</think>\s*", "", str(content or ""), flags=re.DOTALL).strip()
+
+
+def openie_reply_ok(text: str, kind: str) -> bool:
+    """Does the reply hold a JSON object with the list the package reads? The package's own rule, without importing it."""
+    field, decoder = REPLY_FIELD.get(kind), json.JSONDecoder()
+    if not field:
+        return True
+    for i, ch in enumerate(text):
+        if ch != "{":
+            continue
+        try:
+            payload, _ = decoder.raw_decode(text[i:])
+        except json.JSONDecodeError:
+            continue
+        if isinstance(payload, dict) and isinstance(payload.get(field), list):
+            return True
+    return False
+
+
+def repair_escapes(text: str) -> str:
+    """Drop a `\\u` escape that has fewer than four hex digits: the rest of the reply is untouched."""
+    return re.sub(r"\\u(?![0-9a-fA-F]{4})[0-9a-fA-F]{0,3}", "", text)
+
+
+def _closers(head: str) -> str:
+    """The brackets `head` leaves open, in the order to close them; brackets inside strings do not count."""
+    stack, in_str, esc = [], False, False
+    for ch in head:
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+        elif ch == '"':
+            in_str = True
+        elif ch in "{[":
+            stack.append("}" if ch == "{" else "]")
+        elif ch in "}]" and stack:
+            stack.pop()
+    return "".join(reversed(stack))
+
+
+def salvage_truncated(text: str, kind: str) -> str | None:
+    """A reply cut off by the output cap, closed after the last element that was completed before the cut.
+
+    The package's own repair cuts at the last comma anywhere, which for a long passage is a comma inside the name being
+    written ("Florimond Claude, Comte de Mercy" -> an unclosed string), so it fails exactly on the passages with the most
+    to extract (found 2026-10-28: 31 entities, the triple list ran past 960 tokens twice). Triples are cut only after a whole
+    triple; an entity list may be cut after any whole string. The unfinished tail is lost, nothing before it is changed.
+    """
+    cuts, in_str, esc = [], False, False
+    for i, ch in enumerate(text):
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+                if kind == "ner":
+                    cuts.append(i + 1)
+        elif ch == '"':
+            in_str = True
+        elif ch in "]}":
+            cuts.append(i + 1)
+    for end in reversed(cuts):
+        head = text[:end].rstrip().rstrip(",")
+        candidate = head + _closers(head)
+        if openie_reply_ok(candidate, kind):
+            return candidate
+    return None
+
+
+def rescue(text: str, kind: str) -> tuple[str, str]:
+    """The last attempts at a reply the package would reject, as (content, how): repaired, salvaged, or emptied.
+
+    `emptied` is a valid empty list: the package then indexes the passage with no graph edges (it stays retrievable by
+    its embedding) instead of aborting the whole indexing call, which is what made one passage stop the campaign.
+    """
+    fixed = repair_escapes(text)
+    if fixed != text and openie_reply_ok(fixed, kind):
+        return fixed, "repaired"
+    cut = salvage_truncated(fixed, kind)
+    if cut:
+        return cut, "salvaged"
+    return json.dumps({REPLY_FIELD[kind]: []}), "emptied"
 
 
 def clamp_payload(payload: dict, caps: dict[str, int]) -> tuple[dict, str, dict]:
@@ -103,13 +202,16 @@ class Ledger:
         rows = self.total if entries is None else entries
         by: dict[str, dict[str, int]] = {}
         for e in rows:
-            r = by.setdefault(e["kind"], dict.fromkeys(("calls", "prompt_tokens", "completion_tokens", "total_tokens", "http_ms", "failed", "truncated"), 0))
+            r = by.setdefault(e["kind"], dict.fromkeys(("calls", "prompt_tokens", "completion_tokens", "total_tokens", "http_ms", "failed", "truncated", "invalid", "repaired", "salvaged", "emptied"), 0))
             r["calls"] += 1
             r["failed"] += int(e["status"] != 200)
             r["truncated"] += int(e.get("finish_reason") == "length")
+            r["invalid"] += int(e.get("valid") is False)
+            for how in ("repaired", "salvaged", "emptied"):
+                r[how] += int(e.get("rescued") == how)
             for k in ("prompt_tokens", "completion_tokens", "total_tokens", "http_ms"):
                 r[k] += int(e.get(k) or 0)
-        total = {k: sum(r[k] for r in by.values()) for k in ("calls", "prompt_tokens", "completion_tokens", "total_tokens", "http_ms", "failed", "truncated")}
+        total = {k: sum(r[k] for r in by.values()) for k in ("calls", "prompt_tokens", "completion_tokens", "total_tokens", "http_ms", "failed", "truncated", "invalid", "repaired", "salvaged", "emptied")}
         return {**total, "by_kind": by}
 
 
@@ -164,28 +266,44 @@ def create_app(forward: Forward = groq_forward, ledger: Ledger | None = None, ca
     @app.post("/v1/chat/completions")
     async def chat(request: Request):
         payload, kind, changed = clamp_payload(await request.json(), limits)
-        retried = False
+        retried, invalid_retries = False, 0
         while True:
             started = time.monotonic()
             status, body = await forward(payload)
             usage = body.get("usage") or {}
-            finish = str(((body.get("choices") or [{}])[0]).get("finish_reason") or "")
+            choice = (body.get("choices") or [{}])[0]
+            finish = str(choice.get("finish_reason") or "")
+            text = strip_think((choice.get("message") or {}).get("content"))
+            judged = status == 200 and kind in REPLY_FIELD                      # only OpenIE replies are held to the package's format
+            parsable = not judged or openie_reply_ok(text, kind)
+            truncated = status == 200 and finish == "length"
+            retry_truncated = truncated and kind in REPLY_FIELD and not retried and payload["max_tokens"] < RETRY_CAP
+            retry_invalid = judged and not parsable and not truncated and invalid_retries < RETRY_INVALID
+            rescued = rescue(text, kind) if judged and not parsable and not retry_truncated and not retry_invalid else None   # decided before the ledger line
             book.add({
                 "ts": time.time(), "kind": kind, "status": status, "changed": changed, "finish_reason": finish, "retry_of_truncation": retried,
+                "valid": parsable, "rescued": rescued[1] if rescued else None, "retry_of_invalid": invalid_retries,
                 "prompt_tokens": int(usage.get("prompt_tokens") or 0), "completion_tokens": int(usage.get("completion_tokens") or 0),
                 "total_tokens": int(usage.get("total_tokens") or 0) or int(usage.get("prompt_tokens") or 0) + int(usage.get("completion_tokens") or 0),
                 "http_ms": int(body.pop("_http_ms", 0) or 0), "wall_ms": int((time.monotonic() - started) * 1000),
             })
-            if status == 200 and finish == "length" and kind in ("ner", "triples") and not retried and payload["max_tokens"] < RETRY_CAP:
+            if retry_truncated:
                 retried = True
                 payload = {**payload, "max_tokens": RETRY_CAP}
                 changed = {**changed, "max_tokens": [changed.get("max_tokens", [None, payload["max_tokens"]])[0], RETRY_CAP]}
                 continue
+            if retry_invalid:
+                invalid_retries += 1
+                payload = {**payload, "temperature": RETRY_TEMPERATURE}
+                changed = {**changed, "temperature": [None, RETRY_TEMPERATURE]}
+                continue
             break
         if status == 200:
-            for choice in body.get("choices") or []:
-                msg = choice.get("message") or {}
-                msg["content"] = re.sub(r"<think>.*?</think>\s*", "", str(msg.get("content") or ""), flags=re.DOTALL).strip()
+            for c in body.get("choices") or []:
+                msg = c.get("message") or {}
+                msg["content"] = strip_think(msg.get("content"))
+            if rescued:
+                body["choices"][0]["message"]["content"] = rescued[0]
         return JSONResponse(body, status_code=status)
 
     @app.post("/ledger/pop")

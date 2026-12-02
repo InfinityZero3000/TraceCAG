@@ -41,6 +41,8 @@ _ABORT_GRACE = int(os.getenv("TRACECAG_BENCHMARK_ABORT_GRACE", "20"))
 # sequential. See `_sample_concurrency`.
 def _sample_concurrency(mode: ModeSpec, repeats: int) -> int:
     requested = int(os.getenv("TRACECAG_BENCHMARK_CONCURRENCY", "7"))
+    if mode.task != "qa":   # tutor arms set process-global flags: runtime/tutor.py refuses anything above 1
+        return 1
     if requested <= 1 or repeats != 1 or mode.cache_policy != "off":
         return 1
     return requested

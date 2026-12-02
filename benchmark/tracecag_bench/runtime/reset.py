@@ -13,6 +13,7 @@ def _env_true(name: str) -> bool:
 
 def reset_runtime_state(*, provider_state: bool = False) -> dict[str, int]:
     import api.services.trace_cag.cache_utils as cache
+    import api.services.trace_cag.invalidation as invalidation
     import api.services.trace_cag.kg_utils as kg
     import api.services.trace_cag.provider_state as pstate
     import api.services.trace_cag.retrieval_ranker as ranker
@@ -22,8 +23,13 @@ def reset_runtime_state(*, provider_state: bool = False) -> dict[str, int]:
         "graph_buckets": len(cache._MEM_GRAPH_BUCKETS),
         "bucket_versions": len(cache._MEM_BUCKET_VERSIONS),
         "kg_query_cache": len(kg._KG_QUERY_CACHE),
+        "dependency_tokens": len(invalidation._MEM_DEPENDENCY_TOKENS),
         "redis_keys": _flush_benchmark_redis(),
     }
+    # Tokens are first-write-wins per key, so one left over from the previous
+    # cluster pins `learner:anonymous:profile` to that cluster's profile hash and
+    # every later cluster with another level is vetoed as snapshot_changed_before_serve.
+    invalidation.clear_reverse_index()
     cache._MEM_RESPONSE_CACHE.clear()
     cache._MEM_GRAPH_BUCKETS.clear()
     cache._MEM_BUCKET_VERSIONS.clear()

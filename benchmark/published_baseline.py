@@ -491,13 +491,55 @@ def main() -> int:
     print("\nCost, speed, accuracy:\n" + render_markdown(axes))
     out = args.out or MODEL_DEV / "reports" / "benchmarks" / f"published-baseline-{DATASET}-{time.strftime('%Y%m%dT%H%M%S')}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps({
-        "protocol": "published_baseline", "run_timestamp": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "dataset": {"name": DATASET},
+    from benchmark.tracecag_bench.reporting.json_report import implementation_sha256
+
+    dataset_path = DATA / "validation.jsonl"
+    dataset_hash = hashlib.sha256(dataset_path.read_bytes()).hexdigest()
+    sample_ids = [s.sample_id for s in samples]
+    configuration = {
+        "provider": "groq", "model": reader_model, "seed": args.seed,
+        "max_tokens": args.max_tokens, "concurrency": args.concurrency,
+        "force_answer": bool(args.force_answer), "arms": list(args.arms),
+        "require_primary_provider": True, "allow_fallback": False,
+    }
+    config_hash = hashlib.sha256(json.dumps(configuration, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    forced_comparisons = [
+        {"from": arm, "to": arm + "_forced", "varying": {"force_answer": ["False", "True"]},
+         "n_varying": 1, "attributable": True}
+        for arm in args.arms if args.force_answer
+    ]
+    fairness = {
+        "baseline": args.arms[0], "comparisons": forced_comparisons,
+        "all_attributable": len(args.arms) == 1, "n_modes": len(summaries),
+        "overall_varying": ({"retrieval_policy": list(args.arms)} if len(args.arms) > 1 else {}) |
+                           ({"force_answer": ["False", "True"]} if args.force_answer else {}),
+    }
+    reader_policy = {
+        arm: {"prompt": "HippoRAG2 StandardRAG", "force_answer": arm.endswith("_forced"),
+              "allow_abstain": not arm.endswith("_forced"), "max_tokens": args.max_tokens}
+        for arm in summaries
+    }
+    failures = {mode: int(summary.get("errors") or 0) for mode, summary in summaries.items()}
+    violations = [f"{mode}: {count}/{args.n} unanswered (>5%)" for mode, count in failures.items() if count > 0.05 * args.n]
+    report = {
+        "schema_version": 3, "protocol": "published_baseline", "run_timestamp": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        "dataset": {"name": DATASET, "path": str(dataset_path), "sha256": dataset_hash},
+        "configuration": configuration, "fairness": fairness,
+        "provenance": {
+            "dataset_sha256": dataset_hash,
+            "sample_ids_sha256": hashlib.sha256(json.dumps(sample_ids, separators=(",", ":")).encode()).hexdigest(),
+            "configuration_sha256": config_hash, "implementation_sha256": implementation_sha256(),
+            "prompt_sha256": TEMPLATE_SHA256, "provider": "groq", "model": reader_model, "seed": args.seed,
+            "concurrency": args.concurrency, "reader_policy": reader_policy,
+            "generated_by": "benchmark.published_baseline.v3",
+        },
+        "run_validation": {"passed": not violations, "violations": violations, "max_error_rate": 0.05},
         "n": args.n, "seed": args.seed, "max_tokens": args.max_tokens, "published": PUBLISHED,
         "recipe": {"template_sha256": TEMPLATE_SHA256, "source": "OSU-NLP-Group/HippoRAG@1438aba3fc44ff10573e5a5e1e7cc3c7f9794aff"},
         "retrieval_recall_at_5": recall, "summaries": summaries, "observations": observations, "paired_deltas": deltas,
         "three_axis": axes, "concurrency": args.concurrency,
-    }, ensure_ascii=False))
+    }
+    out.write_text(json.dumps(report, ensure_ascii=False))
     print("Report:", out)
 
     # Same export as the CLI, so this run also leaves its statistical figure behind.
@@ -512,8 +554,7 @@ def main() -> int:
             dataset_path=DATA / "validation.jsonl", dataset_id=DATASET, run_id=out.stem, stage_id="final",
             suite_id=f"publicqa_{DATASET}",
         )
-        failed = max((sum(bool(o["error"]) for o in observations if o["mode"] == a) for a in args.arms), default=0)
-        _export_figures({"figure_summary": summary, "run_validation": {"passed": failed <= 0.05 * len(samples)}}, out,
+        _export_figures({"figure_summary": summary, "run_validation": report["run_validation"]}, out,
                         argparse.Namespace(no_figures=False, figures_dir=args.figures_dir, stats_dir=args.stats_dir))
     except Exception as exc:
         print(f"Figures: SKIPPED ({type(exc).__name__}: {exc})")

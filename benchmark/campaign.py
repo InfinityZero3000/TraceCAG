@@ -29,6 +29,8 @@ import hashlib
 import json
 import os
 import re
+import signal
+import socket
 import subprocess
 import sys
 import tarfile
@@ -47,6 +49,8 @@ STATE_DIR = ROOT / "reports" / "campaign"
 DONE, FAILED, PENDING, RUNNING, SKIPPED, BLOCKED = "done", "failed", "pending", "running", "skipped", "blocked"
 HIPPO_CONTAINER = "tracecag-hippo"     # the manifest's docker units run under this name, so a leftover one can be removed
 DAILY_LIMIT_PATTERN = re.compile(r"tokens per day|TPD\)|Limit 200000, Used", re.I)
+STATE_VERSION = 2
+RECURRING_BLANKED_ENV = ("GROQ_API_KEY", "GROQ_API_KEYS", "GROQ_KEYS", "GEMINI_API_KEY")   # zero-token jobs get no provider key
 
 
 # ── time ──────────────────────────────────────────────────────────────────────
@@ -79,7 +83,33 @@ def load_manifest(path: Path = DEFAULT_MANIFEST) -> dict:
         missing = [n for n in u.get("needs", []) if n not in ids]
         if missing:
             raise ValueError(f"{u['id']} needs unknown units {missing}")
+        if "not_before_date" in u:
+            date.fromisoformat(u["not_before_date"])
+    rids = [r["id"] for r in data.get("config", {}).get("recurring", [])]
+    if len(rids) != len(set(rids)) or set(rids) & set(ids):
+        raise ValueError("recurring ids must be unique and differ from unit ids")
+    for r in data.get("config", {}).get("recurring", []):
+        cmd = r.get("cmd")
+        if not (isinstance(cmd, list) and cmd and all(isinstance(a, str) for a in cmd)):
+            raise ValueError(f"recurring {r['id']}: cmd must be a non-empty list of strings")
+        [a.format(py="", root="", ai="", out="") for a in cmd]
+        dtime(*map(int, r.get("start_utc", "00:00").split(":")))
+        if "retry_after_min" in r and not (isinstance(r["retry_after_min"], (int, float)) and r["retry_after_min"] > 0):
+            raise ValueError(f"recurring {r['id']}: retry_after_min must be a positive number")
+        if "network_host" in r and not (isinstance(r["network_host"], str) and r["network_host"]):
+            raise ValueError(f"recurring {r['id']}: network_host must be a host name")
     return data
+
+
+RECURRING_TRIES_PER_DAY = 3   # a job that keeps failing for a real reason must not loop all day
+
+
+def network_up(host: str) -> bool:
+    try:
+        socket.getaddrinfo(host, 443)
+        return True
+    except OSError:
+        return False
 
 
 def estimate(unit: dict, calibration: dict[str, float]) -> float:
@@ -126,6 +156,8 @@ def pick_next(units: list[dict], status: dict[str, str], remaining: float, cfg: 
             return False
         if not_before and today and not_before.get(u["id"], "") > today:
             return False
+        if today and u.get("not_before_date", "") > today:   # a manifest date (UTC, ISO), unlike the state's retry dates
+            return False
         return estimate(u, calibration) * cfg["unit_margin"] <= remaining
 
     early = [u for u in units if not u.get("last")]
@@ -150,7 +182,7 @@ def plan_days(units: list[dict], status: dict[str, str], cfg: dict, orgs: int, d
     for d in range(days):
         cap, used, todays = capacity(orgs, cfg), used_today if d == 0 else 0.0, []
         while True:
-            u = pick_next(units, status, cap - used, cfg, calibration, include_optional)
+            u = pick_next(units, status, cap - used, cfg, calibration, include_optional, today=(day + timedelta(days=d)).isoformat())
             if u is None:
                 break
             cost = estimate(u, calibration)
@@ -174,9 +206,10 @@ def overflow(units: list[dict], status: dict[str, str], schedule: list[dict]) ->
 class State:
     """JSON on disk, atomically replaced; every mutation goes through `update`."""
 
-    def __init__(self, path: Path, manifest: dict) -> None:
+    def __init__(self, path: Path, manifest: dict, recover_running: bool = True) -> None:
         self.path, self._lock = path, threading.RLock()
-        self.data: dict[str, Any] = {"version": 1, "paused": False, "units": {}, "sessions": {}, "calibration": {}, "gate": None, "orgs": {}, "events": [], "not_before": {}}
+        self.data: dict[str, Any] = {"version": STATE_VERSION, "paused": False, "units": {}, "sessions": {}, "attempts": [],
+                                    "calibration": {}, "gate": None, "orgs": {}, "events": [], "not_before": {}, "recurring": {}}
         loaded = None
         for candidate in (path, path.with_suffix(".prev.json")):   # a damaged state file falls back to the copy before it
             with contextlib.suppress(FileNotFoundError, json.JSONDecodeError, UnicodeDecodeError):
@@ -185,13 +218,67 @@ class State:
         if loaded is None and path.exists():
             raise RuntimeError(f"{path} and its .prev.json are unreadable; restore one from reports/campaign/archive/daily/")
         self.data.update(loaded or {})
+        migrated = self._migrate()
+        for rec in self.data.setdefault("recurring", {}).values():
+            if recover_running and rec.get("last_status") == RUNNING:   # the daemon died under it: FAILED (retried the same date only with retry_after_min)
+                kill_group(rec.get("pid"))
+                rec.update(last_status=FAILED, pid=None, finished_at=datetime.now(timezone.utc).isoformat(timespec="seconds"))
         for u in manifest["units"]:
             self.data["units"].setdefault(u["id"], {"status": PENDING, "attempts": 0})
             rec = self.data["units"][u["id"]]
-            if rec["status"] == RUNNING:   # the daemon died while this was running: stop what is left of it, run it again
+            if recover_running and rec["status"] == RUNNING:   # the daemon died while this was running: stop what is left of it, run it again
                 if rec.get("pid"):
                     kill_unit_process(rec["pid"])
                 rec["status"] = PENDING
+        if migrated:
+            # Keep the exact v1 file beside the state before the first v2 save.
+            # Normal .prev.json rotation is not enough: it is overwritten on
+            # every later state mutation.
+            backup = path.with_name("state.v1.backup.json")
+            if path.exists() and not backup.exists():
+                backup.write_bytes(path.read_bytes())
+            self.save()
+
+    def _migrate(self) -> bool:
+        """Upgrade legacy unit/session state without inventing token usage.
+
+        v1 kept only the latest record for a unit.  Therefore an old retry
+        cannot be reconstructed exactly.  It is represented as a zero-charge
+        legacy attempt and the session's authoritative `used` remainder stays
+        unattributed, instead of duplicating the latest unit token count.
+        """
+        version = int(self.data.get("version") or 1)
+        self.data.setdefault("attempts", [])
+        for sess in self.data.get("sessions", {}).values():
+            sess.setdefault("attempt_ids", [])
+        if version >= STATE_VERSION:
+            self.data["version"] = STATE_VERSION
+            return False
+        attempts: list[dict] = []
+        occurrence: dict[tuple[str, str], int] = {}
+        for day, sess in sorted(self.data.get("sessions", {}).items()):
+            for uid in sess.get("units", []):
+                key = (day, uid)
+                occurrence[key] = occurrence.get(key, 0) + 1
+                rec = self.data.get("units", {}).get(uid, {})
+                is_latest = rec.get("session") == day and occurrence[key] == (sess.get("units") or []).count(uid)
+                measured = rec.get("tokens") if is_latest else None
+                aid = f"legacy:{day}:{uid}:{occurrence[key]}"
+                attempts.append({
+                    "attempt_id": aid, "unit_id": uid, "session": day,
+                    "started": rec.get("started") if is_latest else None,
+                    "finished": rec.get("finished") if is_latest else None,
+                    "status": rec.get("status") if is_latest else "legacy_unknown",
+                    "exit": rec.get("exit") if is_latest else None,
+                    "measured_tokens": measured,
+                    "charged_tokens": int(measured or 0),
+                    "note": rec.get("note", "") if is_latest else "migrated from v1; exact retry charge unavailable",
+                    "legacy": True,
+                })
+                sess["attempt_ids"].append(aid)
+        self.data["attempts"] = attempts
+        self.data["version"] = STATE_VERSION
+        return True
 
     def save(self) -> None:
         with self._lock:
@@ -305,14 +392,16 @@ def _is_our_unit(pid: int) -> bool:
     return False
 
 
-def kill_unit_process(pid: int | None) -> None:
-    """Stop a unit's whole process group, and its container: `docker run` does not stop the container when the CLI is
-    killed, so a unit run again after a restart would otherwise index next to the old one, both spending quota."""
-    import signal
-
+def kill_group(pid: int | None) -> None:
     if pid and _is_our_unit(pid):
         with contextlib.suppress(ProcessLookupError, PermissionError):
             os.killpg(pid, signal.SIGKILL)
+
+
+def kill_unit_process(pid: int | None) -> None:
+    """Stop a unit's whole process group, and its container: `docker run` does not stop the container when the CLI is
+    killed, so a unit run again after a restart would otherwise index next to the old one, both spending quota."""
+    kill_group(pid)
     with contextlib.suppress(Exception):
         subprocess.run(["docker", "rm", "-f", HIPPO_CONTAINER], capture_output=True, timeout=60)
 
@@ -336,7 +425,8 @@ def tokens_in_report(path: Path) -> int | None:
             total += int((roles.get("force") or {}).get("total_tokens") or 0)
         elif roles:
             # HippoRAG retrieval usage rides along on the reader's row but was spent, and counted, by the retrieve units.
-            total += sum(int(v.get("total_tokens") or 0) for r, v in roles.items() if not r.startswith("hipporag_"))
+            # A replayed tutor diagnosis is a copy of a call another arm already paid for.
+            total += sum(int(v.get("total_tokens") or 0) for r, v in roles.items() if not r.startswith(("hipporag_", "replayed_")))
         else:
             total += int(u["total_tokens"])
     return total
@@ -354,15 +444,27 @@ def tokens_in_ledger(path: Path, since: float) -> int:
     return total
 
 
-def validate_report(path: Path, max_error_rate: float = 0.05) -> tuple[bool, str]:
+def tokens_in_checkpoint(path: Path) -> int:
+    """Best-effort live spend from completed checkpoint rows; never final accounting."""
+    if not path.exists():
+        return 0
+    total = 0
+    with contextlib.suppress(OSError, UnicodeDecodeError):
+        for line in path.read_text().splitlines():
+            with contextlib.suppress(json.JSONDecodeError, TypeError, ValueError):
+                row = json.loads(line)
+                usage = row.get("llm_usage") or (row.get("retrieval_meta") or {}).get("llm_usage") or {}
+                total += int(usage.get("total_tokens") or row.get("total_tokens") or 0)
+    return total
+
+
+def validate_report(path: Path, max_error_rate: float = 0.05, *, provenance_required: bool = False) -> tuple[bool, str]:
     if not path.exists():
         return False, "no report written"
     rep = json.loads(path.read_text())
     rows = rep.get("observations") or []
     if not rows:
         return False, "report has no observations"
-    if (rep.get("run_validation") or {"passed": True}).get("passed") is False:
-        return False, "run validation FAILED"
     bad = {}
     by: dict[str, list[int]] = {}
     for o in rows:
@@ -371,7 +473,46 @@ def validate_report(path: Path, max_error_rate: float = 0.05) -> tuple[bool, str
     for mode, errs in by.items():
         if sum(errs) / len(errs) > max_error_rate:
             bad[mode] = f"{sum(errs)}/{len(errs)}"
-    return (not bad), (f"too many unanswered: {bad}" if bad else "ok")
+    if bad:
+        return False, f"too many unanswered: {bad}"
+    validation = rep.get("run_validation")
+    if not isinstance(validation, dict):
+        return False, "run_validation is missing"
+    if validation.get("passed") is not True:
+        return False, "run validation FAILED"
+    if provenance_required:
+        missing = []
+        dataset = rep.get("dataset") or {}
+        config = rep.get("configuration") or {}
+        provenance = rep.get("provenance") or {}
+        fairness = rep.get("fairness")
+        for key, value in {
+            "schema_version>=3": int(rep.get("schema_version") or 0) >= 3,
+            "dataset.name": dataset.get("name"), "dataset.sha256": dataset.get("sha256"),
+            "configuration.provider": config.get("provider"), "configuration.model": config.get("model"),
+            "configuration.seed": "seed" in config, "fairness": isinstance(fairness, dict),
+            "provenance.sample_ids_sha256": provenance.get("sample_ids_sha256"),
+            "provenance.prompt_sha256": provenance.get("prompt_sha256"),
+            "provenance.configuration_sha256": provenance.get("configuration_sha256"),
+            "provenance.implementation_sha256": provenance.get("implementation_sha256"),
+            "provenance.reader_policy": provenance.get("reader_policy"),
+            "concurrency": bool(rep.get("sample_concurrency") or rep.get("concurrency")),
+        }.items():
+            if not value:
+                missing.append(key)
+        if missing:
+            return False, "missing research provenance: " + ", ".join(missing)
+    return True, "ok"
+
+
+def parse_kg_gate(log: str) -> dict:
+    """The `KG_BRIDGE_GATE {json}` line that benchmark/kg_bridge_gate.py prints; anything else fails the gate."""
+    lines = [ln for ln in log.splitlines() if ln.startswith("KG_BRIDGE_GATE ")]
+    try:
+        verdict = json.loads(lines[-1].split(" ", 1)[1])
+        return {"passed": verdict["passed"] is True, "selected": verdict.get("selected"), "reason": str(verdict.get("reason") or "")}
+    except (IndexError, ValueError, KeyError):
+        return {"passed": False, "selected": None, "reason": "no readable KG_BRIDGE_GATE line in the gate log"}
 
 
 def parse_gate(log: str, cfg: dict) -> dict:
@@ -406,6 +547,9 @@ class Campaign:
         self.stop = False
         self.current: str | None = None
         self._proc: asyncio.subprocess.Process | None = None
+        self.recurring = {r["id"]: r for r in self.cfg.get("recurring", [])}
+        self._recurring_tasks: dict[str, asyncio.Task] = {}
+        self._net_waiting: set[str] = set()
 
     # -- helpers
     def _today(self) -> str:
@@ -445,7 +589,8 @@ class Campaign:
                 carry = {"available_fraction": available, "previous_end": end.isoformat(timespec="seconds"), "full_budget": budget}
                 budget = reduced
         sess = {"date": today, "started": now.isoformat(timespec="seconds"), "orgs_alive": orgs, "keys": len(probe), "budget": budget,
-                "used": used0, "status": "running", "units": [], "carry_over": carry, "probe": [{k: p[k] for k in ("fp", "org", "alive", "reason")} for p in probe]}
+                "used": used0, "status": "running", "units": [], "attempt_ids": [], "carry_over": carry,
+                "probe": [{k: p[k] for k in ("fp", "org", "alive", "reason")} for p in probe]}
         self.state.update(lambda d: d["sessions"].__setitem__(today, sess))
         self.state.event("info", f"Session {today}: {orgs} of {len(probe)} keys can spend tokens, budget {budget:,} tokens"
                          + (f" (reduced: yesterday's spending ended {carry['previous_end']}, so at most {carry['available_fraction']:.0%} of each organization's day may have refilled)" if carry else ""), now)
@@ -457,7 +602,11 @@ class Campaign:
 
     def _session_end(self, sess: dict) -> datetime:
         """When a session last spent tokens: its last unit's finish (a unit may run past midnight), else its start."""
-        times = [self.state.data["units"][u].get("finished") for u in sess["units"]] + [sess["started"]]
+        ids = set(sess.get("attempt_ids") or [])
+        times = [a.get("finished") for a in self.state.data.get("attempts", []) if a.get("attempt_id") in ids]
+        if not any(times):
+            times += [self.state.data["units"][u].get("finished") for u in sess.get("units", [])]
+        times.append(sess["started"])
         return max(datetime.fromisoformat(t) for t in times if t)
 
     def _real_probe(self) -> list[dict]:
@@ -481,9 +630,23 @@ class Campaign:
     async def run_unit(self, u: dict, sess: dict) -> None:
         uid, started = u["id"], self.clock.now()
         est = estimate(u, self.state.data["calibration"])
+        seq = 1 + sum(a.get("unit_id") == uid for a in self.state.data.get("attempts", []))
+        attempt_id = f"{sess['date']}:{uid}:{seq}"
         self.current = uid
-        self.state.update(lambda d: d["units"][uid].update(status=RUNNING, started=started.isoformat(timespec="seconds"), session=sess["date"], est=round(est),
-                                                           attempts=d["units"][uid]["attempts"] + 1, note=""))
+        def begin(d: dict) -> None:
+            rec = d["units"][uid]
+            for key in ("finished", "exit", "tokens", "pid"):
+                rec.pop(key, None)
+            rec.update(status=RUNNING, started=started.isoformat(timespec="seconds"), session=sess["date"], est=round(est),
+                       attempts=rec["attempts"] + 1, note="", attempt_id=attempt_id)
+            d.setdefault("attempts", []).append({
+                "attempt_id": attempt_id, "unit_id": uid, "session": sess["date"],
+                "started": started.isoformat(timespec="seconds"), "started_epoch": time.time(),
+                "finished": None, "status": RUNNING, "exit": None,
+                "measured_tokens": None, "charged_tokens": 0, "note": "",
+            })
+            d["sessions"][sess["date"]].setdefault("attempt_ids", []).append(attempt_id)
+        self.state.update(begin)
         self.state.event("info", f"start {uid} (est {est:,.0f} tokens)", started)
         t0 = time.time()
         log = self.dir / "logs" / f"{uid}.log"
@@ -509,6 +672,10 @@ class Campaign:
             if daily:
                 rec["attempts"] -= 1
             rec.update(finished=finished.isoformat(timespec="seconds"), exit=rc, tokens=measured, note=note, status=DONE if ok else (FAILED if rec["attempts"] > u.get("retries", 1) else PENDING))
+            attempt = next(a for a in reversed(d["attempts"]) if a["attempt_id"] == attempt_id)
+            attempt.update(finished=finished.isoformat(timespec="seconds"), exit=rc,
+                           status=DONE if ok else ("daily_quota" if daily else FAILED),
+                           measured_tokens=measured, charged_tokens=spent, note=note)
             d["sessions"][sess["date"]]["used"] += spent
             d["sessions"][sess["date"]]["units"].append(uid)
             if not ok and rec["status"] == PENDING:
@@ -536,6 +703,9 @@ class Campaign:
         if ok:
             await self.publish_figures(u.get("report"))
         await self.publish_quota_figures()      # after failures too: a failed unit still spent quota
+        if ok and u.get("stop_campaign"):
+            self.state.update(lambda d: d.__setitem__("paused", True))
+            self.state.event("ok", f"{uid}: final package complete; campaign auto-paused", self.clock.now())
 
     def checkpoint_path(self, uid: str) -> Path:
         return self.dir / "checkpoints" / f"{uid}.jsonl"
@@ -639,14 +809,30 @@ class Campaign:
         return total
 
     async def _after_gate(self, u: dict, log: Path) -> None:
+        if u.get("gate") == "kg_bridge":
+            return await self._after_kg_gate(u, log)
         verdict = {"passed": True, "reason": "simulated"} if self.simulate else parse_gate(log.read_text(), self.cfg)
         self.state.update(lambda d: d.__setitem__("gate", verdict))
         self.state.event("ok" if verdict["passed"] else "error", f"HippoRAG fidelity gate {'PASSED' if verdict['passed'] else 'FAILED'}: {json.dumps({k: v for k, v in verdict.items() if k != 'published'})}", self.clock.now())
         if not verdict["passed"]:
             def block(d: dict) -> None:
                 for x in self.units:
-                    if x.get("requires_gate") and d["units"][x["id"]]["status"] == PENDING:
+                    if x.get("requires_gate") is True and d["units"][x["id"]]["status"] == PENDING:
                         d["units"][x["id"]]["status"], d["units"][x["id"]]["note"] = BLOCKED, "HippoRAG fidelity gate failed"
+            self.state.update(block)
+
+    async def _after_kg_gate(self, u: dict, log: Path) -> None:
+        """`kg-bridge-gate` (5.7.8): same shape as the HippoRAG gate, its own verdict slot and its own `requires_gate` value."""
+        verdict = {"passed": True, "selected": "simulated", "reason": "simulated"} if self.simulate else parse_kg_gate(log.read_text())
+        self.state.update(lambda d: d.__setitem__("kg_gate", verdict))
+        self.state.event("ok" if verdict["passed"] else "error", f"KG bridge gate {'PASSED' if verdict['passed'] else 'FAILED'}: {verdict['reason']}", self.clock.now())
+        if not verdict["passed"]:
+            note = f"KG bridge gate failed: {verdict['reason']}"[:300]
+
+            def block(d: dict) -> None:
+                for x in self.units:
+                    if x.get("requires_gate") == "kg_bridge" and d["units"][x["id"]]["status"] == PENDING:
+                        d["units"][x["id"]]["status"], d["units"][x["id"]]["note"] = BLOCKED, note
             self.state.update(block)
 
     async def _simulate(self, u: dict, est: float) -> tuple[int, int | None, str]:
@@ -663,6 +849,9 @@ class Campaign:
             await self._ensure_docker()
             kill_unit_process(None)                 # a container left by an earlier daemon
         proxy_before = self._proxy_total() if u.get("measure") == "proxy" else None
+        if proxy_before is not None:
+            aid = self.state.data["units"][u["id"]].get("attempt_id")
+            self.state.update(lambda d: next(a for a in reversed(d["attempts"]) if a["attempt_id"] == aid).update(meter_start_tokens=proxy_before))
         cmd = self._fmt(u["cmd"])
         timeout = float(u.get("timeout_h", 8)) * 3600
         with log.open("w") as fh:
@@ -691,7 +880,7 @@ class Campaign:
         if rc != 0:
             return rc, measured, f"exit {rc}"
         if u.get("validate") == "report" and report:
-            ok, note = validate_report(report)
+            ok, note = validate_report(report, provenance_required=bool(u.get("provenance_required")))
             return (0 if ok else 1), measured, note
         return 0, measured, "ok"
 
@@ -775,7 +964,74 @@ class Campaign:
                 self.state.event("error", f"daemon tick failed: {type(exc).__name__}: {exc}", self.clock.now())
                 await self.clock.sleep(60)
 
+    def _retry_due(self, job: dict, rec: dict, now: datetime) -> bool:
+        """A job with `retry_after_min` that failed today runs again that long after, up to RECURRING_TRIES_PER_DAY runs a date."""
+        wait = job.get("retry_after_min")
+        if not wait or rec.get("last_status") != FAILED or rec.get("tries", 1) >= RECURRING_TRIES_PER_DAY or not rec.get("finished_at"):
+            return False
+        return now >= datetime.fromisoformat(rec["finished_at"]) + timedelta(minutes=float(wait))
+
+    def _start_due_recurring(self) -> None:
+        """Once per UTC date, outside the quota: a recurring job never touches `used`, units or attempts."""
+        now, today = self.clock.now(), self._today()
+        for rid, job in self.recurring.items():
+            rec = self.state.data["recurring"].get(rid, {})
+            task = self._recurring_tasks.get(rid)
+            hh, mm = map(int, job.get("start_utc", self.cfg["session_start_utc"]).split(":"))
+            if (task and not task.done()) or now.time() < dtime(hh, mm):
+                continue
+            same_day = rec.get("last_date") == today
+            if same_day and not self._retry_due(job, rec, now):
+                continue
+            host = job.get("network_host")
+            if host and not self.simulate and not network_up(host):   # a Mac just woke up: wait for DNS instead of failing the date
+                if rid not in self._net_waiting:
+                    self._net_waiting.add(rid)
+                    self.state.event("warn", f"recurring {rid}: {host} does not resolve, waiting for the network", now)
+                continue
+            self._net_waiting.discard(rid)
+            tries = rec.get("tries", 1) + 1 if same_day else 1
+            stamp = {"last_date": today, "last_status": RUNNING, "pid": None, "started_at": now.isoformat(timespec="seconds"), "finished_at": None, "rc": None,
+                     "tries": tries}
+            if self.simulate:
+                stamp.update(last_status=DONE, finished_at=stamp["started_at"], rc=0)
+            self.state.update(lambda d: d["recurring"].__setitem__(rid, stamp))
+            self.state.event("info", f"recurring {rid}: " + ("simulated, not executed" if self.simulate else "started"), now)
+            if not self.simulate:
+                self._recurring_tasks[rid] = asyncio.get_running_loop().create_task(self._run_recurring(job))
+
+    async def _run_recurring(self, job: dict) -> None:
+        rid, pid, rc = job["id"], None, None
+        env = {**os.environ, "PYTHONPATH": f"{AI_SERVICE}:{ROOT}", **{k: str(v) for k, v in (job.get("env") or {}).items()},
+               **dict.fromkeys(RECURRING_BLANKED_ENV, "")}
+        log = self.dir / "logs" / f"{rid}.log"
+        log.parent.mkdir(parents=True, exist_ok=True)
+        proc = None
+        try:
+            with log.open("w") as fh:
+                proc = await asyncio.create_subprocess_exec(*self._fmt(job["cmd"]), cwd=str(ROOT), env=env, stdout=fh, stderr=asyncio.subprocess.STDOUT,
+                                                            start_new_session=True)
+                pid = proc.pid
+                self.state.update(lambda d: d["recurring"][rid].__setitem__("pid", pid))
+                try:
+                    rc = await asyncio.wait_for(proc.wait(), float(job.get("timeout_h", 1)) * 3600)
+                except asyncio.TimeoutError:
+                    rc = -9
+        except OSError:
+            rc = None
+        finally:
+            if proc and proc.returncode is None:
+                with contextlib.suppress(ProcessLookupError, PermissionError):
+                    os.killpg(pid, signal.SIGKILL)
+        ok, now = rc == 0, self.clock.now()
+        self.state.update(lambda d: d["recurring"][rid].update(last_status=DONE if ok else FAILED, pid=None, rc=rc, finished_at=now.isoformat(timespec="seconds")))
+        rec = self.state.data["recurring"][rid]
+        retry = job.get("retry_after_min") and rec.get("tries", 1) < RECURRING_TRIES_PER_DAY
+        nxt = f"retry in {job['retry_after_min']} min (run {rec.get('tries', 1)}/{RECURRING_TRIES_PER_DAY} today)" if retry else "next try on the next UTC date"
+        self.state.event("ok" if ok else "warn", f"recurring {rid}: {'done' if ok else f'FAILED (exit {rc}); {nxt}'}", now)
+
     async def _tick(self) -> None:
+        self._start_due_recurring()
         d = self.state.data
         pending = [u for u in self.units if d["units"][u["id"]]["status"] == PENDING]
         if d["paused"] or not pending:
@@ -804,6 +1060,16 @@ class Campaign:
             self.state.event("info", f"Session {sess['date']} closed: {why}. Next session after 00:05 UTC.", now)
             await self._snapshot(sess["date"])
             return
+        condition = nxt.get("run_if_report_invalid")
+        if condition:
+            path = self.dir / str(condition["report"])
+            path = path.with_name(path.stem + "-v3.json") if path.with_name(path.stem + "-v3.json").exists() else path
+            valid, reason = validate_report(path, provenance_required=bool(condition.get("provenance_required", True)))
+            if valid:
+                self.state.update(lambda d: d["units"][nxt["id"]].update(status=SKIPPED, note=f"conditional rerun not needed: {path.name} is valid"))
+                self.state.event("ok", f"{nxt['id']}: skipped; existing report passed strict validation", now)
+                return
+            self.state.event("warn", f"{nxt['id']}: conditional rerun required ({reason})", now)
         await self.run_unit(nxt, sess)
 
     # -- control
@@ -820,6 +1086,14 @@ class Campaign:
                 if action == "retry":
                     rec["attempts"] = 0
                     d["not_before"].pop(unit, None)
+                    today = self._today()
+                    sess = d["sessions"].get(today)
+                    # A startup/configuration failure before the first measured token should not throw away a full
+                    # day's quota. Reopen only that same zero-spend session; paid failures still wait until tomorrow.
+                    if sess and sess.get("status") == "stopped" and not sess.get("used") and rec.get("session") == today:
+                        sess["status"] = "running"
+                        for key in ("ended", "why", "snapshot"):
+                            sess.pop(key, None)
             self.state.update(f)
             if action == "skip" and self.current == unit and self._proc:
                 kill_unit_process(self._proc.pid)
@@ -839,9 +1113,17 @@ class Campaign:
         out: list[dict] = []
         for day, sess in sorted(d["sessions"].items()):
             by: dict[str, float] = {}
-            for uid in sess["units"]:
-                rec, grp = d["units"][uid], self.by_id[uid].get("group", "other")
-                by[grp] = by.get(grp, 0.0) + float(rec.get("tokens") or 0)
+            attempt_ids = set(sess.get("attempt_ids") or [])
+            attempts = [a for a in d.get("attempts", []) if a.get("attempt_id") in attempt_ids]
+            if attempts:
+                for attempt in attempts:
+                    uid = attempt.get("unit_id")
+                    grp = self.by_id.get(uid, {}).get("group", "other")
+                    by[grp] = by.get(grp, 0.0) + float(attempt.get("charged_tokens") or 0)
+            else:  # read compatibility for an unmigrated in-memory fixture
+                for uid in sess.get("units", []):
+                    rec, grp = d["units"][uid], self.by_id[uid].get("group", "other")
+                    by[grp] = by.get(grp, 0.0) + float(rec.get("tokens") or 0)
             rest = sess["used"] - sum(by.values())
             if rest > 1:
                 by["unattributed"] = rest
@@ -896,6 +1178,22 @@ class Campaign:
     def snapshot(self) -> dict:
         d, now = self.state.data, self.clock.now()
         sess = d["sessions"].get(self._today())
+        provisional_tokens, provisional_source = 0, None
+        if self.current:
+            rec = d["units"].get(self.current, {})
+            attempt = next((a for a in reversed(d.get("attempts", [])) if a.get("attempt_id") == rec.get("attempt_id")), None)
+            unit = self.by_id.get(self.current, {})
+            if attempt and unit.get("measure") == "proxy":
+                live = self._proxy_total()
+                base = attempt.get("meter_start_tokens")
+                if live is not None and base is not None:
+                    provisional_tokens, provisional_source = max(0, live - base), "proxy"
+                elif attempt.get("started_epoch"):
+                    provisional_tokens = tokens_in_ledger(self.dir / "proxy_ledger.jsonl", float(attempt["started_epoch"]))
+                    provisional_source = "proxy_ledger"
+            elif attempt:
+                provisional_tokens = tokens_in_checkpoint(self.checkpoint_path(self.current))
+                provisional_source = "checkpoint" if provisional_tokens else None
         orgs = (sess or {}).get("orgs_alive") or 19
         horizon = int(self.cfg["max_days"]) + 6
         status = self.state.statuses()
@@ -912,7 +1210,10 @@ class Campaign:
             plan = plan_days(self.units, status, self.cfg, orgs, horizon, d["calibration"], now.date(), used_today=(sess or {}).get("used", 0) + running_est)
         sched = plan
         if sess:
-            ran = [{"id": x, "est": d["units"][x].get("tokens") or d["units"][x].get("est") or 0} for x in sess["units"]]
+            attempt_ids = set(sess.get("attempt_ids") or [])
+            session_attempts = [a for a in d.get("attempts", []) if a.get("attempt_id") in attempt_ids]
+            ran = ([{"id": a["unit_id"], "attempt_id": a["attempt_id"], "est": a.get("charged_tokens") or 0} for a in session_attempts]
+                   if session_attempts else [{"id": x, "est": d["units"][x].get("tokens") or d["units"][x].get("est") or 0} for x in sess["units"]])
             if self.current and self.current not in sess["units"]:
                 ran.append({"id": self.current, "est": d["units"][self.current].get("est") or 0})
             todays = {"date": sess["date"], "budget": sess["budget"], "planned": sess["used"], "units": ran}
@@ -929,15 +1230,17 @@ class Campaign:
                           "est": round(estimate(u, d["calibration"])), **{k: rec.get(k) for k in ("status", "attempts", "tokens", "started", "finished", "note", "session")}})
         total_est = sum(x["est"] for x in units if x["status"] in (PENDING, RUNNING))
         return {"history": self.quota_history(sched), "now": now.isoformat(timespec="seconds"), "paused": d["paused"], "simulate": self.simulate, "current": self.current,
+                "provisional_tokens": provisional_tokens, "provisional_source": provisional_source,
+                "provisional_used": (sess.get("used", 0) if sess else 0) + provisional_tokens,
                 "next_session_in": round(self._seconds_to_next_session()), "session": sess, "units": units, "schedule": sched,
-                "overflow": overflow(self.units, self.state.statuses(), sched), "calibration": d["calibration"], "gate": d["gate"],
-                "events": d["events"][-80:], "remaining_tokens": total_est, "config": self.cfg}
+                "overflow": overflow(self.units, self.state.statuses(), sched), "calibration": d["calibration"], "gate": d["gate"], "kg_gate": d.get("kg_gate"),
+                "events": d["events"][-80:], "remaining_tokens": total_est, "config": self.cfg, "recurring": d["recurring"]}
 
 
-def build(manifest_path: Path, simulate: bool, speed: float, already_used: int) -> Campaign:
+def build(manifest_path: Path, simulate: bool, speed: float, already_used: int, recover_running: bool = True) -> Campaign:
     manifest = load_manifest(manifest_path)
     state_dir = STATE_DIR / ("sim" if simulate else "")
-    state = State(state_dir / "state.json", manifest)
+    state = State(state_dir / "state.json", manifest, recover_running=recover_running)
     start = datetime.now(timezone.utc).replace(hour=0, minute=10, second=0, microsecond=0) if simulate else None
     return Campaign(manifest, state, Clock(speed, start), simulate=simulate, already_used_today=already_used, state_dir=state_dir)
 
@@ -954,7 +1257,26 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--already-used-today", type=int, default=0, help="tokens spent today by anything else (manual runs); subtracted from the first session")
     ap.add_argument("--orgs", type=int, default=19, help="for `plan`: organizations assumed alive")
     args = ap.parse_args(argv)
-    camp = build(args.manifest, args.simulate, args.speed if args.simulate else 1.0, args.already_used_today)
+    daemon_lock = None
+    if args.command == "start":
+        # Lock and check the listening port *before* State is constructed. State recovery deliberately kills a saved
+        # RUNNING process, so a second daemon must never reach it while the first daemon is still healthy.
+        import fcntl
+
+        STATE_DIR.mkdir(parents=True, exist_ok=True)
+        daemon_lock = (STATE_DIR / f"daemon-{args.port}.lock").open("a+")
+        try:
+            fcntl.flock(daemon_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print(f"Campaign daemon already running (lock for port {args.port} is held).", file=sys.stderr)
+            return 73
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            probe.settimeout(0.5)
+            if probe.connect_ex(("127.0.0.1", args.port)) == 0:
+                print(f"Campaign daemon already running on http://127.0.0.1:{args.port}; not touching campaign state.", file=sys.stderr)
+                return 73
+    camp = build(args.manifest, args.simulate, args.speed if args.simulate else 1.0, args.already_used_today,
+                 recover_running=args.command == "start")
     if args.command == "backup":
         camp.verify_reports()
         dst = camp.daily_snapshot(datetime.now(timezone.utc).date().isoformat())
