@@ -70,6 +70,7 @@ Ngưỡng dưới đây chốt **trước** khi xem kết quả của bước sa
 | **RQ2** | Tái dùng có chứng nhận có tránh phục vụ artifact sai trạng thái không? | Probe drift có nhãn [bench]; `v1:l1_shadow:stats` [prod] | Unsafe acceptance: cận trên Wilson ≤ 10%; luôn báo `low_similarity` của shadow |
 | **RQ3** | Trạng thái người học có làm đổi điều người học nhận được không? | Tỉ lệ lượt overlay đọc được ≥ 1 trạng thái thật; tỉ lệ đổi thứ hạng top-k; tỉ lệ gợi ý điểm yếu được kích hoạt | Chỉ mô tả. Hiệu quả học tập (Pre/Post, ANCOVA) để làm sau, vì chưa đủ người học |
 | **RQ4** | Độ chính xác của đường dựng lại | n=500 MuSiQue, gold (§4.13) | Như cũ. **Đây là đường benchmark, không phải đường chat** (§2) |
+| **RQ5–RQ9** | L1 theo khái niệm: tỉ lệ trúng, chất lượng, an toàn, tiết kiệm, cá nhân hoá | §3.9 | Đặt trước 2026-12-01 |
 
 **Số đo nền, 2026-11-30 [prod]** (chỉ đọc, tài khoản test bị loại theo email/username):
 
@@ -231,7 +232,7 @@ Nếu Jaccard khái niệm < 0,50 hoặc ứng viên đã hết hạn thì `full
 
 **Patch** thì đạt được về lý thuyết. Prod khai báo slot `wording` (`_wording_patchable`) khi bằng chứng `stable`, ý định là `explain`/`ask` và không có lỗi chẩn đoán. Nhưng với tỉ lệ lặp ≈ 2% (§1.3), số ứng viên gần như bằng 0.
 
-**Quyết định:** L1 giữ `shadow` làm công cụ đo (RQ2). Không đầu tư thêm vào L1 câu trả lời chat. Tầng tái dùng tiếp theo sẽ được chọn theo RQ1, ở mức khái niệm hoặc bài tập.
+**Quyết định:** L1 giữ `shadow` làm công cụ đo (RQ2). Không đầu tư thêm vào L1 câu trả lời chat. Tầng tái dùng tiếp theo sẽ được chọn theo RQ1, ở mức khái niệm hoặc bài tập. Kế hoạch đổi L1 sang thẻ khái niệm: §3.9.
 
 ### 3.4 Chứng chỉ κ và vô hiệu hoá có mục tiêu
 
@@ -300,6 +301,130 @@ Cache của TRACE-CAG là **cache câu trả lời**: lượt đầu sinh và gh
   benchmark QA (`benchmark_task` multihop/retrieval). Câu trúng có F1 trung bình 0,608, câu trượt 0,0. Tỉ lệ trúng ở lượt hai vì thế đo **chất lượng
   đáp án**, không đo sức chứa của cache.
 - Một câu (`2hop__57638_615257`) bị provider "không phản hồi" ở cả hai lượt và lặp lại qua nhiều run: chưa tìm nguyên nhân.
+
+### 3.9 Kế hoạch: L1 theo khái niệm, cá nhân hoá bằng cách chọn (đặt trước 2026-12-01)
+
+**Trạng thái 2026-12-01:** bước 1–3 đã xây và chạy trên prod ở chế độ **shadow** (PR #915; `TRACECAG_CONCEPT_CARD_MODE=shadow` mặc định).
+- **Code:**
+  - `api/services/trace_cag/concept_cards.py`;
+  - tra cứu trong `retrieve_node`, giới hạn 50 ms;
+  - `tracecag_turn_metrics` có thêm `seed_concepts`, `root_causes`, `intent`, `card_*`;
+  - khoá `kg:subgraph:v3` có phiên bản nội dung KG, TTL 7 ngày;
+  - script `scripts/build_concept_cards.py` (mặc định dry-run).
+- **Kiểm trên prod bằng 2 lượt chat:** khái niệm được chọn là root cause chuẩn (`concept:grammar.past_simple`, `concept:grammar.subject_verb_agreement`); dải `new` khớp mastery 0,35; collection thẻ còn rỗng, nên `card_any_status=false`.
+- **Phát hiện:** `kg_seed_concepts[0]` thường là một nút hỏi-đáp rất cụ thể (`concept:grammar.to-go-to-buy-or-to-go-buy-…`), không phải khái niệm chuẩn. Nếu lấy hạt giống làm khoá thì thẻ sẽ bị phân mảnh. Vì vậy tỉ lệ trúng RQ5 phải tính riêng cho lượt có root cause và lượt chỉ có hạt giống.
+- **Chưa làm:** sinh thẻ (`--write`, tốn quota), duyệt tay, bật `on`.
+
+**Tiến độ 2026-12-01 (PR #916, #918, #922, #923):**
+
+- **Tập khái niệm của thẻ v1.** Chỉ 20 khái niệm chuẩn của tập đóng (`DIAGNOSIS_LABELS`) được dùng làm khoá thẻ. Thứ tự chọn khái niệm: root cause → câu hỏi (ánh xạ bằng MiniLM) → hạt giống → không có.
+- **Cách dùng thẻ.** Thẻ được **thêm vào** ngữ cảnh cùng tối đa 3 đoạn bằng chứng, không thay bằng chứng. Lượt nào đã dùng thẻ thì không ghi L0.
+- **Sinh thẻ.** Sinh 4 level A1–B2 × 3 dải × `lang=vi`, vì 10/10 người dùng thật có tiếng mẹ đẻ là tiếng Việt và hầu hết ở A1–B2.
+  - **Lần đầu chỉ 19% thẻ qua cổng.** Rubric chấm "thuật ngữ quá khó" cả với B1/B2, và giám khảo tự mâu thuẫn trong lời nhận xét.
+  - **Cách sửa:** rubric chấm theo từng tiêu chí, chỉ các tiêu chí chặn mới loại thẻ (`level` chỉ chặn ở A1/A2); sinh lại tối đa 3 lần, đưa lời nhận xét vào lần sinh sau.
+  - **Sau khi sửa:** 91–95% thẻ qua cổng, khoảng 3,7k token mỗi thẻ.
+- **Soát thẻ: Opus soát 100% thẻ v1** (lệch khỏi kế hoạch "duyệt tay 50 khái niệm đầu").
+  - Trên 154 thẻ đã qua cổng tự động, **21 thẻ (14%) vẫn sai và bị loại**. Ví dụ: "a hour"; "come across it" bị coi là sai; "like/love chỉ đi với -ing"; quy tắc "no exceptions"; ví dụ thì hoàn thành đặt trong thẻ quá khứ đơn mà không ghi chú; `vi_note` lẫn ký tự CJK.
+  - **Kết luận: cổng tự động là chưa đủ.** Bước người soát là bắt buộc, và đây là điều kiện của RQ7.
+- **Ánh xạ câu hỏi → khái niệm.** Hiệu chuẩn trên prod: 232 câu hỏi do LLM sinh, chia 50/50 theo seed, mục tiêu precision 0,90 trên nửa hiệu chuẩn. Ngưỡng chọn được: `sim ≥ 0,31`, `margin ≥ 0,11`.
+  - Nửa kiểm tra: precision **0,88** [0,74; 0,95], coverage **0,47** [0,37; 0,58].
+  - 3/5 lỗi là khái niệm kề nhau; 2 lỗi là câu ngoài tập bị gán vào `comparatives`.
+  - Ngưỡng giữ nguyên như đã chọn trên nửa hiệu chuẩn, không chỉnh theo nửa kiểm tra.
+- **Phát hiện khi chat thử bằng tài khoản thật:**
+  - một lượt có lỗi gerund (A2, dải *new*) tra **trúng** thẻ đã duyệt;
+  - câu "explain when to use a and an" trước PR #922 không ra khái niệm nào;
+  - Lexi gọi "Hoàng Thiên" lúc là "Thien" lúc là "Hoàng". Đã sửa: người học Việt được gọi bằng tên, có danh sách họ phổ biến để nhận ra thứ tự tên kiểu Tây;
+  - đường dự phòng `/lexi/chat` không ghi usage token (chỉ `/lexi/stream` có), nên RQ8 phải đo trên đường stream.
+
+
+**Vì sao.** Đến 2026-12-01, L0 trúng **0 lần trên ≈170 lượt của người dùng thật**. Cả 73 lần trúng trong `tracecag_turn_metrics` đều thuộc 4 tài khoản test (mỗi phiên 1 lần). Câu trả lời lẽ ra được L1 dùng lại chỉ giống câu dựng mới ở mức F1 0,50 (151 lượt shadow). Không tầng nào trúng theo kiểu "cùng câu hỏi". Thứ lặp lại là **khái niệm**.
+
+Chạy lại `collect_seed_concepts` (bước tìm khái niệm hạt giống của chat, level B1, top 5) trên 141 tin nhắn của 10 người dùng thật. Chỉ xuất số tổng hợp, chạy trên bản sao Kuzu bên trong container:
+
+| Mức hạt | "Đã gặp trước đó" | Wilson 95% |
+|---|---|---|
+| câu hỏi y hệt | ≈ 2% (§1.3) | — |
+| khái niệm chính của câu, cùng người | 54/141 = 38% | 31–47% |
+| **khái niệm chính của câu, mọi người** | **84/141 = 60%** | **51–67%** |
+| bộ hạt giống y hệt (= khoá `kg:subgraph:v2`) | 73/141 = 52% | 44–60% |
+
+- 251 khái niệm khác nhau; 20 khái niệm đầu chiếm 49% số lần xuất hiện.
+- Loại câu (`_infer_intent_pre_diagnosis`): hỏi 46%, sửa câu 39%, xin giải thích 13%, luyện tập 1%.
+- **Đạt ngưỡng RQ1 (≥ 20%) ở mức khái niệm**, kể cả cận dưới.
+- Hạn chế: n nhỏ; đếm trên toàn bộ lịch sử, bỏ qua TTL; cố định level B1. Khi tách theo level, số trúng sẽ giảm.
+
+**Thiết kế: giữ L0/L1/L2, đổi cái L1 tái dùng.**
+
+| Tầng | Hiện tại | Sau thay đổi |
+|---|---|---|
+| L0 | câu trả lời trọn vẹn, khoá theo user + câu + ngữ cảnh | **giữ nguyên** |
+| L1 | câu trả lời gần khớp của *cùng người* (shadow, không thể trúng §3.3) | **thẻ khái niệm dùng chung**. Khoá `(concept_id, CEFR, ngôn ngữ giải thích, dải mastery, kg_version, policy_version)`. Thẻ gồm giải thích quy tắc, 2–3 ví dụ, lỗi hay gặp, câu hỏi kiểm tra. **Không chứa** gì của người học |
+| L2 | dựng lại đầy đủ | **giữ nguyên**. Thêm: khi L2 chạy cho khái niệm chưa có thẻ, sinh thẻ và cho vào L1 sau cổng chất lượng |
+
+- **Dải mastery** lấy từ `learner_concept_states`, ngưỡng 0,40 / 0,70: *mới* (giải thích từ gốc), *đang học* (tập trung lỗi hay gặp), *đã vững* (nhắc ngắn, ngoại lệ). Đây là chỗ cá nhân hoá đi vào cache: **trạng thái người học chọn thẻ**, nên mastery qua ngưỡng thì người học tự nhận thẻ khác.
+- **Quyết định của cổng L1** (cùng ba nhánh reuse/patch/full như §3.1):
+  - **reuse**: chỉ cho câu loại *xin giải thích*. Trả thẻ, cộng một câu mở đầu ngắn gắn với câu của người học; câu này sinh mới, không lưu.
+  - **patch**: câu loại *hỏi* và *sửa câu*. LLM vẫn sinh câu trả lời cho lượt này, nhưng nhận **thẻ thay cho gói bằng chứng thô**. Phần sửa câu của người học luôn sinh mới.
+  - **full**: không có thẻ, khái niệm hạt giống không chắc, hoặc PCC lệch.
+- **PCC** giữ cổng cứng, chỉ đổi chiều so khớp:
+  - bỏ `user_scope` và `context_digest`, vì thẻ không thuộc người nào và không thuộc hội thoại nào;
+  - thêm khớp level, ngôn ngữ, dải mastery, `kg_version`, `policy_version`.
+- **SCAR-L1 ρ** đo độ chắc rằng khái niệm hạt giống đúng là điều người học hỏi: điểm semantic seed, khoảng cách giữa top-1 và top-2, độ hợp giữa loại câu và loại thẻ. Không còn so câu với câu.
+- **Chứng chỉ κ** của thẻ ghi:
+  - phụ thuộc `kg:concept:{id}@version`, `policy:tracecag:card`, hash nguồn bằng chứng;
+  - dải mastery đã dùng;
+  - kết quả cổng chất lượng.
+
+  Chỉ mục phụ thuộc ngược (§3.4) loại thẻ khi đồ thị hoặc chính sách đổi.
+- **Cổng chất lượng trước khi cho vào L1:**
+  - kiểm mù bằng LLM thứ hai: trả lời câu hỏi kiểm tra của thẻ mà không xem đáp án, phải khớp;
+  - mọi ví dụ phải được bằng chứng KG hỗ trợ;
+  - 50 khái niệm đầu được duyệt tay một lần.
+
+  Thẻ sai thì sai cho nhiều người, nên ngưỡng ở đây chặt hơn L0.
+- **Sửa kèm (K1, nhỏ):** khoá `kg:subgraph:v2` (`kg_service_v3.expand_best_first`) chưa có `kg_version`, nên đang dựa vào TTL 30 phút để tránh dữ liệu cũ. Chính TTL đó làm mất phần lớn số lần trúng (52% trên 3 tuần). Thêm `kg_version` vào khoá rồi nâng TTL lên nhiều ngày.
+
+**Pipeline cũ và mới:**
+
+```
+Cũ: câu → khoá L0 → trúng? trả lời (0 LLM)
+                   → trượt → L1 (shadow, không phục vụ) → L2: chẩn đoán ∥ KG → truy hồi → xếp hạng → LLM (prompt có ~k đoạn bằng chứng)
+
+Mới: câu → khoá L0 → trúng? trả lời (0 LLM)                                  [không đổi]
+                    → trượt → hạt giống KG (vốn đã chạy ở L2, chỉ dời lên trước)
+                              → đọc mastery (đã có, §2.3) → dải
+                              → L1 thẻ (concept, level, ngôn ngữ, dải)
+                                  reuse : thẻ + câu mở đầu ngắn (1 lần gọi LLM nhỏ)
+                                  patch : LLM sinh câu trả lời với thẻ thay cho bằng chứng thô
+                                  full  : L2 như cũ → sinh thẻ nếu khái niệm thuộc nhóm đầu → cổng chất lượng → L1
+```
+
+Code thay đổi:
+- dời bước hạt giống lên trước cổng L1;
+- module thẻ mới (khoá, κ, cổng chất lượng);
+- prompt của L2 nhận thẻ khi có;
+- thêm `kg_version` vào khoá K1.
+
+Giữ nguyên: L0, L2, chứng chỉ, chỉ mục ngược, overlay, cấu trúc graph.
+
+**Câu hỏi và ngưỡng đặt trước** (chốt trước khi đo; RQ1–RQ4 ở §1.3 giữ nguyên):
+
+| RQ | Câu hỏi | Ngưỡng |
+|---|---|---|
+| RQ5 | Tỉ lệ trúng L1 thẻ trên lưu lượng thật (shadow) | Cận dưới Wilson ≥ 30% số lượt *hỏi* và *xin giải thích* |
+| RQ6 | Chất lượng khi dùng thẻ so với sinh mới, so cặp mù, n ≥ 200 | Không kém hơn, biên 5 điểm % (cận dưới CI của hiệu > −0,05) |
+| RQ7 | An toàn | 0 thẻ được phục vụ sau khi phụ thuộc đổi (test bắt buộc); thẻ sai lọt qua cổng: cận trên Wilson ≤ 2% trên mẫu duyệt tay |
+| RQ8 | Tiết kiệm trên lượt trúng | Token vào và p50 thời gian tới chữ đầu tiên giảm ≥ 25%, kèm CI ghép cặp |
+| RQ9 | Cá nhân hoá | Mô tả tỉ lệ lượt nhận thẻ khác dải *mới*. Sau đó so `ERR_k` có và không có thẻ theo dải (cần đủ người học, ghi là hạn chế) |
+
+**Thứ tự** (mỗi bước dừng xem số):
+1. Ghi `seed_concepts` (top 5) và `intent` vào `tracecag_turn_metrics`. Không đổi hành vi; đo RQ1/RQ5 trực tiếp thay vì chạy lại.
+2. K1: thêm `kg_version` vào khoá, nâng TTL, đếm trúng.
+3. L1 thẻ ở chế độ shadow: tính khoá, ghi "lẽ ra trúng", không phục vụ.
+4. Sinh sẵn thẻ cho 50 khái niệm đầu × 3 dải, qua cổng chất lượng và duyệt tay; chạy RQ6. Bước này tốn quota: ước tính trước theo CLAUDE mục 4.
+5. Phục vụ: *xin giải thích* trước, rồi *hỏi*, rồi phần giải thích lỗi của *sửa câu*.
+
+Nếu RQ5 hoặc RQ6 không đạt ngưỡng: giữ L1 ở shadow và ghi kết quả âm vào §6.
 
 ---
 
@@ -585,6 +710,11 @@ Cùng reader, cùng mẫu lồng nhau seed 42, ΔF1 ghép cặp bootstrap, bỏ 
 **CI so với cả hai baseline chính đều chứa 0: không viết "F1 cao hơn HippoRAG/CAG".** Điều đo được là F1 chưa phân biệt được với một phần ba token mỗi câu, và HippoRAG còn tốn **16.317.246 token index một lần** (23.918 lần gọi). Trên cùng 180 câu, hệ thống F1 0,548, HippoRAG ép 0,494; mức +0,30 so với CAG "được trả unknown" gần như hoàn toàn do chính sách đọc (§4.11), đúng như đã cảnh báo.
 
 Theo hop so với `hipporag_forced`: 2-hop (n=254) +0,068 [+0,002; +0,133]; 3-hop (n=169) −0,023 [−0,102; +0,059]; 4-hop (n=75) +0,073 [−0,039; +0,188]. F1 tuyệt đối 2/3/4-hop: hệ thống 0,605 / 0,469 / 0,360; HippoRAG ép 0,537 / 0,492 / 0,288.
+
+**Kiểm định bổ sung cho bài báo (2026-11-30, offline, 0 token; `writing_outputs/.../paper_figs/paper_stats.py` → `paper_numbers.json`).** Quy ước ghép cặp: nhánh S (RAG-5, LC-50) ghép với lượt TRACE-CAG của `fair-rag-n500`; nhánh R/F với `final-n500` (hai lượt trùng đáp án 490/498). Holm trên họ 6 phép so chính (S và F), tách F1 và EM.
+- So với HippoRAG ép: ΔEM +0,050 [+0,002; +0,100], McNemar chính xác p=0,052 (Holm 0,093); cận dưới một phía 95% của ΔF1 −0,001. So với CAG công bằng (LC-50): ΔEM +0,044 [+0,002; +0,087], McNemar p=0,047 (Holm 0,093); cận dưới ΔF1 −0,003. Tức là "F1 không thua quá 0,01" ở α=0,05 (biên 0,01 chọn **sau** khi chạy, phải ghi rõ). d_z: 0,07 (cả hai), 0,34 (RAG-5 S), 0,13 (`ours_forced`).
+- F1/1k token: TRACE-CAG 0,260; RAG-5 S 0,318; HippoRAG ép 0,079; LC-50 0,080. Biên Pareto (F1 theo token) của 11 nhánh: chỉ RAG-5 S và TRACE-CAG.
+- Bộ điều khiển: chứng chỉ 56/62 → 0/62 (Fisher p=1,4e−28); nhánh patch phục vụ thêm 20, mất 1 biến thể an toàn so với `l0_l1_certificate` (McNemar p=2,1e−5). Cụm diễn đạt lại (`controller-clusters-v2`, cùng reader `qwen3.8-27b`): L1 phục vụ 21/32 câu lạnh có và không có chứng chỉ, đáp án trùng `l2_only` 32/32, token lượt lạnh 560 → 198; `l2_only` chạy đầu job nên độ trễ của nó không so được. Bảng L1 cũ trong bài (reader `qwen3.6-27b`) đã được thay bằng số này.
 
 Recall@5 từ `published_baseline` (cùng mẫu 500 câu): HippoRAG 59,3; retriever ta 58,7; Contriever 47,5. Cổng độ trung thực đạt (gain +11,8 so với +5 của bài báo; khoảng cách lớn hơn công bố nên phải nêu khi trình bày). Số 61,9 của `public-qa` là bộ đo khác, không đặt cạnh ba số này.
 

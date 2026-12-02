@@ -172,6 +172,10 @@ Chữ "verdicts" trong hai file `.gz` của bản sửa là bản cũ (lỗi chi
 - Gộp 1.000 câu (988 cặp hợp lệ, bootstrap 10.000, seed 42, F1 chuẩn SQuAD): ΔF1 +0,138 [+0,114; +0,163], thắng/thua 205/47; F1 0,520 so với 0,381.
 - Hai nhánh khác nhau đúng `enable_ircot` + `ircot_corpus` (NOT attributable cho từng trường riêng; quy được cho truy hồi nhiều bước như một khối).
 
+## Số trong bài báo `pdf/TRACE-CAG.tex` (2026-11-30)
+
+Mọi số của §7 bài báo (CI của EM và token, ΔEM + McNemar, Holm, d_z, cận dưới một phía, ΔF1 theo hop, F1/1k token) được tính lại offline từ các report gold ở trên bằng `../paper_figs/paper_stats.py` và lưu ở `../paper_figs/paper_numbers.json`; hình `f1_vs_tokens.png`, `forest.png` vẽ từ file đó (`make_paper_figs.py`). Không gõ tay số vào bài.
+
 <!-- TRACE_CAG_GOLD:START -->
 ## Gold bundle tự động
 

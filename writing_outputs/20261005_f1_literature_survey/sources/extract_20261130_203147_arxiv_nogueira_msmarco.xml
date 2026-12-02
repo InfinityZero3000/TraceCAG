@@ -1,0 +1,86 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<feed xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/" xmlns:arxiv="http://arxiv.org/schemas/atom" xmlns="http://www.w3.org/2005/Atom">
+  <id>https://arxiv.org/api/I5VU011i5+hAb6J2s9aEAAuKeCY</id>
+  <title>arXiv Query: search_query=&amp;id_list=1901.04085,1611.09268&amp;start=0&amp;max_results=10</title>
+  <updated>2026-11-30T13:31:48Z</updated>
+  <link href="https://arxiv.org/api/query?search_query=&amp;start=0&amp;max_results=10&amp;id_list=1901.04085,1611.09268" type="application/atom+xml"/>
+  <opensearch:itemsPerPage>10</opensearch:itemsPerPage>
+  <opensearch:totalResults>2</opensearch:totalResults>
+  <opensearch:startIndex>0</opensearch:startIndex>
+  <entry>
+    <id>http://arxiv.org/abs/1901.04085v5</id>
+    <title>Passage Re-ranking with BERT</title>
+    <updated>2020-04-14T14:57:40Z</updated>
+    <link href="https://arxiv.org/abs/1901.04085v5" rel="alternate" type="text/html"/>
+    <link href="https://arxiv.org/pdf/1901.04085v5" rel="related" type="application/pdf" title="pdf"/>
+    <summary>Recently, neural models pretrained on a language modeling task, such as ELMo (Peters et al., 2017), OpenAI GPT (Radford et al., 2018), and BERT (Devlin et al., 2018), have achieved impressive results on various natural language processing tasks such as question-answering and natural language inference. In this paper, we describe a simple re-implementation of BERT for query-based passage re-ranking. Our system is the state of the art on the TREC-CAR dataset and the top entry in the leaderboard of the MS MARCO passage retrieval task, outperforming the previous state of the art by 27% (relative) in MRR@10. The code to reproduce our results is available at https://github.com/nyu-dl/dl4marco-bert</summary>
+    <category term="cs.IR" scheme="http://arxiv.org/schemas/atom"/>
+    <category term="cs.CL" scheme="http://arxiv.org/schemas/atom"/>
+    <category term="cs.LG" scheme="http://arxiv.org/schemas/atom"/>
+    <published>2019-01-13T23:27:58Z</published>
+    <arxiv:primary_category term="cs.IR"/>
+    <author>
+      <name>Rodrigo Nogueira</name>
+    </author>
+    <author>
+      <name>Kyunghyun Cho</name>
+    </author>
+  </entry>
+  <entry>
+    <id>http://arxiv.org/abs/1611.09268v3</id>
+    <title>MS MARCO: A Human Generated MAchine Reading COmprehension Dataset</title>
+    <updated>2018-10-31T14:46:47Z</updated>
+    <link href="https://arxiv.org/abs/1611.09268v3" rel="alternate" type="text/html"/>
+    <link href="https://arxiv.org/pdf/1611.09268v3" rel="related" type="application/pdf" title="pdf"/>
+    <summary>We introduce a large scale MAchine Reading COmprehension dataset, which we name MS MARCO. The dataset comprises of 1,010,916 anonymized questions---sampled from Bing's search query logs---each with a human generated answer and 182,669 completely human rewritten generated answers. In addition, the dataset contains 8,841,823 passages---extracted from 3,563,535 web documents retrieved by Bing---that provide the information necessary for curating the natural language answers. A question in the MS MARCO dataset may have multiple answers or no answers at all. Using this dataset, we propose three different tasks with varying levels of difficulty: (i) predict if a question is answerable given a set of context passages, and extract and synthesize the answer as a human would (ii) generate a well-formed answer (if possible) based on the context passages that can be understood with the question and passage context, and finally (iii) rank a set of retrieved passages given a question. The size of the dataset and the fact that the questions are derived from real user search queries distinguishes MS MARCO from other well-known publicly available datasets for machine reading comprehension and question-answering. We believe that the scale and the real-world nature of this dataset makes it attractive for benchmarking machine reading comprehension and question-answering models.</summary>
+    <category term="cs.CL" scheme="http://arxiv.org/schemas/atom"/>
+    <category term="cs.IR" scheme="http://arxiv.org/schemas/atom"/>
+    <published>2016-11-28T18:14:11Z</published>
+    <arxiv:primary_category term="cs.CL"/>
+    <author>
+      <name>Payal Bajaj</name>
+    </author>
+    <author>
+      <name>Daniel Campos</name>
+    </author>
+    <author>
+      <name>Nick Craswell</name>
+    </author>
+    <author>
+      <name>Li Deng</name>
+    </author>
+    <author>
+      <name>Jianfeng Gao</name>
+    </author>
+    <author>
+      <name>Xiaodong Liu</name>
+    </author>
+    <author>
+      <name>Rangan Majumder</name>
+    </author>
+    <author>
+      <name>Andrew McNamara</name>
+    </author>
+    <author>
+      <name>Bhaskar Mitra</name>
+    </author>
+    <author>
+      <name>Tri Nguyen</name>
+    </author>
+    <author>
+      <name>Mir Rosenberg</name>
+    </author>
+    <author>
+      <name>Xia Song</name>
+    </author>
+    <author>
+      <name>Alina Stoica</name>
+    </author>
+    <author>
+      <name>Saurabh Tiwary</name>
+    </author>
+    <author>
+      <name>Tong Wang</name>
+    </author>
+  </entry>
+</feed>
