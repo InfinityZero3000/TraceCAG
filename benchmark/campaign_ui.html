@@ -139,6 +139,9 @@
     </div>
 
     <div class="card"><h2>F1 / EM của các nhánh đã đo xong</h2><div class="scroll" id="headline"><div class="empty">Chưa có đơn vị nào xong.</div></div></div>
+    <div class="card"><div class="bar"><h2 style="margin:0">Research readiness &amp; reruns</h2><span id="readySummary" class="pill pending">Đang tải…</span></div>
+      <div class="scroll" id="readiness" style="margin-top:var(--s3)"><div class="empty">Đang kiểm tra provenance và report…</div></div>
+      <div class="note">valid = dùng được · recompute = chỉ tính lại offline · rerun = phải gọi model · provisional quota chưa được cộng vào số finalized.</div></div>
   </section>
 
   <!-- ── So sánh baseline ────────────────────────────────────── -->
@@ -205,13 +208,14 @@ const LABEL = { done: "Xong", running: "Đang chạy", pending: "Chờ", failed:
 const PAGES = [["overview", "Tổng quan"], ["compare", "So sánh baseline"], ["schedule", "Lịch & các bước"], ["results", "Kết quả"], ["figures", "Hình kiểm định"], ["log", "Log & sự kiện"]];
 const SET_TITLES = { main: "So sánh cuối: n=500, baseline trên cùng câu hỏi", ladder: "Mỗi khối đóng góp bao nhiêu (n=200)", sweep: "CAG: bao nhiêu ngữ cảnh là đủ (n=200; nhánh 50 đoạn là 200 câu đầu của run n=500)",
   cache: "Cấu hình cuối với cache đáp án (n=200, lạnh rồi ấm)", controller: "Bộ điều khiển tái dùng trên cụm câu diễn đạt lại (n=32, lạnh rồi ấm)", latency: "Chi phí và độ trễ, từng câu một (n=30)", drift: "An toàn của cache trên probe drift (tập test)" };
-const SETS = [["main", "So sánh cuối"], ["ladder", "Đóng góp từng khối"], ["sweep", "CAG theo cỡ ngữ cảnh"], ["cache", "Cache"], ["controller", "Bộ điều khiển"], ["latency", "Độ trễ"], ["drift", "An toàn khi drift"]];
+const SETS = [["main", "So sánh cuối"], ["ladder", "Đóng góp từng khối"], ["sweep", "CAG theo cỡ ngữ cảnh"], ["cache", "Cache"], ["controller", "Bộ điều khiển"], ["latency", "Độ trễ"], ["drift", "An toàn khi drift"], ["kg", "Cầu nối KG (thăm dò)"], ["tutor", "Gia sư KG (thăm dò)"], ["pers", "Gia sư KG: trạng thái (n=30 thăm dò, n=221 xác nhận)"]];
 const FIGSETS = [["quota", "Quota"], ...SETS];
 const FIG_NAMES = { paired_delta_forest: ["Hiệu F1 ghép cặp", "Hệ thống trừ từng baseline, CI 95% bootstrap, p, thắng/thua"],
   publicqa_quality: ["F1 và EM", "Mỗi nhánh, cùng câu hỏi"], three_axis_tradeoff: ["Độ chính xác theo chi phí", "F1 theo token mỗi câu, cả hai trục kèm CI"],
   cost_per_question: ["Token mỗi câu", "Mọi lần gọi provider, kèm CI"], latency_provider: ["Thời gian provider", "p50 và p95 trong các lần gọi"],
   paired_cost_forest: ["Hiệu chi phí và thời gian", "Ghép cặp, CI 95%"], cache_effect: ["Cache: lạnh và ấm", "Token, độ trễ, tỉ lệ trúng, đáp án giống lần đầu"],
   drift_unsafe_acceptance: ["Chấp nhận không an toàn", "Từng biến thể bộ điều khiển, Wilson CI 95%"], drift_route_accuracy: ["Định tuyến đúng", "Wilson CI 95%"],
+  reuse_vs_fresh: ["Tái dùng so với dựng lại", "Lượt đầu: token, tỉ lệ phục vụ bằng tái dùng, và đáp án giống đáp án dựng mới (Wilson CI)"],
   quota_by_day: ["Quota theo ngày", "Theo nhóm; ngày tới là kế hoạch"], quota_cumulative: ["Quota tích luỹ", "So với tổng cần"], quota_estimate_accuracy: ["Ước lượng so với đo thật", "Vượt 1,10 là đã dùng sang dự phòng"] };
 const MODE_NAMES = { rag_topk: "RAG top-5", rag_topk_ircot_think_guess_cx: "TRACE-CAG (cấu hình cuối)", cag_longcontext: "CAG (50 đoạn)", hipporag: "HippoRAG 2", hipporag_forced: "HippoRAG 2 (ép kết luận)",
   ours: "RAG chuẩn, retriever ta", ours_forced: "RAG chuẩn, retriever ta (ép)", contriever: "RAG chuẩn, Contriever", contriever_forced: "RAG chuẩn, Contriever (ép)", none: "Không truy hồi", none_forced: "Không truy hồi (ép)",
@@ -221,7 +225,7 @@ const MODE_NAMES = { rag_topk: "RAG top-5", rag_topk_ircot_think_guess_cx: "TRAC
 // and not policy; the HippoRAG 2 recipe as published calibrates reader and prompt. `rag_topk` and `cag_longcontext`
 // may answer "unknown" (58% and 70% of questions at n=500): reference only, never a headline comparison.
 const SYSTEMS = [
-  { mode: "rag_topk_ircot_think_guess_cx", name: "TRACE-CAG (ours)", role: "Hệ thống", rc: "system", unit: "final-n500" },
+  { mode: "rag_topk_ircot_think_guess_cx", name: "TRACE-CAG, đường dựng lại (cache tắt)", role: "Hệ thống", rc: "system", unit: "final-n500" },
   { mode: "hipporag_forced", name: "HippoRAG 2 (forced answer)", role: "Baseline chính", rc: "hipporag", unit: "hippo-reader-n500", hippo: true },
   { mode: "cag_longcontext_think_guess", name: "CAG (long-context, 50 passages, same reader policy)", role: "Baseline chính", rc: "cag", unit: "fair-cag-n500" },
   { mode: "ours_forced", name: "Standard RAG · our retriever (HippoRAG 2 recipe, forced answer)", role: "Đối chứng chính", rc: "control", unit: "rag-ours-n500" },
@@ -237,6 +241,18 @@ const SYSTEMS = [
 ];
 const RCOLOR = { system: "#6CCB9B", hipporag: "#5B9CF5", cag: "#F5B76A", control: "#F08CAE", calib: "#9AA5B1", ref: "#D3D8DE" };
 SYSTEMS.forEach((x) => { MODE_NAMES[x.mode] = x.name; });
+// the other arms, named as in the figures (campaign_figures.py LABELS)
+Object.assign(MODE_NAMES, {
+  rag_topk_ircot: "RAG top-5 + IRCoT", rag_topk_ircot_think: "+ IRCoT + reasoning", rag_topk_ircot_think_guess: "+ IRCoT + reasoning + no abstention",
+  rag_topk_ircot_think_guess_cx_cached: "TRACE-CAG + answer cache (L0/L1)",
+  l2_only: "Always rebuild (L2 only)", exact_cache: "Exact-match cache", l0_l1_no_certificate: "L0/L1 reuse, no certificate",
+  l0_l1_certificate: "L0/L1 reuse with certificate", tracecag_cached: "TRACE-CAG controller (cached)",
+  diag_v1_shipped: "Diagnosis v1 · shipped map", diag_v1_map: "Diagnosis v1 · pinned label map", diag_closed_map: "Diagnosis closed labels · pinned map",
+  diag_v1_linker: "Diagnosis v1 · TF-IDF linker (exploratory)",
+  tutor_kg_off: "Tutor · KG off", tutor_kg_on: "Tutor · KG on", tutor_kg_dense: "Tutor · KG, no best-first expansion", tutor_overlay: "Tutor · KG + learner overlay",
+  tutor_traversal: "Tutor · KG + mastery traversal", tutor_traversal_b: "Tutor · mastery traversal, learner B",
+  tutor_pers_weak: "Tutor · weak on the error's concept", tutor_pers_strong: "Tutor · strong on the error's concept",
+  tutor_pers_placebo: "Tutor · hint points elsewhere (placebo)", tutor_pers_weak_repeat: "Tutor · weak, asked again" });
 const mname = (m) => MODE_NAMES[m] ? `${MODE_NAMES[m]} <span class="muted">${esc(m)}</span>` : esc(m);
 const MCOLOR = ["#5B9CF5", "#F08CAE", "#6CCB9B", "#F5B76A", "#A98BE8", "#6CC6D9", "#9AA5B1"];
 
@@ -278,7 +294,7 @@ $("nav").addEventListener("keydown", (ev) => {
   go(PAGES[j][0]); $("t-" + PAGES[j][0]).focus();
 });
 function loadPage() {
-  if (page === "overview") { loadLive(); loadHeadline(); }
+  if (page === "overview") { loadLive(); loadHeadline(); loadReadiness(); }
   if (page === "compare") loadCompare();
   if (page === "results") loadResults();
   if (page === "figures") loadFigures();
@@ -297,10 +313,10 @@ function render() {
   $("status").className = "pill " + (st === "paused" ? "warn" : st); $("status").textContent = stText;
   $("pause").textContent = s.paused ? "Tiếp tục" : "Tạm dừng"; $("pause").onclick = () => control(s.paused ? "resume" : "pause");
 
-  const budget = sess ? sess.budget : 0, used = sess ? sess.used : 0, pct = budget ? Math.min(100, 100 * used / budget) : 0;
-  $("spent").textContent = `${tok(used)} / ${tok(budget)}`;
-  $("spentMeter").className = "meter" + (used > budget ? " over" : ""); $("spentMeter").firstElementChild.style.width = pct + "%";
-  $("spentSub").textContent = sess ? `Phiên ${sess.date}: ${sess.status === "running" ? "đang mở" : "đã đóng"}${sess.why ? " · " + sess.why : ""}${sess.carry_over ? " · ngân sách giảm vì hôm qua tiêu muộn" : ""}` : "Chưa mở phiên";
+  const budget = sess ? sess.budget : 0, used = sess ? sess.used : 0, shownUsed = Math.max(used, s.provisional_used || 0), pct = budget ? Math.min(100, 100 * shownUsed / budget) : 0;
+  $("spent").textContent = `${tok(shownUsed)} / ${tok(budget)}`;
+  $("spentMeter").className = "meter" + (shownUsed > budget ? " over" : ""); $("spentMeter").firstElementChild.style.width = pct + "%";
+  $("spentSub").textContent = sess ? `Phiên ${sess.date}: ${sess.status === "running" ? "đang mở" : "đã đóng"}${s.provisional_tokens ? ` · +${tok(s.provisional_tokens)} provisional từ ${s.provisional_source}` : ""}${sess.why ? " · " + sess.why : ""}${sess.carry_over ? " · ngân sách giảm vì hôm qua tiêu muộn" : ""}` : "Chưa mở phiên";
   $("orgs").textContent = sess ? `${sess.orgs_alive} / ${sess.keys}` : "–";
   $("orgsSub").textContent = sess ? `Ngân sách = tổ chức × 200k × ${Math.round(s.config.usable_fraction * 100)}%` : "Thăm dò khi mở phiên";
   const reqDone = req.filter((u) => u.status === "done").length;
@@ -347,8 +363,8 @@ function render() {
 }
 
 // ── quota charts ─────────────────────────────────────────────
-const GROUPS = { hipporag: "HippoRAG", calibration: "Hiệu chuẩn / baseline", system: "Hệ thống", cag: "CAG", cache: "Cache và drift", other: "Khác", unattributed: "Không gán (chạy tay)" };
-const GCOLOR = { hipporag: "#5B9CF5", calibration: "#F08CAE", system: "#6CCB9B", cag: "#F5B76A", cache: "#A98BE8", other: "#9AA5B1", unattributed: "#6CC6D9" };
+const GROUPS = { hipporag: "HippoRAG", calibration: "Hiệu chuẩn / baseline", system: "Hệ thống", cag: "CAG", cache: "Cache và drift", kg: "Đồ thị tri thức (thăm dò)", other: "Khác", unattributed: "Không gán (chạy tay)" };
+const GCOLOR = { hipporag: "#5B9CF5", calibration: "#F08CAE", system: "#6CCB9B", cag: "#F5B76A", cache: "#A98BE8", kg: "#E8D36B", other: "#9AA5B1", unattributed: "#6CC6D9" };
 function axes(W, H, L, B, T, R, ymax, y, ticks = 4, fmt = (v) => (v / 1e6).toFixed(1) + "M") {
   let s = "";
   for (let t = 0; t <= ticks; t++) { const v = (ymax * t) / ticks; s += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--border)" stroke-width="1"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="var(--muted)">${fmt(v)}</text>`; }
@@ -574,6 +590,23 @@ async function loadFigures() {
   $("figSets").innerHTML = html || '<div class="card empty">Chưa có hình kiểm định nào. Hình quota xuất sau bước đầu tiên; hình thống kê xuất sau mỗi bước có kết quả.</div>';
 }
 
+// ── research readiness ──────────────────────────────────────
+async function loadReadiness() {
+  try {
+    const r = await (await api("/api/research-readiness")).json();
+    const c = r.counts || {}, ready = !!r.gold_ready;
+    $("readySummary").className = "pill " + (ready ? "done" : (c.rerun || c.blocked ? "failed" : "warn"));
+    $("readySummary").textContent = ready ? "GOLD READY" : `valid ${c.valid || 0} · offline ${c.recompute || 0} · rerun ${c.rerun || 0} · chờ ${c.pending || 0}`;
+    const cls = { valid: "done", recompute: "warn", rerun: "failed", pending: "pending", blocked: "blocked" };
+    $("readiness").innerHTML = `<table><thead><tr><th>Trạng thái</th><th>Bằng chứng</th><th>Vai trò</th><th>Lý do / report</th><th class="r">Quota nếu chạy</th></tr></thead><tbody>${
+      (r.rows || []).map((x) => `<tr><td><span class="pill ${cls[x.readiness] || "pending"}">${esc(x.readiness)}</span></td><td><strong>${esc(x.unit)}</strong><div class="muted">${esc(x.title)}</div></td><td>${esc(x.evidence_role)}</td><td class="muted">${esc(x.reason || x.report || "")}</td><td class="r">${x.readiness === "rerun" ? tok(x.est_tokens) : "0"}</td></tr>`).join("")
+    }</tbody></table>`;
+  } catch (e) {
+    $("readySummary").className = "pill failed"; $("readySummary").textContent = "Lỗi readiness";
+    $("readiness").innerHTML = `<div class="empty">${esc(e)}</div>`;
+  }
+}
+
 // ── log ──────────────────────────────────────────────────────
 async function loadLog() {
   if (!selected) return;
@@ -618,7 +651,7 @@ function tidy(s) {
   return s;
 }
 async function refresh() {
-  try { state = tidy(await (await api("/api/state")).json()); render(); if (page === "log") loadLog();
+  try { state = tidy(await (await api("/api/state")).json()); render(); if (page === "log") loadLog(); if (page === "overview") loadReadiness();
     const sig = doneSig(); if (lastSig !== null && sig !== lastSig) { if (page === "overview") loadHeadline(); if (page === "compare") loadCompare(); if (page === "results") loadResults(); if (page === "figures") loadFigures(); } lastSig = sig; }
   catch (e) { $("status").textContent = "Không kết nối được daemon"; $("status").className = "pill failed"; }
 }

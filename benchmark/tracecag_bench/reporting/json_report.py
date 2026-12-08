@@ -17,14 +17,27 @@ def dataset_sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def _sha256_json(value: object) -> str:
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str).encode()).hexdigest()
+
+
+def _prompt_sha256(sources: list[str] | None = None) -> str:
+    """The QA prompt file by default; a protocol whose prompts live elsewhere (the tutor's) names its files in `prompt_sources`."""
+    paths = [REPO_ROOT / s for s in sources] if sources else [REPO_ROOT / "api" / "services" / "trace_cag" / "benchmark" / "qa_generation.py"]
+    digest = hashlib.sha256()
+    for path in paths:
+        digest.update(path.read_bytes())
+    return digest.hexdigest()
+
+
 def implementation_sha256() -> str:
     """Hash executable TRACE-CAG and benchmark Python sources for provenance."""
     sources = [
         *list((REPO_ROOT / "api" / "services" / "trace_cag").rglob("*.py")),
         REPO_ROOT / "api" / "services" / "kg_service_v3.py",
+        *list((MODEL_DEV / "benchmark").glob("*.py")),
         *list((MODEL_DEV / "benchmark" / "tracecag_bench").rglob("*.py")),
-        MODEL_DEV / "benchmark" / "benchmark.py",
-        MODEL_DEV / "benchmark" / "run_daily_benchmark.py",
+        MODEL_DEV / "baselines" / "hipporag_real" / "adapter_pooled.py",
     ]
     digest = hashlib.sha256()
     for path in sorted({item.resolve() for item in sources if item.is_file()}):
@@ -66,8 +79,32 @@ def build_report(*, result: dict, config: BenchmarkConfig, dataset_path: Path, d
     )
     public_config = config.public_dict()
     public_config["implementation_sha256"] = implementation_sha256()
+    observations = result.get("observations") or []
+    sample_ids = list(dict.fromkeys(str(o.get("sample_id")) for o in observations if not o.get("is_warm") and o.get("sample_id") is not None))
+    mode_names = list(dict.fromkeys(str(o.get("mode")) for o in observations if o.get("mode")))
+    from ..catalog import MODES
+    reader_policy = {
+        name: {
+            "reasoning": MODES[name].reasoning,
+            "allow_abstain": MODES[name].allow_abstain,
+            "reasoning_budget": MODES[name].reasoning_budget,
+            "window": MODES[name].top_k,
+        }
+        for name in mode_names if name in MODES
+    }
+    provenance = {
+        "dataset_sha256": dataset_sha256(dataset_path),
+        "sample_ids_sha256": _sha256_json(sample_ids),
+        "configuration_sha256": _sha256_json(public_config),
+        "implementation_sha256": public_config["implementation_sha256"],
+        "prompt_sha256": _prompt_sha256(result.get("prompt_sources")),
+        "provider": config.provider, "model": config.model, "seed": config.seed,
+        "concurrency": result.get("sample_concurrency") or {},
+        "reader_policy": reader_policy,
+        "generated_by": "benchmark.tracecag_bench.reporting.json_report.v3",
+    }
     report = {
-        "schema_version": 2,
+        "schema_version": 3,
         "run_timestamp": timestamp.isoformat(),
         "dataset": {
             "name": dataset_name,
@@ -75,6 +112,7 @@ def build_report(*, result: dict, config: BenchmarkConfig, dataset_path: Path, d
             "sha256": dataset_sha256(dataset_path),
         },
         "configuration": public_config,
+        "provenance": provenance,
         "figure_summary": figure_summary,
         **result,
     }
@@ -115,6 +153,14 @@ def validate_run(report: dict, config: BenchmarkConfig) -> dict:
         violations.append(f"KG snapshot preflight failed: {kg.get('status') or 'unknown'}")
     if config.evidence_mode == "kg_only" and not config.allow_degraded_kg and not kg.get("available"):
         violations.append("KG-only run requires an available Kuzu database")
+    if report.get("protocol") == "tutor":
+        from .tutor import tutor_violations
+
+        violations += tutor_violations(report)
+    if report.get("protocol") == "diag_bridge":
+        from .diag_bridge import diag_bridge_violations
+
+        violations += diag_bridge_violations(report)
     return {"passed": not violations, "violations": violations}
 
 

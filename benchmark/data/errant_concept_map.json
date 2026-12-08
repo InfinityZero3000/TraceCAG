@@ -1,0 +1,545 @@
+{
+  "schema_version": 1,
+  "frozen_at": "2026-11-06",
+  "note": "Authored from the ERRANT type definitions and the concept titles and keywords only, independently of how KG titles or the regex rules perform: no retrieval, rule or seed function was run on any learner sentence and no M2 file was opened. Strict: a concept is accepted only if a teacher would name it as the concept behind that error type.",
+  "taxonomy": "ERRANT, Bryant, Felice and Briscoe 2017; 55 operation:type pairs, all classified below.",
+  "unknown_type_policy": "A parser meeting a type in neither `map` nor `excluded` must fail closed, never drop it silently.",
+  "sources": [
+    "data/kg/seed_graph.json",
+    "data/knowledge_extended.json",
+    "data/kg/01_grammar_gaps.json",
+    "data/kg/02_functional_language.json",
+    "data/kg/03_errors_vietnamese.json",
+    "data/kg/04_writing_phonology.json",
+    "data/kg/05_vocabulary_advanced.json"
+  ],
+  "diagnostic_namespace": [
+    "concept:collocation.academic_verbs",
+    "concept:collocation.adj_noun",
+    "concept:collocation.adverb_adj",
+    "concept:collocation.verb_noun",
+    "concept:conversation.asking_clarification",
+    "concept:conversation.asking_directions",
+    "concept:conversation.complaint_feedback",
+    "concept:conversation.disagreeing_politely",
+    "concept:conversation.expressing_feelings",
+    "concept:conversation.expressing_opinions",
+    "concept:conversation.giving_advice",
+    "concept:conversation.greeting",
+    "concept:conversation.job_interview",
+    "concept:conversation.making_appointments",
+    "concept:conversation.ordering_food",
+    "concept:conversation.small_talk",
+    "concept:conversation.telephone_email",
+    "concept:error.adjective_adverb",
+    "concept:error.article_omission",
+    "concept:error.article_the_generic",
+    "concept:error.aspect_vs_tense",
+    "concept:error.direct_translation_collocation",
+    "concept:error.double_negation",
+    "concept:error.double_negative",
+    "concept:error.false_friends_vietnamese",
+    "concept:error.false_friends_vn",
+    "concept:error.gender_pronoun",
+    "concept:error.gerund_after_preposition",
+    "concept:error.make_do_confusion",
+    "concept:error.misplaced_modifier",
+    "concept:error.missing_auxiliary",
+    "concept:error.missing_copula",
+    "concept:error.missing_there_is",
+    "concept:error.numeral_plural",
+    "concept:error.object_pronoun",
+    "concept:error.overuse_very",
+    "concept:error.passive_be_omission",
+    "concept:error.preposition_confusion",
+    "concept:error.preposition_time",
+    "concept:error.question_no_inversion",
+    "concept:error.question_tag",
+    "concept:error.relative_clause_order",
+    "concept:error.run_on_sentence",
+    "concept:error.stative_verb_continuous",
+    "concept:error.subject_omission",
+    "concept:error.subject_pronoun_drop",
+    "concept:error.tell_say_confusion",
+    "concept:error.tense_confusion",
+    "concept:error.topic_comment_structure",
+    "concept:error.word_order_svo",
+    "concept:error.wrong_collocation",
+    "concept:error.wrong_tense_reported",
+    "concept:error.wrong_word_form",
+    "concept:function.academic_argument",
+    "concept:function.agreeing",
+    "concept:function.apologizing",
+    "concept:function.asking_clarification",
+    "concept:function.complimenting",
+    "concept:function.describing_cause_effect",
+    "concept:function.disagreeing",
+    "concept:function.expressing_attitude",
+    "concept:function.expressing_opinion",
+    "concept:function.expressing_preference",
+    "concept:function.giving_advice",
+    "concept:function.greeting",
+    "concept:function.hypothetical",
+    "concept:function.making_requests",
+    "concept:function.making_suggestions",
+    "concept:function.narrating",
+    "concept:function.persuading",
+    "concept:function.small_talk",
+    "concept:function.softening",
+    "concept:function.turn_taking",
+    "concept:grammar.adverbial_clauses",
+    "concept:grammar.adverbs_frequency",
+    "concept:grammar.article_the_specific",
+    "concept:grammar.articles_a_an",
+    "concept:grammar.causative_have_get",
+    "concept:grammar.cleft_sentences",
+    "concept:grammar.comparatives",
+    "concept:grammar.conditionals_first",
+    "concept:grammar.conditionals_second",
+    "concept:grammar.conditionals_third",
+    "concept:grammar.conjunctions",
+    "concept:grammar.countable_uncountable",
+    "concept:grammar.demonstratives",
+    "concept:grammar.discourse_cohesion",
+    "concept:grammar.ellipsis_substitution",
+    "concept:grammar.fronting",
+    "concept:grammar.future_continuous",
+    "concept:grammar.future_perfect",
+    "concept:grammar.future_will",
+    "concept:grammar.gerund_infinitive",
+    "concept:grammar.gerund_subject",
+    "concept:grammar.going_to",
+    "concept:grammar.hedging",
+    "concept:grammar.imperatives",
+    "concept:grammar.indirect_questions",
+    "concept:grammar.infinitive_purpose",
+    "concept:grammar.intensifiers",
+    "concept:grammar.inversion",
+    "concept:grammar.mixed_conditionals",
+    "concept:grammar.modal_can_could",
+    "concept:grammar.modal_must_should",
+    "concept:grammar.modals_deduction",
+    "concept:grammar.nominalisation",
+    "concept:grammar.noun_clauses",
+    "concept:grammar.participle_clauses",
+    "concept:grammar.passive_voice",
+    "concept:grammar.past_continuous",
+    "concept:grammar.past_perfect",
+    "concept:grammar.past_perfect_continuous",
+    "concept:grammar.past_simple",
+    "concept:grammar.past_time_markers",
+    "concept:grammar.phrasal_verbs_common",
+    "concept:grammar.plural_nouns",
+    "concept:grammar.possessive_s",
+    "concept:grammar.prepositions_place",
+    "concept:grammar.prepositions_time",
+    "concept:grammar.present_continuous",
+    "concept:grammar.present_perfect",
+    "concept:grammar.present_perfect_continuous",
+    "concept:grammar.present_simple",
+    "concept:grammar.quantifiers",
+    "concept:grammar.question_words",
+    "concept:grammar.questions_yes_no",
+    "concept:grammar.relative_clauses",
+    "concept:grammar.reported_speech",
+    "concept:grammar.stative_verbs",
+    "concept:grammar.subject_verb_agreement",
+    "concept:grammar.subjunctive",
+    "concept:grammar.superlatives",
+    "concept:grammar.tag_questions",
+    "concept:grammar.there_is_are",
+    "concept:grammar.third_person_s",
+    "concept:grammar.to_be",
+    "concept:grammar.wish_regret",
+    "concept:grammar.word_order",
+    "concept:idiom.actions_speak_louder",
+    "concept:idiom.bite_the_bullet",
+    "concept:idiom.break_the_ice",
+    "concept:idiom.burning_midnight_oil",
+    "concept:idiom.cost_arm_leg",
+    "concept:idiom.hit_the_books",
+    "concept:idiom.hit_the_nail",
+    "concept:idiom.kill_two_birds",
+    "concept:idiom.on_the_same_page",
+    "concept:idiom.once_blue_moon",
+    "concept:idiom.piece_of_cake",
+    "concept:idiom.raining_cats_dogs",
+    "concept:idiom.spill_beans",
+    "concept:idiom.under_weather",
+    "concept:phonology.connected_speech",
+    "concept:phonology.consonant_clusters",
+    "concept:phonology.final_consonants",
+    "concept:phonology.intonation",
+    "concept:phonology.sentence_stress",
+    "concept:phonology.th_sounds",
+    "concept:phonology.vowel_sounds",
+    "concept:phonology.weak_forms",
+    "concept:phonology.word_stress",
+    "concept:phrasal.bring_up",
+    "concept:phrasal.carry_on",
+    "concept:phrasal.come_across",
+    "concept:phrasal.figure_out",
+    "concept:phrasal.get_along",
+    "concept:phrasal.give_up",
+    "concept:phrasal.look_up",
+    "concept:phrasal.pick_up",
+    "concept:phrasal.put_off",
+    "concept:phrasal.run_out",
+    "concept:phrasal.set_up",
+    "concept:phrasal.show_up",
+    "concept:phrasal.take_off",
+    "concept:phrasal.turn_on_off",
+    "concept:pronunciation.connected_speech",
+    "concept:pronunciation.consonant_clusters",
+    "concept:pronunciation.sentence_stress",
+    "concept:pronunciation.silent_letters",
+    "concept:pronunciation.vowel_sounds",
+    "concept:pronunciation.word_stress",
+    "concept:qa.album_release",
+    "concept:qa.book_author",
+    "concept:qa.bridge_comparison",
+    "concept:qa.film_director",
+    "concept:qa.location_country",
+    "concept:qa.location_region",
+    "concept:qa.organization_founder",
+    "concept:qa.organization_headquarters",
+    "concept:qa.person_nationality",
+    "concept:qa.person_profession",
+    "concept:qa.sports_team_league",
+    "concept:qa.time_event",
+    "concept:skill.cohesion_devices",
+    "concept:skill.essay_structure",
+    "concept:skill.formal_writing",
+    "concept:skill.ielts_task1",
+    "concept:skill.ielts_task2",
+    "concept:skill.narrative_writing",
+    "concept:skill.paragraph_structure",
+    "concept:skill.paraphrasing",
+    "concept:skill.punctuation",
+    "concept:skill.sentence_variety",
+    "concept:vocab.academic",
+    "concept:vocab.academic_ielts",
+    "concept:vocab.animals_nature",
+    "concept:vocab.body_parts",
+    "concept:vocab.clothes_fashion",
+    "concept:vocab.colours_descriptions",
+    "concept:vocab.culture_customs",
+    "concept:vocab.daily_life",
+    "concept:vocab.economics_business",
+    "concept:vocab.education",
+    "concept:vocab.emotions_feelings",
+    "concept:vocab.entertainment",
+    "concept:vocab.environment",
+    "concept:vocab.food",
+    "concept:vocab.formal_register",
+    "concept:vocab.health",
+    "concept:vocab.home_housing",
+    "concept:vocab.law_crime",
+    "concept:vocab.media_journalism",
+    "concept:vocab.money_finance",
+    "concept:vocab.personality_traits",
+    "concept:vocab.politics_society",
+    "concept:vocab.relationships",
+    "concept:vocab.science_research",
+    "concept:vocab.shopping",
+    "concept:vocab.social_media",
+    "concept:vocab.sports",
+    "concept:vocab.technology",
+    "concept:vocab.time_dates",
+    "concept:vocab.transport",
+    "concept:vocab.travel",
+    "concept:vocab.weather",
+    "concept:vocab.work_business",
+    "concept:wordform.prefixes",
+    "concept:wordform.suffixes_adj",
+    "concept:wordform.suffixes_noun",
+    "concept:wordform.word_families"
+  ],
+  "precision_prefixes": [
+    "concept:grammar.",
+    "concept:error.",
+    "concept:wordform."
+  ],
+  "map": {
+    "M:CONJ": [
+      "concept:grammar.conjunctions"
+    ],
+    "M:DET": [
+      "concept:error.article_omission",
+      "concept:grammar.articles_a_an",
+      "concept:grammar.article_the_specific"
+    ],
+    "M:NOUN:POSS": [
+      "concept:grammar.possessive_s"
+    ],
+    "M:PART": [
+      "concept:grammar.phrasal_verbs_common"
+    ],
+    "M:PREP": [
+      "concept:error.preposition_confusion",
+      "concept:error.preposition_time",
+      "concept:grammar.prepositions_time",
+      "concept:grammar.prepositions_place"
+    ],
+    "M:PRON": [
+      "concept:error.subject_pronoun_drop",
+      "concept:error.subject_omission"
+    ],
+    "M:VERB:FORM": [
+      "concept:grammar.gerund_infinitive",
+      "concept:grammar.infinitive_purpose"
+    ],
+    "M:VERB:TENSE": [
+      "concept:error.tense_confusion",
+      "concept:error.aspect_vs_tense",
+      "concept:error.missing_auxiliary",
+      "concept:error.passive_be_omission"
+    ],
+    "R:ADJ:FORM": [
+      "concept:grammar.comparatives",
+      "concept:grammar.superlatives"
+    ],
+    "R:CONJ": [
+      "concept:grammar.conjunctions"
+    ],
+    "R:DET": [
+      "concept:grammar.articles_a_an",
+      "concept:grammar.article_the_specific",
+      "concept:error.article_the_generic"
+    ],
+    "R:MORPH": [
+      "concept:error.wrong_word_form",
+      "concept:error.adjective_adverb",
+      "concept:wordform.word_families",
+      "concept:wordform.suffixes_noun",
+      "concept:wordform.suffixes_adj"
+    ],
+    "R:NOUN:INFL": [
+      "concept:grammar.plural_nouns",
+      "concept:grammar.countable_uncountable"
+    ],
+    "R:NOUN:NUM": [
+      "concept:grammar.plural_nouns",
+      "concept:error.numeral_plural"
+    ],
+    "R:NOUN:POSS": [
+      "concept:grammar.possessive_s"
+    ],
+    "R:PART": [
+      "concept:grammar.phrasal_verbs_common"
+    ],
+    "R:PREP": [
+      "concept:error.preposition_confusion",
+      "concept:error.preposition_time",
+      "concept:grammar.prepositions_time",
+      "concept:grammar.prepositions_place"
+    ],
+    "R:PRON": [
+      "concept:error.object_pronoun",
+      "concept:error.gender_pronoun"
+    ],
+    "R:VERB:FORM": [
+      "concept:grammar.gerund_infinitive",
+      "concept:error.gerund_after_preposition",
+      "concept:grammar.gerund_subject"
+    ],
+    "R:VERB:INFL": [
+      "concept:grammar.past_simple"
+    ],
+    "R:VERB:SVA": [
+      "concept:grammar.subject_verb_agreement",
+      "concept:grammar.third_person_s"
+    ],
+    "R:VERB:TENSE": [
+      "concept:error.tense_confusion",
+      "concept:error.aspect_vs_tense"
+    ],
+    "R:WO": [
+      "concept:grammar.word_order",
+      "concept:error.word_order_svo",
+      "concept:error.misplaced_modifier",
+      "concept:error.question_no_inversion",
+      "concept:error.relative_clause_order"
+    ],
+    "U:CONJ": [
+      "concept:grammar.conjunctions"
+    ],
+    "U:DET": [
+      "concept:error.article_the_generic",
+      "concept:grammar.article_the_specific",
+      "concept:grammar.articles_a_an"
+    ],
+    "U:NOUN:POSS": [
+      "concept:grammar.possessive_s"
+    ],
+    "U:PART": [
+      "concept:grammar.phrasal_verbs_common"
+    ],
+    "U:PREP": [
+      "concept:error.preposition_confusion",
+      "concept:error.preposition_time",
+      "concept:grammar.prepositions_time",
+      "concept:grammar.prepositions_place"
+    ],
+    "U:PRON": [
+      "concept:error.topic_comment_structure"
+    ],
+    "U:VERB:FORM": [
+      "concept:grammar.gerund_infinitive"
+    ],
+    "U:VERB:TENSE": [
+      "concept:error.tense_confusion",
+      "concept:error.aspect_vs_tense"
+    ]
+  },
+  "excluded": [
+    {
+      "type": "M:ADJ",
+      "reason": "Lexical choice of this word class: the type says nothing about which grammar concept is behind it, and no curated word-choice concept exists."
+    },
+    {
+      "type": "M:ADV",
+      "reason": "Lexical choice of this word class: the type says nothing about which grammar concept is behind it, and no curated word-choice concept exists."
+    },
+    {
+      "type": "M:CONTR",
+      "reason": "Contraction choice; no curated concept."
+    },
+    {
+      "type": "M:NOUN",
+      "reason": "Lexical choice of this word class: the type says nothing about which grammar concept is behind it, and no curated word-choice concept exists."
+    },
+    {
+      "type": "M:OTHER",
+      "reason": "Catch-all with no common cause; no defensible concept."
+    },
+    {
+      "type": "M:PUNCT",
+      "reason": "concept:skill.punctuation exists but is a writing-skill node, not a diagnosis; punctuation edits also depend on tokenisation and detokenisation."
+    },
+    {
+      "type": "M:VERB",
+      "reason": "Lexical choice of this word class: the type says nothing about which grammar concept is behind it, and no curated word-choice concept exists. M:VERB can hide a missing copula, but the type cannot separate that from a missing main verb, so error.missing_copula is not accepted."
+    },
+    {
+      "type": "R:ADJ",
+      "reason": "Lexical choice of this word class: the type says nothing about which grammar concept is behind it, and no curated word-choice concept exists."
+    },
+    {
+      "type": "R:ADV",
+      "reason": "Lexical choice of this word class: the type says nothing about which grammar concept is behind it, and no curated word-choice concept exists."
+    },
+    {
+      "type": "R:CONTR",
+      "reason": "Contraction choice; no curated concept."
+    },
+    {
+      "type": "R:NOUN",
+      "reason": "Lexical choice of this word class: the type says nothing about which grammar concept is behind it, and no curated word-choice concept exists."
+    },
+    {
+      "type": "R:ORTH",
+      "reason": "Casing and whitespace; no curated concept."
+    },
+    {
+      "type": "R:OTHER",
+      "reason": "Catch-all with no common cause; no defensible concept."
+    },
+    {
+      "type": "R:PUNCT",
+      "reason": "concept:skill.punctuation exists but is a writing-skill node, not a diagnosis; punctuation edits also depend on tokenisation and detokenisation."
+    },
+    {
+      "type": "R:SPELL",
+      "reason": "Spelling of one word; no curated concept."
+    },
+    {
+      "type": "R:VERB",
+      "reason": "Lexical choice of this word class: the type says nothing about which grammar concept is behind it, and no curated word-choice concept exists."
+    },
+    {
+      "type": "U:ADJ",
+      "reason": "Lexical choice of this word class: the type says nothing about which grammar concept is behind it, and no curated word-choice concept exists."
+    },
+    {
+      "type": "U:ADV",
+      "reason": "Lexical choice of this word class: the type says nothing about which grammar concept is behind it, and no curated word-choice concept exists."
+    },
+    {
+      "type": "U:CONTR",
+      "reason": "Contraction choice; no curated concept."
+    },
+    {
+      "type": "U:NOUN",
+      "reason": "Lexical choice of this word class: the type says nothing about which grammar concept is behind it, and no curated word-choice concept exists."
+    },
+    {
+      "type": "U:OTHER",
+      "reason": "Catch-all with no common cause; no defensible concept."
+    },
+    {
+      "type": "U:PUNCT",
+      "reason": "concept:skill.punctuation exists but is a writing-skill node, not a diagnosis; punctuation edits also depend on tokenisation and detokenisation."
+    },
+    {
+      "type": "U:VERB",
+      "reason": "Lexical choice of this word class: the type says nothing about which grammar concept is behind it, and no curated word-choice concept exists."
+    },
+    {
+      "type": "UNK",
+      "reason": "Annotator flagged an error but gave no correction; a sentence holding this edit leaves both sampling pools."
+    }
+  ],
+  "sensitivity_extra": {
+    "_use": "Added to `map` only for the labelled sensitivity recall. Never used by a decision rule. These are real sub-cases the type cannot tell apart, so accepting them in `map` would credit any tense or any demonstrative on any such edit.",
+    "M:VERB:TENSE": [
+      "concept:grammar.present_simple",
+      "concept:grammar.past_simple",
+      "concept:grammar.present_perfect",
+      "concept:grammar.present_continuous",
+      "concept:grammar.past_continuous",
+      "concept:grammar.past_perfect",
+      "concept:grammar.present_perfect_continuous",
+      "concept:grammar.past_perfect_continuous",
+      "concept:grammar.future_will",
+      "concept:grammar.going_to",
+      "concept:grammar.future_continuous",
+      "concept:grammar.future_perfect",
+      "concept:error.wrong_tense_reported"
+    ],
+    "R:DET": [
+      "concept:grammar.demonstratives",
+      "concept:grammar.quantifiers"
+    ],
+    "R:VERB:TENSE": [
+      "concept:grammar.present_simple",
+      "concept:grammar.past_simple",
+      "concept:grammar.present_perfect",
+      "concept:grammar.present_continuous",
+      "concept:grammar.past_continuous",
+      "concept:grammar.past_perfect",
+      "concept:grammar.present_perfect_continuous",
+      "concept:grammar.past_perfect_continuous",
+      "concept:grammar.future_will",
+      "concept:grammar.going_to",
+      "concept:grammar.future_continuous",
+      "concept:grammar.future_perfect",
+      "concept:error.wrong_tense_reported"
+    ],
+    "U:VERB:TENSE": [
+      "concept:grammar.present_simple",
+      "concept:grammar.past_simple",
+      "concept:grammar.present_perfect",
+      "concept:grammar.present_continuous",
+      "concept:grammar.past_continuous",
+      "concept:grammar.past_perfect",
+      "concept:grammar.present_perfect_continuous",
+      "concept:grammar.past_perfect_continuous",
+      "concept:grammar.future_will",
+      "concept:grammar.going_to",
+      "concept:grammar.future_continuous",
+      "concept:grammar.future_perfect",
+      "concept:error.wrong_tense_reported"
+    ]
+  }
+}

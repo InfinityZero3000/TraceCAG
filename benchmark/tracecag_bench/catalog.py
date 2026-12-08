@@ -5,6 +5,8 @@ from pathlib import Path
 
 from .config import DATASETS_DIR
 
+AI_SERVICE_DATA = Path(__file__).resolve().parents[3] / "data"
+
 
 @dataclass(frozen=True)
 class DatasetSpec:
@@ -93,6 +95,27 @@ class ModeSpec:
     # Passages each hop adds. Rank 2 was a true supporting passage 17% of the time, rank 1 37% (n=200, round 1).
     ircot_bridge_k: int = 2
 
+    # Tutor arms (docs/TRACE_CAG.md 5.7.3). `task="qa"` is every arm above; the fields below mean nothing for it and
+    # stay out of `comparable_fields`, so a QA arm's fairness report and checkpoint key are what they were before.
+    task: str = "qa"
+    kg_enabled: bool = True
+    kg_expansion: bool = True
+    learner_state_mode: str = "off"
+    kg_mastery_traversal: bool = False
+    learner: str = ""
+    # Aligned-state arms (docs/TRACE_CAG.md 5.7.10), tutor only. `state_policy` picks the hand-set learner state ("" keeps the
+    # hash-assigned `learner` above); `diag_bridge` is the arm's KG_DIAGNOSIS_BRIDGE; `repeat` numbers a deliberate re-run of an
+    # otherwise identical arm (the noise floor) and changes nothing but the arm's identity. All three stay out of
+    # `comparable_fields` until one is set, so every earlier tutor arm keeps its fairness report and checkpoint key.
+    state_policy: str = ""
+    diag_bridge: str = "off"
+    repeat: int = 0
+
+    # Diagnosis-bridge arms (docs/TRACE_CAG.md 5.7.8, task="diag"): which prompt asks the diagnosis and which mapper turns its
+    # errors into root causes. Both stay out of `comparable_fields` for any other task.
+    diagnosis_prompt: str = "v1"
+    root_cause_mapper: str = "shipped"
+
     def controller_dict(self) -> dict[str, bool]:
         return {
             "enable_l0": self.enable_l0,
@@ -140,6 +163,16 @@ class ModeSpec:
         fields["ircot_reasoning"] = self.ircot_reasoning
         fields["ircot_rounds"] = self.ircot_rounds
         fields["ircot_bridge_k"] = self.ircot_bridge_k
+        if self.task == "diag":
+            fields.update(task=self.task, diagnosis_prompt=self.diagnosis_prompt, root_cause_mapper=self.root_cause_mapper)
+        elif self.task != "qa":
+            fields.update(
+                task=self.task, kg_enabled=self.kg_enabled, kg_expansion=self.kg_expansion,
+                learner_state_mode=self.learner_state_mode, kg_mastery_traversal=self.kg_mastery_traversal,
+                learner=self.learner,
+            )
+            if self.state_policy or self.diag_bridge != "off" or self.repeat:
+                fields.update(state_policy=self.state_policy, diag_bridge=self.diag_bridge, repeat=self.repeat)
         return fields
 
 
@@ -159,6 +192,14 @@ DATASETS = {
     # passages, top-5 to the reader, MuSiQue token-F1 over answer + aliases.
     "musique_hipporag": DatasetSpec("musique_hipporag", DATASETS_DIR / "musique_hipporag" / "validation.jsonl", "public_qa", "MuSiQue, HippoRAG 2's exact 1,000 questions and corpus."),
     "query_clusters": DatasetSpec("query_clusters", DATASETS_DIR / "query_clusters" / "validation.jsonl", "public_qa", "Paraphrase clusters for L1 cache coverage."),
+    "wi_locness_errors": DatasetSpec("wi_locness_errors", DATASETS_DIR / "wi_locness" / "splits" / "error.jsonl", "wi_locness", "W&I+LOCNESS train, 5.7.1 error sentences, rows already in registered sampling order."),
+    "wi_locness_clean": DatasetSpec("wi_locness_clean", DATASETS_DIR / "wi_locness" / "splits" / "clean.jsonl", "wi_locness", "W&I+LOCNESS train, 5.7.1 clean (noop) sentences."),
+    # Dev split of 5.7.8: the hold-out. Its own protocol name keeps the train-split `tutor` command from listing it.
+    "wi_locness_dev_errors": DatasetSpec("wi_locness_dev_errors", DATASETS_DIR / "wi_locness" / "splits-dev" / "error.jsonl", "wi_locness_dev", "W&I+LOCNESS dev, 5.7.8 error sentences (hold-out), registered order."),
+    "wi_locness_dev_clean": DatasetSpec("wi_locness_dev_clean", DATASETS_DIR / "wi_locness" / "splits-dev" / "clean.jsonl", "wi_locness_dev", "W&I+LOCNESS dev, 5.7.8 clean (noop) sentences (hold-out)."),
+    # 5.7.12: questions with a gold answer in the KG (or Wiktionary, or none), run through the tutor arms. Rows come from datasets/kgqa.py.
+    "kgqa_halluc": DatasetSpec("kgqa_halluc", AI_SERVICE_DATA / "eval" / "kg_grounded_qa.jsonl", "kgqa", "5.7.12: 400 knowledge questions, KG off vs on, graded by rule."),
+    "kgqa_level": DatasetSpec("kgqa_level", AI_SERVICE_DATA / "eval" / "kg_grounded_qa.jsonl", "kgqa", "5.7.12: 200 questions asked as an A2 and as a C1 learner; CEFR profile of the reply."),
     "trace_driftbench": DatasetSpec("trace_driftbench", DATASETS_DIR / "trace_driftbench" / "test.jsonl", "drift_safety", "Clustered state-drift safety probes."),
 }
 
@@ -355,6 +396,55 @@ MODES = {
     "l0_l1_certificate": ModeSpec("l0_l1_certificate", "L0+L1 certificate", "on", "full", "graph", enable_patch=False),
 }
 
+def _tutor(name: str, label: str, parent: str = "", *, kg: bool = True, expansion: bool = True, mode: str = "off",
+           traversal: bool = False, learner: str = "opp_a", state_policy: str = "", bridge: str = "off", repeat: int = 0) -> ModeSpec:
+    return ModeSpec(
+        name, label, "off", "full", "flat", task="tutor", kg_enabled=kg, kg_expansion=expansion, learner_state_mode=mode,
+        kg_mastery_traversal=traversal, learner=learner, compare_to=parent,
+        state_policy=state_policy, diag_bridge=bridge, repeat=repeat,
+    )
+
+
+# Tutor arms, a star rather than a chain: each differs in exactly one field from the parent named (5.7.3).
+# `kg_enabled=False` cuts kg_expand_node whatever `kg_expansion` says, so the first pair isolates the whole graph layer.
+MODES.update({
+    "tutor_kg_off": _tutor("tutor_kg_off", "Tutor, KG off", kg=False),
+    "tutor_kg_on": _tutor("tutor_kg_on", "Tutor, KG on", "tutor_kg_off"),
+    "tutor_kg_dense": _tutor("tutor_kg_dense", "Tutor, KG without best-first expansion", "tutor_kg_on", expansion=False),
+    "tutor_overlay": _tutor("tutor_overlay", "Tutor, KG + learner overlay", "tutor_kg_on", mode="read"),
+    "tutor_traversal": _tutor("tutor_traversal", "Tutor, KG + mastery traversal", "tutor_overlay", mode="read", traversal=True),
+    "tutor_traversal_b": _tutor("tutor_traversal_b", "Tutor, mastery traversal, learner B", "tutor_traversal", mode="read", traversal=True, learner="opp_b"),
+})
+
+def _pers(name: str, label: str, parent: str, policy: str, repeat: int = 0) -> ModeSpec:
+    return _tutor(name, label, parent, mode="read", state_policy=policy, bridge="closed", repeat=repeat)
+
+
+# Aligned-state arms (5.7.10), a star around `tutor_pers_weak`: strong changes the state of the sentence's root concept, placebo
+# points the hint at another sentence's concept, the repeat re-asks the same arm.
+MODES.update({
+    "tutor_pers_weak": _pers("tutor_pers_weak", "Tutor, bridge on, learner weak on the error's concept", "", "weak_g"),
+    "tutor_pers_strong": _pers("tutor_pers_strong", "Tutor, bridge on, learner strong on the error's concept", "tutor_pers_weak", "strong_g"),
+    "tutor_pers_placebo": _pers("tutor_pers_placebo", "Tutor, bridge on, hint points at another sentence's concept", "tutor_pers_weak", "placebo_g"),
+    "tutor_pers_weak_repeat": _pers("tutor_pers_weak_repeat", "Tutor, as weak, asked again (noise floor)", "tutor_pers_weak", "weak_g", repeat=1),
+})
+
+
+def _diag(name: str, label: str, parent: str, prompt: str, mapper: str) -> ModeSpec:
+    return ModeSpec(
+        name, label, "off", "full", "flat", task="diag", kg_enabled=False, kg_expansion=False, compare_to=parent,
+        diagnosis_prompt=prompt, root_cause_mapper=mapper,
+    )
+
+
+# Diagnosis-bridge arms (5.7.8), a star as well; each differs from its parent in exactly one field.
+MODES.update({
+    "diag_v1_shipped": _diag("diag_v1_shipped", "Diagnosis v1, shipped map", "", "v1", "shipped"),
+    "diag_v1_map": _diag("diag_v1_map", "Diagnosis v1, pinned label map", "diag_v1_shipped", "v1", "label_map"),
+    "diag_closed_map": _diag("diag_closed_map", "Diagnosis closed labels, pinned label map", "diag_v1_map", "closed", "label_map"),
+    "diag_v1_linker": _diag("diag_v1_linker", "Diagnosis v1, TF-IDF linker (exploratory)", "diag_v1_map", "v1", "linker"),
+})
+
 PROFILES = {
     # The headline comparison: CAG baseline against everything, one variable at
     # a time.
@@ -383,6 +473,12 @@ PROFILES = {
     "cache_effect": ("tracecag", "tracecag_cached"),
     "final_system_cache": ("rag_topk_ircot_think_guess_cx", "rag_topk_ircot_think_guess_cx_cached"),
     "core": ("tracecag",),
+    "kg_tutor": ("tutor_kg_off", "tutor_kg_on", "tutor_kg_dense", "tutor_overlay", "tutor_traversal", "tutor_traversal_b"),
+    "diag_bridge": ("diag_v1_shipped", "diag_v1_map", "diag_closed_map", "diag_v1_linker"),
+    "kg_tutor_onoff": ("tutor_kg_off", "tutor_kg_on"),
+    "kg_tutor_dense": ("tutor_kg_dense",),
+    "kg_tutor_learner": ("tutor_overlay", "tutor_traversal", "tutor_traversal_b"),
+    "kg_tutor_personalization": ("tutor_pers_weak", "tutor_pers_strong", "tutor_pers_placebo", "tutor_pers_weak_repeat"),
     "controller_ablation": ("l2_only", "exact_cache", "l0_l1_no_certificate", "l0_l1_certificate", "tracecag_cached"),
 }
 

@@ -6,10 +6,13 @@ starts if it still fits, a failed step waits for the next session, a failed Hipp
 and a restart resumes from the state file. The daemon is driven by a virtual clock, so no quota is spent.
 """
 import asyncio
+import copy
 import importlib.util
 import json
+import os
 import re
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -75,6 +78,33 @@ def test_dependencies_optional_steps_and_retry_dates_are_respected():
     assert camp.pick_next(units, status, 10_000, CFG, {}, not_before={"opt": "2026-10-22"}, today="2026-10-22")["id"] == "opt"
 
 
+def test_a_manifest_date_holds_a_unit_back_in_the_picker_and_in_the_plan():
+    from datetime import date
+
+    units = [unit("a", 100, optional=True, not_before_date="2026-11-09"), unit("b", 100)]
+    status = {"a": camp.PENDING, "b": camp.PENDING}
+    assert camp.pick_next(units, status, 10_000, CFG, {}, today="2026-11-08")["id"] == "b"
+    status["b"] = camp.DONE
+    assert camp.pick_next(units, status, 10_000, CFG, {}, today="2026-11-08") is None
+    assert camp.pick_next(units, status, 10_000, CFG, {}, today="2026-11-09")["id"] == "a"
+    assert camp.pick_next(units, status, 10_000, CFG, {}, today="2026-11-20")["id"] == "a"
+    assert camp.pick_next(units, status, 10_000, CFG, {})["id"] == "a"                      # no date to compare with: as before
+    assert camp.pick_next(units, status, 10_000, CFG, {}, not_before={"a": "2026-11-12"}, today="2026-11-10") is None   # the state's retry date still holds
+    plan = camp.plan_days(units, {"a": camp.PENDING, "b": camp.PENDING}, CFG, 19, 5, start=date(2026, 11, 7))
+    assert {x["id"]: d["date"] for d in plan for x in d["units"]} == {"b": "2026-11-07", "a": "2026-11-09"}
+    assert camp.plan_days([unit("c", 100)], {"c": camp.PENDING}, CFG, 19, 3, start=date(2026, 11, 7))[0]["units"] == [{"id": "c", "est": 100.0}]
+
+
+def test_a_malformed_manifest_date_is_refused_when_the_manifest_loads(tmp_path):
+    for bad in ("09/11/2026", "2026-13-01", "soon"):
+        path = tmp_path / "m.json"
+        path.write_text(json.dumps(manifest([unit("a", 100, not_before_date=bad)])))
+        with pytest.raises(ValueError):
+            camp.load_manifest(path)
+    path.write_text(json.dumps(manifest([unit("a", 100, not_before_date="2026-11-09")])))
+    assert camp.load_manifest(path)["units"][0]["not_before_date"] == "2026-11-09"
+
+
 def test_a_measured_unit_corrects_the_estimates_of_the_rest_of_its_group():
     u = unit("idx", 1, items=900, calib_key="per_passage")
     assert camp.estimate(u, {}) == 1
@@ -111,7 +141,7 @@ def test_every_command_in_the_shipped_manifest_parses_with_the_program_it_calls(
         cmd = u["cmd"]
         if "benchmark.tracecag_bench.cli" in cmd:
             args = parser.parse_args([a.format(out="/tmp/x", root="/tmp", py="python", ai="/tmp") for a in cmd[cmd.index("benchmark.tracecag_bench.cli") + 1:]])
-            assert args.command in ("public-qa", "drift-safety")
+            assert args.command in ("public-qa", "drift-safety", "diag-bridge", "tutor")
             checked += 1
         if "benchmark.published_baseline" in cmd:
             flags = {a for a in cmd if a.startswith("--")}
@@ -171,6 +201,22 @@ def test_a_report_with_too_many_unanswered_questions_is_not_a_finished_unit(tmp_
     assert camp.validate_report(tmp_path / "ok.json")[0]
     (tmp_path / "fail.json").write_text(json.dumps({"observations": rows[3:], "run_validation": {"passed": False}}))
     assert not camp.validate_report(tmp_path / "fail.json")[0]
+
+
+def test_report_without_run_validation_never_defaults_to_pass(tmp_path):
+    path = tmp_path / "missing-validation.json"
+    path.write_text(json.dumps({"observations": [{"mode": "a", "sample_id": "1", "error": "", "is_warm": False}]}))
+    ok, reason = camp.validate_report(path)
+    assert not ok and "run_validation" in reason
+
+
+def test_strict_research_report_requires_schema_and_provenance(tmp_path):
+    path = tmp_path / "legacy.json"
+    path.write_text(json.dumps({"observations": [{"mode": "a", "sample_id": "1", "error": ""}],
+                                "run_validation": {"passed": True}}))
+    assert camp.validate_report(path)[0]
+    ok, reason = camp.validate_report(path, provenance_required=True)
+    assert not ok and "research provenance" in reason
 
 
 def test_the_hipporag_gate_needs_enough_questions_a_real_gain_and_a_sane_level():
@@ -242,6 +288,24 @@ def test_a_failed_step_is_retried_in_the_next_session_not_the_same_day(tmp_path)
     assert state.data["units"]["flaky"]["status"] == camp.DONE and state.data["units"]["flaky"]["attempts"] == 2
     days = [d for d, s in sorted(state.data["sessions"].items()) if "flaky" in s["units"]]
     assert len(days) == 2 and days[0] != days[1]                                    # the retry waited for another day's quota
+    ledgers = [a for a in state.data["attempts"] if a["unit_id"] == "flaky"]
+    assert len(ledgers) == 2 and sum(a["charged_tokens"] for a in ledgers) == 865_000
+    assert len({a["attempt_id"] for a in ledgers}) == 2
+
+
+def test_v1_state_migrates_with_backup_and_does_not_double_count_duplicate_retry(tmp_path):
+    path = tmp_path / "state.json"
+    path.write_text(json.dumps({"version": 1, "paused": False,
+        "units": {"a": {"status": camp.DONE, "attempts": 2, "session": "2026-10-21", "tokens": 90, "finished": "2026-10-21T01:00:00+00:00"}},
+        "sessions": {"2026-10-21": {"date": "2026-10-21", "started": "2026-10-21T00:05:00+00:00", "status": "stopped", "used": 140,
+                                            "budget": 1000, "units": ["a", "a"]}},
+        "calibration": {}, "gate": None, "orgs": {}, "events": [], "not_before": {}}))
+    st = camp.State(path, manifest([unit("a", 100)]), recover_running=False)
+    assert st.data["version"] == 2 and (tmp_path / "state.v1.backup.json").exists()
+    assert [a["charged_tokens"] for a in st.data["attempts"]] == [0, 90]
+    c = camp.Campaign(manifest([unit("a", 100)]), st, camp.Clock(), simulate=True, state_dir=tmp_path)
+    hist = c.quota_history()
+    assert hist[0]["by_group"]["g"] == 90 and hist[0]["by_group"]["unattributed"] == 50
 
 
 def test_a_step_that_keeps_failing_is_marked_failed_and_does_not_stop_the_others(tmp_path):
@@ -254,6 +318,40 @@ def test_a_step_that_keeps_failing_is_marked_failed_and_does_not_stop_the_others
     c._simulate = always
     asyncio.run(drive(c))
     assert state.data["units"]["bad"]["status"] == camp.FAILED and state.data["units"]["good"]["status"] == camp.DONE
+
+
+def test_conditional_rerun_is_skipped_when_recomputed_report_is_strictly_valid(tmp_path):
+    u = unit("repair", 1_000_000, run_if_report_invalid={"report": "reports/base.json", "provenance_required": True})
+    c, state = make(tmp_path, [u])
+    (tmp_path / "reports").mkdir()
+    (tmp_path / "reports" / "base-v3.json").write_text(json.dumps({
+        "schema_version": 3, "dataset": {"name": "d", "sha256": "d"},
+        "configuration": {"provider": "groq", "model": "m", "seed": 42}, "fairness": {},
+        "sample_concurrency": {"a": 1},
+        "provenance": {"sample_ids_sha256": "s", "prompt_sha256": "p", "configuration_sha256": "c",
+                       "implementation_sha256": "i", "reader_policy": {"a": {}}, "dataset_sha256": "d"},
+        "observations": [{"mode": "a", "sample_id": "1", "error": ""}],
+        "run_validation": {"passed": True, "violations": []},
+    }))
+    asyncio.run(c._tick())
+    assert state.data["units"]["repair"]["status"] == camp.SKIPPED
+    assert state.data["sessions"][c._today()]["used"] == 0
+
+
+def test_a_new_attempt_clears_stale_terminal_fields_but_keeps_attempt_history(tmp_path):
+    c, state = make(tmp_path, [unit("a", 100_000)])
+    state.update(lambda d: d["units"]["a"].update(finished="old", exit=9, tokens=123, note="old"))
+
+    async def inspect(u, est):
+        rec = state.data["units"]["a"]
+        assert rec["status"] == camp.RUNNING and not ({"finished", "exit", "tokens"} & rec.keys())
+        assert state.data["attempts"][-1]["status"] == camp.RUNNING
+        return 0, 90_000, "ok"
+
+    c._simulate = inspect
+    sess = c.open_session()
+    asyncio.run(c.run_unit(c.by_id["a"], sess))
+    assert state.data["attempts"][-1]["status"] == camp.DONE
 
 
 def test_a_failed_gate_blocks_what_depends_on_it(tmp_path, monkeypatch):
@@ -281,9 +379,32 @@ def test_pause_stops_new_steps_and_a_restart_resumes_from_the_state_file(tmp_pat
     # a process killed mid-step leaves it RUNNING on disk; the next start must run it again, not skip it
     state.data["units"]["u3"]["status"] = camp.RUNNING
     state.save()
+    observer = camp.State(tmp_path / "state.json", manifest(units), recover_running=False)
+    assert observer.data["units"]["u3"]["status"] == camp.RUNNING                  # status/plan must be read-only
     reopened = camp.State(tmp_path / "state.json", manifest(units))
     assert reopened.data["units"]["u3"]["status"] == camp.PENDING
     assert all(reopened.data["units"][k]["status"] == camp.DONE for k in finished if k != "u3")
+
+
+def test_retry_reopens_same_days_session_only_when_failure_spent_no_tokens(tmp_path):
+    c, state = make(tmp_path, [unit("failed", 100_000)])
+    today = c._today()
+
+    def failed_without_spend(d):
+        d["units"]["failed"].update(status=camp.PENDING, attempts=1, session=today)
+        d["not_before"]["failed"] = "2026-10-22"
+        d["sessions"][today] = {"date": today, "status": "stopped", "used": 0, "ended": "now", "why": "failed", "snapshot": "old"}
+
+    state.update(failed_without_spend)
+    assert c.control("retry", "failed") == "ok"
+    assert state.data["units"]["failed"]["attempts"] == 0
+    assert "failed" not in state.data["not_before"]
+    assert state.data["sessions"][today]["status"] == "running"
+    assert not ({"ended", "why", "snapshot"} & state.data["sessions"][today].keys())
+
+    state.update(lambda d: d["sessions"][today].update(status="stopped", used=1))
+    c.control("retry", "failed")
+    assert state.data["sessions"][today]["status"] == "stopped"                 # paid failures still wait for reset
 
 
 def test_the_first_session_subtracts_what_manual_runs_already_spent_today(tmp_path):
@@ -443,6 +564,20 @@ def test_quota_history_is_measured_per_day_by_group_and_the_days_ahead_are_marke
     assert actual and all(abs(sum(h["by_group"].values()) - h["used"]) < 1 for h in actual)     # every token of a day is accounted for
     assert "unattributed" in actual[0]["by_group"] and abs(actual[0]["by_group"]["unattributed"] - 300_000) < 1   # manual runs are shown, not hidden
     assert all(h["planned"] for h in hist if h["date"] > actual[-1]["date"])
+
+
+def test_live_checkpoint_usage_is_provisional_and_does_not_mutate_finalized_session(tmp_path):
+    c, state = make(tmp_path, [unit("a", 100_000, measure="report")])
+    sess = c.open_session()
+    aid = f"{sess['date']}:a:1"
+    state.update(lambda d: (d["units"]["a"].update(status=camp.RUNNING, attempt_id=aid),
+                            d["attempts"].append({"attempt_id": aid, "unit_id": "a", "session": sess["date"], "status": camp.RUNNING})))
+    c.current = "a"
+    c.checkpoint_path("a").parent.mkdir(parents=True)
+    c.checkpoint_path("a").write_text(json.dumps({"llm_usage": {"total_tokens": 321}}) + "\n")
+    snap = c.snapshot()
+    assert snap["provisional_tokens"] == 321 and snap["provisional_used"] == sess["used"] + 321
+    assert state.data["sessions"][sess["date"]]["used"] == sess["used"]
 
 
 def test_quota_figures_are_drawn_from_the_state_alone_and_published_under_stable_names(tmp_path):
@@ -620,3 +755,372 @@ def test_report_tokens_count_a_forced_base_call_once_and_skip_retrieval_spent_el
             {"mode": "ours", "reused": True, "llm_usage": base}, {"mode": "rag_topk", "retrieval_meta": {"llm_usage": {"total_tokens": 700}}}]
     (tmp_path / "r.json").write_text(json.dumps({"observations": rows}))
     assert camp.tokens_in_report(tmp_path / "r.json") == 2000 + 100 + 2000 + 700
+
+
+# ---- recurring zero-token jobs ---------------------------------------------------------------------
+
+def _job(tmp_path, body="pass", **kw):
+    """A fake command: appends one `x` to the `count` file, then runs `body`; braces are avoided (the command is str.format-ed)."""
+    return {"id": "kg", "title": "kg", "cmd": ["{py}", "-c", f"import sys;open(sys.argv[1],'a').write('x');{body}", str(tmp_path / "count")], **kw}
+
+
+def _rec(tmp_path, jobs, units=(), simulate=False):
+    m = {"schema_version": 1, "config": {**CFG, "recurring": jobs}, "units": list(units)}
+    c = camp.Campaign(m, camp.State(tmp_path / "state.json", m), camp.Clock(start=datetime(2026, 11, 1, 1, 0, tzinfo=timezone.utc)),
+                      simulate=simulate, state_dir=tmp_path, stats_dir=tmp_path / "stats", probe=lambda: [{"fp": "k", "org": "o", "alive": True, "reason": ""}])
+    c.mirror_dir = tmp_path / "mirror"
+
+    async def nosleep(_):
+        pass
+    c.clock.sleep = nosleep
+    return c
+
+
+def _at(c, iso):
+    c.clock._virt0, c.clock._real0 = datetime.fromisoformat(iso).replace(tzinfo=timezone.utc), time.monotonic()
+
+
+async def _fire(c):
+    await c._tick()
+    await asyncio.gather(*c._recurring_tasks.values(), return_exceptions=True)
+
+
+def _count(tmp_path):
+    f = tmp_path / "count"
+    return len(f.read_text()) if f.exists() else 0
+
+
+def test_a_recurring_job_fires_once_per_utc_date_and_not_before_its_start(tmp_path):
+    c = _rec(tmp_path, [_job(tmp_path, start_utc="06:00")])
+    async def go():
+        await _fire(c)
+        assert _count(tmp_path) == 0 and "kg" not in c.state.data["recurring"]          # 01:00 is before 06:00
+        _at(c, "2026-11-01T06:30:00")
+        await _fire(c)
+        await _fire(c)
+        assert _count(tmp_path) == 1                                                   # not again the same date
+        _at(c, "2026-11-02T06:30:00")
+        await _fire(c)
+        assert _count(tmp_path) == 2
+    asyncio.run(go())
+    rec = c.state.data["recurring"]["kg"]
+    assert (rec["last_date"], rec["last_status"], rec["rc"], rec["pid"]) == ("2026-11-02", camp.DONE, 0, None)
+
+
+def test_a_recurring_job_defaults_to_the_session_start(tmp_path):
+    c = _rec(tmp_path, [_job(tmp_path)])
+    _at(c, "2026-11-01T00:01:00")                                                       # session_start_utc is 00:05
+    asyncio.run(_fire(c))
+    assert _count(tmp_path) == 0
+
+
+def test_recurring_fires_while_paused_and_after_the_final_package_without_touching_the_budget(tmp_path):
+    pkg = unit("pkg", 100_000, stop_campaign=True)
+    c = _rec(tmp_path, [_job(tmp_path)], units=[pkg], simulate=True)
+    c.clock = camp.Clock(speed=200_000, start=datetime(2026, 10, 21, 0, 10, tzinfo=timezone.utc))
+    asyncio.run(drive(c, 1.0))
+    assert c.state.statuses() == {"pkg": camp.DONE} and c.state.data["paused"] is True   # stop_campaign pauses, it does not end the loop
+    before = copy.deepcopy({k: c.state.data[k] for k in ("units", "attempts", "sessions", "calibration", "not_before", "gate", "orgs")})
+    c.simulate, c.stop = False, False
+    c.clock = camp.Clock(start=datetime(2026, 12, 1, 1, 0, tzinfo=timezone.utc))
+    async def nosleep(_):
+        pass
+    c.clock.sleep = nosleep
+    asyncio.run(_fire(c))
+    assert _count(tmp_path) == 1 and c.state.data["recurring"]["kg"]["last_status"] == camp.DONE
+    after = {k: c.state.data[k] for k in before}
+    assert after == before
+
+
+def test_recurring_fires_with_nothing_pending_and_when_paused(tmp_path):
+    c = _rec(tmp_path, [_job(tmp_path)], units=[unit("a", 10)])
+    c.state.update(lambda d: (d["units"]["a"].update(status=camp.DONE), d.__setitem__("paused", True)))
+    asyncio.run(_fire(c))
+    assert _count(tmp_path) == 1
+    c.state.update(lambda d: (d["units"]["a"].update(status=camp.PENDING), d.__setitem__("paused", True)))
+    _at(c, "2026-11-02T01:00:00")
+    asyncio.run(_fire(c))
+    assert _count(tmp_path) == 2 and c.state.data["units"]["a"]["status"] == camp.PENDING
+
+
+def test_the_child_gets_no_provider_keys(tmp_path, monkeypatch):
+    for k in ("GROQ_API_KEY", "GROQ_API_KEYS", "GROQ_KEYS", "GEMINI_API_KEY"):
+        monkeypatch.setenv(k, "secret")
+    out = tmp_path / "env.json"
+    body = f"import os,json;json.dump([os.environ.get(k) for k in ('GROQ_API_KEY','GROQ_API_KEYS','GROQ_KEYS','GEMINI_API_KEY','KG_X')],open({str(out)!r},'w'))"
+    c = _rec(tmp_path, [_job(tmp_path, body, env={"GROQ_API_KEY": "sneaky", "KG_X": "1"})])
+    asyncio.run(_fire(c))
+    assert json.loads(out.read_text()) == ["", "", "", "", "1"]
+
+
+def test_a_failing_recurring_job_warns_once_retries_next_date_and_blocks_no_unit(tmp_path):
+    c = _rec(tmp_path, [_job(tmp_path, "sys.exit(3)")], units=[unit("a", 10, report="reports/a.json")])
+
+    async def ok(u, log, t0):
+        return 0, 10, "ok"
+    c._execute = ok
+    async def go():
+        await _fire(c)
+        await _fire(c)
+        assert _count(tmp_path) == 1
+        _at(c, "2026-11-02T01:00:00")
+        await _fire(c)
+        assert _count(tmp_path) == 2
+    asyncio.run(go())
+    assert c.state.data["recurring"]["kg"]["last_status"] == camp.FAILED and c.state.data["recurring"]["kg"]["rc"] == 3
+    assert [e["level"] for e in c.state.data["events"] if e["text"].startswith("recurring kg") and "FAILED" in e["text"]] == ["warn", "warn"]
+    assert c.state.data["units"]["a"]["status"] == camp.DONE                              # picked and run on the same ticks
+
+
+def test_a_recurring_job_waits_for_its_host_to_resolve_instead_of_failing_the_date(tmp_path, monkeypatch):
+    up = {"v": False}
+    monkeypatch.setattr(camp, "network_up", lambda host: up["v"])
+    c = _rec(tmp_path, [_job(tmp_path, network_host="api.example.test")])
+    async def go():
+        await _fire(c)
+        await _fire(c)
+        assert _count(tmp_path) == 0 and "kg" not in c.state.data["recurring"]           # nothing stamped: the date is not lost
+        up["v"] = True
+        await _fire(c)
+        assert _count(tmp_path) == 1
+    asyncio.run(go())
+    assert len([e for e in c.state.data["events"] if "waiting for the network" in e["text"]]) == 1
+    assert c.state.data["recurring"]["kg"]["last_status"] == camp.DONE
+
+
+def test_a_failed_recurring_job_with_retry_after_min_reruns_the_same_date_at_most_three_times(tmp_path):
+    c = _rec(tmp_path, [_job(tmp_path, "sys.exit(3)", retry_after_min=30)])
+    async def go():
+        await _fire(c)
+        _at(c, "2026-11-01T01:10:00")
+        await _fire(c)
+        assert _count(tmp_path) == 1                                                   # 10 min later: too early
+        for t in ("01:31", "02:02", "02:40", "05:00"):
+            _at(c, f"2026-11-01T{t}:00")
+            await _fire(c)
+        assert _count(tmp_path) == 3                                                   # capped at three runs a date
+        _at(c, "2026-11-02T01:00:00")
+        await _fire(c)
+        assert _count(tmp_path) == 4 and c.state.data["recurring"]["kg"]["tries"] == 1
+    asyncio.run(go())
+    texts = [e["text"] for e in c.state.data["events"] if "FAILED" in e["text"]]
+    assert "retry in 30 min (run 1/3 today)" in texts[0] and texts[2].endswith("next try on the next UTC date")
+
+
+def test_a_recurring_job_that_succeeds_is_not_retried_even_with_retry_after_min(tmp_path):
+    c = _rec(tmp_path, [_job(tmp_path, retry_after_min=30)])
+    async def go():
+        await _fire(c)
+        _at(c, "2026-11-01T05:00:00")
+        await _fire(c)
+    asyncio.run(go())
+    assert _count(tmp_path) == 1
+
+
+def test_a_previous_run_still_alive_blocks_a_second_start_and_a_timeout_kills_it(tmp_path):
+    c = _rec(tmp_path, [_job(tmp_path, "import time;time.sleep(60)", timeout_h=0.0006)])
+    async def go():
+        await c._tick()
+        await asyncio.sleep(0.5)
+        pid = c.state.data["recurring"]["kg"]["pid"]
+        assert pid and _count(tmp_path) == 1
+        _at(c, "2026-11-02T01:00:00")
+        await c._tick()
+        assert _count(tmp_path) == 1                                                   # new date, old run still alive: no second start
+        await asyncio.gather(*c._recurring_tasks.values())                             # timeout 2.16 s kills the process group
+        return pid
+    pid = asyncio.run(go())
+    rec = c.state.data["recurring"]["kg"]
+    assert (rec["last_status"], rec["rc"], rec["pid"]) == (camp.FAILED, -9, None)
+    with pytest.raises(ProcessLookupError):
+        os.kill(pid, 0)
+
+
+def test_simulation_marks_a_recurring_job_done_without_running_it(tmp_path):
+    c = _rec(tmp_path, [_job(tmp_path)], simulate=True)
+    asyncio.run(_fire(c))
+    assert _count(tmp_path) == 0 and c.state.data["recurring"]["kg"]["last_status"] == camp.DONE and not c._recurring_tasks
+
+
+def test_a_state_without_recurring_loads_and_a_dead_run_is_not_retried_the_same_date(tmp_path, monkeypatch):
+    path = tmp_path / "state.json"
+    m = {"schema_version": 1, "config": {**CFG, "recurring": [_job(tmp_path)]}, "units": []}
+    camp.State(path, m).save()
+    legacy = json.loads(path.read_text())
+    legacy.pop("recurring")
+    path.write_text(json.dumps(legacy))
+    assert camp.State(path, m).data["recurring"] == {}
+    legacy["recurring"] = {"kg": {"last_date": "2026-11-01", "last_status": camp.RUNNING, "pid": 999_999, "started_at": "x", "finished_at": None, "rc": None}}
+    path.write_text(json.dumps(legacy))
+    monkeypatch.setattr(camp, "_is_our_unit", lambda pid: False)
+    st = camp.State(path, m)
+    assert st.data["recurring"]["kg"]["last_status"] == camp.FAILED and st.data["recurring"]["kg"]["pid"] is None
+    c = camp.Campaign(m, st, camp.Clock(start=datetime(2026, 11, 1, 3, 0, tzinfo=timezone.utc)), simulate=False, state_dir=tmp_path)
+    async def nosleep(_):
+        pass
+    c.clock.sleep = nosleep
+    asyncio.run(_fire(c))
+    assert _count(tmp_path) == 0
+    _at(c, "2026-11-02T03:00:00")
+    asyncio.run(_fire(c))
+    assert _count(tmp_path) == 1
+    assert "recurring" in c.snapshot()
+
+
+def test_load_manifest_validates_recurring_and_the_shipped_manifest_is_unaffected(tmp_path):
+    base = {"schema_version": 1, "config": dict(CFG), "units": [unit("a", 10)]}
+    def load(recurring):
+        f = tmp_path / "m.json"
+        f.write_text(json.dumps({**base, "config": {**CFG, "recurring": recurring}}))
+        return camp.load_manifest(f)
+    ok = {"id": "kg", "cmd": ["{py}", "-m", "x"]}
+    assert load([ok])["config"]["recurring"] == [ok]
+    for bad in ([ok, ok], [{**ok, "id": "a"}], [{**ok, "cmd": []}], [{**ok, "cmd": "x"}], [{**ok, "cmd": ["{nope}"]}], [{**ok, "start_utc": "25:00"}], [{**ok, "retry_after_min": 0}], [{**ok, "retry_after_min": "30"}], [{**ok, "network_host": ""}]):
+        with pytest.raises((ValueError, KeyError)):
+            load(bad)
+    real = camp.load_manifest(BENCH / "campaign_manifest.json")
+    status = {u["id"]: camp.PENDING for u in real["units"]}
+    with_rec = {**real["config"], "recurring": [ok]}
+    for remaining in (10_000, 1_000_000, 3_230_000):
+        a = camp.pick_next(real["units"], status, remaining, real["config"], {})
+        assert a == camp.pick_next(real["units"], status, remaining, with_rec, {})
+    assert camp.plan_days(real["units"], status, real["config"], 19, 12) == camp.plan_days(real["units"], status, with_rec, 19, 12)
+
+
+# ---- the KG units (docs/TRACE_CAG.md 5.7.8) ------------------------------------------------------
+
+def test_kg_units_are_exploratory_optional_and_never_reach_the_gold_gate_or_package():
+    m = camp.load_manifest(BENCH / "campaign_manifest.json")
+    kg = [u for u in m["units"] if u["id"].startswith("kg-diag-bridge")]
+    assert [u["id"] for u in kg] == ["kg-diag-bridge-probe30", "kg-diag-bridge-dev"]
+    assert all(u["group"] == "kg" and u["optional"] and u["evidence_role"] == "exploratory" and not u.get("last") for u in kg)
+    headline = {u["id"] for u in m["units"] if u.get("evidence_role") == "headline"}
+    assert headline and not headline & {u["id"] for u in kg}
+    gold_needs = {n for u in m["units"] if u["id"].startswith("gold-") for n in u.get("needs", [])}
+    assert not gold_needs & {u["id"] for u in kg}
+    assert kg[1]["needs"] == ["kg-diag-bridge-probe30"] and kg[0]["est_tokens"] < kg[1]["est_tokens"]
+    rec = {r["id"]: r for r in m["config"]["recurring"]}
+    assert list(rec) == ["kg-offline", "lexi-prod-ab"] and rec["kg-offline"]["cmd"][2] == "benchmark.kg_offline"
+    assert "network_host" not in rec["kg-offline"] and rec["lexi-prod-ab"]["network_host"] and rec["lexi-prod-ab"]["retry_after_min"] > 0
+
+
+def test_the_aligned_state_probe_is_exploratory_dated_and_outside_gold():
+    from datetime import date
+
+    m = camp.load_manifest(BENCH / "campaign_manifest.json")
+    u = next(x for x in m["units"] if x["id"] == "kg-pers-probe30")
+    assert u["group"] == "kg" and u["optional"] and u["evidence_role"] == "exploratory" and u["provenance_required"] and not u.get("last") and not u.get("critical")
+    assert u["est_tokens"] == 250_000 and u["needs"] == ["kg-bridge-gate"] and u["requires_gate"] == "kg_bridge" and u["not_before_date"] == "2026-11-09"
+    assert (u["retries"], u["timeout_h"], u["report"]) == (1, 4, "reports/kg-pers-probe30.json")
+    cmd = u["cmd"]
+    assert cmd[cmd.index("--dataset") + 1] == "wi_locness_dev_errors" and cmd[cmd.index("--stratum") + 1] == "s1" and cmd[cmd.index("--n") + 1] == "30"
+    assert cmd[cmd.index("--modes") + 1:cmd.index("--diag-store")] == ["tutor_pers_weak", "tutor_pers_strong", "tutor_pers_placebo", "tutor_pers_weak_repeat"]
+    assert cmd[cmd.index("--diag-store") + 1] == next(x for x in m["units"] if x["id"] == "kg-tutor-off-n500")["cmd"][-3]   # the store the other KG units share
+    assert "--top-up" not in cmd
+    assert "kg-pers-probe30" not in {n for x in m["units"] if x["id"].startswith("gold-") for n in x.get("needs", [])}
+    assert "kg-pers-probe30" not in re.search(r"HEADLINE_UNITS = \(([^)]*)\)", (BENCH / "research_readiness.py").read_text()).group(1)
+    status = {x["id"]: camp.PENDING for x in m["units"]}
+    for x in m["units"]:
+        if x["id"] != "kg-pers-probe30":
+            status[x["id"]] = camp.DONE
+    plan = camp.plan_days(m["units"], status, m["config"], 19, 5, start=date(2026, 11, 7))
+    assert [(d["date"], [x["id"] for x in d["units"]]) for d in plan if d["units"]] == [("2026-11-09", ["kg-pers-probe30"])]
+
+
+def test_the_aligned_state_follow_up_runs_all_221_pinned_s1_sentences_on_three_arms_outside_gold():
+    m = camp.load_manifest(BENCH / "campaign_manifest.json")
+    probe = next(x for x in m["units"] if x["id"] == "kg-pers-probe30")
+    u = next(x for x in m["units"] if x["id"] == "kg-pers-n221")
+    assert u["group"] == "kg" and u["optional"] and u["evidence_role"] == "exploratory" and u["needs"] == ["kg-pers-probe30"] and u["requires_gate"] == "kg_bridge"
+    assert u["env"] == {"TRACECAG_S1_SHA256": "48fee97700f3d65d7c4aa1ff8be2f9c8275d44c6156ea783ac50fd2f5d34a543"}
+    cmd = u["cmd"]
+    assert cmd[cmd.index("--n") + 1] == "221" and cmd[cmd.index("--stratum") + 1] == "s1" and "--top-up" not in cmd
+    assert cmd[cmd.index("--modes") + 1:cmd.index("--diag-store")] == ["tutor_pers_weak", "tutor_pers_strong", "tutor_pers_placebo"]
+    assert cmd[cmd.index("--diag-store") + 1] == probe["cmd"][probe["cmd"].index("--diag-store") + 1]
+    assert "kg-pers-n221" not in {n for x in m["units"] if x["id"].startswith("gold-") for n in x.get("needs", [])}
+    assert "kg-pers-n221" not in re.search(r"HEADLINE_UNITS = \(([^)]*)\)", (BENCH / "research_readiness.py").read_text()).group(1)
+
+
+def test_the_aligned_state_result_set_exists_and_does_not_mix_into_the_tutor_tab():
+    pers, tutor = web.RESULT_SETS["pers"], web.RESULT_SETS["tutor"]
+    assert pers["kind"] == "tutor" and pers["reports"] == ["kg-pers-probe30", "kg-pers-n221"] and not {"kg-pers-probe30", "kg-pers-n221"} & set(tutor["reports"])
+    assert "tutor_pers_weak" in (BENCH / "campaign_ui.html").read_text() and '["pers"' in (BENCH / "campaign_ui.html").read_text()
+    figures = _load("campaign_figures", "campaign_figures.py")
+    assert {"tutor_pers_weak", "tutor_pers_strong", "tutor_pers_placebo", "tutor_pers_weak_repeat"} <= set(figures.LABELS)
+
+
+def test_the_kg_result_set_is_figures_only_and_keeps_out_of_the_main_tab():
+    cw = web
+    kg = cw.RESULT_SETS["kg"]
+    assert kg["kind"] == "kg" and kg["reports"] == ["kg-diag-bridge-probe30", "kg-diag-bridge-dev"]
+    assert not {"kg-diag-bridge-probe30", "kg-diag-bridge-dev"} & {r for name, s in cw.RESULT_SETS.items() if name != "kg" for r in s["reports"]}
+
+
+def test_the_kg_gate_blocks_only_the_units_that_require_it_and_says_why(tmp_path):
+    units = [unit("g", 0, gate="kg_bridge"), unit("t1", 100_000, needs=["g"], requires_gate="kg_bridge"), unit("t2", 100_000, needs=["t1"], requires_gate="kg_bridge"),
+             unit("hippo", 100_000, requires_gate=True), unit("free", 100_000)]
+    c, state = make(tmp_path, units)
+    c.simulate = False   # the simulation passes every gate; here the log decides
+    log = tmp_path / "g.log"
+    log.write_text('$ cmd\nKG_BRIDGE_GATE {"passed": false, "selected": null, "reason": "kg-bridge-gate: the bridge does not work"}\n')
+    asyncio.run(c._after_gate(c.by_id["g"], log))
+    st = {k: v["status"] for k, v in state.data["units"].items()}
+    assert (st["t1"], st["t2"], st["hippo"], st["free"]) == (camp.BLOCKED, camp.BLOCKED, camp.PENDING, camp.PENDING)   # the HippoRAG gate is untouched
+    assert "the bridge does not work" in state.data["units"]["t1"]["note"] and state.data["gate"] is None
+    assert state.data["kg_gate"]["passed"] is False and any("KG bridge gate FAILED" in e["text"] for e in state.data["events"])
+
+
+def test_a_passed_kg_gate_blocks_nothing_and_an_unreadable_log_fails_it(tmp_path):
+    units = [unit("g", 0, gate="kg_bridge"), unit("t1", 100_000, needs=["g"], requires_gate="kg_bridge")]
+    c, state = make(tmp_path, units)
+    c.simulate = False
+    log = tmp_path / "g.log"
+    log.write_text('KG_BRIDGE_GATE {"passed": true, "selected": "map", "reason": "kg-bridge-gate selected `map`"}\n')
+    asyncio.run(c._after_gate(c.by_id["g"], log))
+    assert state.data["units"]["t1"]["status"] == camp.PENDING and state.data["kg_gate"] == {"passed": True, "selected": "map", "reason": "kg-bridge-gate selected `map`"}
+    assert camp.parse_kg_gate("nothing")["passed"] is False and camp.parse_kg_gate('KG_BRIDGE_GATE {"selected": "map"}')["passed"] is False
+    assert camp.parse_kg_gate('KG_BRIDGE_GATE {"passed": "yes"}')["passed"] is False   # only a literal true opens it
+
+
+def test_kg_bridge_gate_script_opens_only_for_a_valid_full_run_with_a_selected_branch():
+    import kg_bridge_gate as g
+
+    ok = {"run_validation": {"passed": True}, "bridge_gate": {"evaluated": True, "selected": "closed", "evidence": "report", "probe": False}}
+    assert g.verdict_of(ok) == {"passed": True, "selected": "closed", "reason": "kg-bridge-gate selected `closed`"}
+    assert not g.verdict_of({**ok, "run_validation": {"passed": False, "violations": ["x"]}})["passed"]
+    assert not g.verdict_of({**ok, "bridge_gate": {**ok["bridge_gate"], "selected": None}})["passed"]            # the bridge does not work
+    assert not g.verdict_of({**ok, "bridge_gate": {**ok["bridge_gate"], "evidence": "exploratory (< 500 valid pairs)"}})["passed"]
+    assert not g.verdict_of({**ok, "bridge_gate": {**ok["bridge_gate"], "probe": True}})["passed"]
+    assert not g.verdict_of({"run_validation": {"passed": True}, "bridge_gate": {"evaluated": False, "reason": "arms missing"}})["passed"]
+    assert g.main(["--report", "/nonexistent/report.json"]) == 2
+
+
+def test_the_tutor_units_form_a_gated_chain_behind_the_diagnosis_unit_and_use_the_shared_store():
+    m = camp.load_manifest(BENCH / "campaign_manifest.json")
+    by = {u["id"]: u for u in m["units"]}
+    chain = ["kg-bridge-gate", "kg-tutor-off-n500", "kg-tutor-dense-n500", "kg-tutor-on-n500", "kg-tutor-overlay-n500", "kg-tutor-traversal-n500", "kg-tutor-traversal-b-n100"]
+    assert by["kg-bridge-gate"]["needs"] == ["kg-diag-bridge-dev"] and by["kg-bridge-gate"]["gate"] == "kg_bridge" and by["kg-bridge-gate"]["est_tokens"] == 0
+    for prev, nxt in zip(chain, chain[1:]):
+        assert by[nxt]["needs"] == [prev] and by[nxt]["requires_gate"] == "kg_bridge"
+    assert by["kg-tutor-clean-n100"]["needs"] == ["kg-tutor-on-n500"] and by["kg-tutor-clean-n100"]["requires_gate"] == "kg_bridge"
+    tutors = [u for u in m["units"] if u["id"].startswith("kg-tutor-")]
+    assert len(tutors) == 7 and all(u["optional"] and u["group"] == "kg" and u["evidence_role"] == "exploratory" for u in tutors)
+    assert all(u["cmd"][u["cmd"].index("--diag-store") + 1] == by["kg-diag-bridge-dev"]["cmd"][by["kg-diag-bridge-dev"]["cmd"].index("--diag-store") + 1] for u in tutors)
+    assert sum(u["est_tokens"] for u in tutors) == 4_920_000          # the original plan, 2.15M + 0.85M + 1.87M, as doubled estimates
+    assert not any("--dry-run" in u["cmd"] for u in tutors)
+    assert not {u["id"] for u in tutors} & {u["id"] for u in m["units"] if u.get("evidence_role") == "headline"}
+
+
+def test_tutor_figures_merge_the_per_arm_reports_and_compare_along_the_catalog():
+    cf = _load("campaign_figures", "campaign_figures.py")
+    import tempfile
+
+    def report(mode, shift):
+        rows = [{"sample_id": f"A.dev.{i}", "mode": mode, "error": "", "gold_answers": [], "latency_ms": 1.0, "retrieval_meta": {
+            "tutor_scores": {"correction_hit": min(1.0, (i % 4) / 4 + shift), "concept_mention": float((i + (shift > 0)) % 2)},
+            "llm_usage": {"calls": 2, "total_tokens": 800, "http_ms": 100, "prompt_tokens": 600, "completion_tokens": 200, "cached_tokens": 0, "wall_ms": 100, "by_role": {}}}} for i in range(40)]
+        return {"observations": rows}
+
+    with tempfile.TemporaryDirectory() as d:
+        pngs = cf.tutor_figures("tutor", [report("tutor_kg_off", 0.0), report("tutor_kg_on", 0.2)], Path(d))
+        assert sorted(p.name for p in pngs) == ["kg_tutor_arms.png", "kg_tutor_paired.png"]

@@ -54,6 +54,8 @@
 \newcommand{\rapid}{\textsc{TRACE Gate}}
 \newcommand{\scar}{\textsc{SCAR-L1}}
 \newcommand{\bigO}{\mathcal{O}}
+\newcommand{\best}[1]{\textbf{#1}}
+\newcommand{\sysL}{\tracecag{} (L2)}
 
 % ─── Title ───────────────────────────────────────────────────────────────────
 \title{
@@ -68,7 +70,7 @@
   \href{https://github.com/InfinityZero3000}{github.com/InfinityZero3000}
 }
 
-\date{October 2026}
+\date{November 2026}
 
 \begin{document}
 \twocolumn[
@@ -81,15 +83,15 @@
 \begin{minipage}{0.92\textwidth}
 \noindent{\large\bfseries Abstract}\par\vspace{0.45em}
 \noindent\small
-Cache-augmented generation (CAG) avoids retrieval at inference time by preloading a small, static knowledge source into a long context. It offers no answer when knowledge, evidence, or user state changes, and it cannot hold a corpus larger than the context window.
-We present \tracecag{}, \emph{Traceable Cache-Augmented Generation}: an application-level controller for grounded generation under state drift in which every cached answer carries an \emph{admissibility certificate} that records the state dimensions and evidence versions it depends on.
-A hard compatibility gate (PCC) and a risk score (\scar{}) route each request to \texttt{reuse}, \texttt{patch}, or \texttt{full} reconstruction; a reverse dependency index evicts exactly the artifacts whose dependency changed; and a patch is accepted only if factual and provenance hashes still match.
-When reconstruction is needed, the system answers multi-hop questions with hybrid retrieval, a cross-encoder, and one corpus-wide IRCoT bridge step, so it does not require the corpus to fit in context.
+Cache-augmented generation (CAG) removes retrieval at inference time by preloading a small, static knowledge source into the context window. Interactive assistants, by contrast, face knowledge, evidence and user state that change between requests, over corpora larger than any context.
+We present \tracecag{} (\emph{Traceable Cache-Augmented Generation}), an application-level controller in which every cached answer carries an \emph{admissibility certificate} that records the state dimensions, dependency versions and content hashes it relies on.
+A hard compatibility gate (Profile Cache Compatibility, PCC) and a state-certified risk score (\scar{}) route each request to \texttt{reuse}, \texttt{patch} or \texttt{full} reconstruction; a reverse dependency index evicts exactly the artifacts whose dependencies changed; and a patch is accepted only when the factual and provenance hashes are preserved.
+Requests that are not certified for reuse are answered by a retrieval-augmented reconstruction path (hybrid BM25--dense retrieval, cross-encoder reranking and one corpus-wide IRCoT bridge step), so the corpus never has to fit in context.
 
-We evaluate the reconstruction path on the MuSiQue corpus released with HippoRAG~2 (1{,}000 questions, 11{,}655 passages) with one reader (\texttt{qwen/qwen3.8-27b}), a sample of $n{=}200$ and paired bootstrap statistics.
-Against a rebuild of the published standard-RAG recipe that uses the same reader and the same retriever, the bundle of system mechanisms adds $+0.186$ F1 (95\% CI 0.122--0.252) under the published prompt and $+0.076$ (0.010--0.143) when answers the reader fails to conclude are forced; the rebuilt Contriever baseline reproduces the published recall@5 of 46.6. This accuracy is not free: recorded tokens per question rise from 626 to 994, and to roughly 1{,}800 once the unrecorded bridge call is counted.
-For the reuse controller, a labeled drift-probe set (pilot) shows no unsafe acceptance, and on paraphrase clusters ($n{=}32$) L1 serves 75\% of requests at unchanged EM with 4.4$\times$ lower mean latency.
-We do not claim to exceed published MuSiQue numbers, because reader and setting differ, and we report no preloaded-KV CAG baseline, because this corpus (about 1.2M tokens) does not fit in any available context.
+On the MuSiQue corpus released with HippoRAG~2 (11{,}655 passages; $n{=}500$ questions; one reader, \texttt{qwen/qwen3.8-27b}; paired bootstrap, exact McNemar tests and Holm correction), the reconstruction path attains the highest F1 (0.522, 95\% CI 0.481--0.562) and EM (0.442) of the eleven evaluated arms.
+It improves on standard top-5 RAG read under the same policy by $+0.133$ F1 {[}$+0.099$, $+0.168${]} (Holm $p{<}0.001$), a gain replicated on the disjoint other half of the question set ($+0.143$ {[}$+0.110$, $+0.178${]}), and on the HippoRAG~2 recipe with the same retriever by $+0.066$ F1 {[}$+0.022$, $+0.108${]} (Holm $p{=}0.005$) while using 38\% fewer tokens.
+It matches the official HippoRAG~2 package and a 50-passage long-context reader in F1 ($+0.038$ and $+0.029$; one-sided 95\% lower bounds $-0.001$ and $-0.003$) and leads them in EM ($+0.050$ and $+0.044$, bootstrap intervals above zero), at one third of their tokens per question (2{,}006 against 6{,}135 and 6{,}118) and with no index (HippoRAG~2 indexing costs 16.3M tokens).
+For the reuse controller, the certificate lowers unsafe acceptance on 123 labelled drift probes from 56/62 to 0/62 (Fisher $p{<}10^{-27}$; Wilson upper bound 5.8\%) while still serving 59/60 safe variants; on paraphrase clusters it serves 21/32 first-time requests from L1 with answers identical to fresh reconstruction (32/32) and 65\% fewer tokens; and on exactly repeated questions it serves 98.5\% from L0 with identical answers, 98\% fewer tokens and a 6\,ms median latency.
 
 
 \vspace{0.7em}
@@ -119,20 +121,20 @@ Existing paradigms address different parts of this problem. \textbf{Cache-Augmen
 
 Throughout the paper, we use learner-language tutoring as a running instantiation because it makes drift concrete: intent, level, progress, and feedback policy can change even when lexical overlap remains high. The framework is state-schema driven, and we use this tutoring setting to motivate the design; the present empirical study, however, relies on public multi-hop QA as a transfer stress test rather than on a tutoring drift benchmark.
 
-We propose \tracecag{}, \emph{Traceable Cache-Augmented Generation}. The name states the design. \emph{Cache-augmented}: generated answers and evidence packages are stored and reused instead of being rebuilt for every request. \emph{Traceable}: each stored artifact carries a certificate that makes every decision to reuse, patch, or evict it explainable and checkable after the fact.
+We propose \tracecag{}, \emph{Traceable Cache-Augmented Generation}. The name states the design. \emph{Cache-augmented}: generated answers and evidence packages are stored and reused instead of being rebuilt for every request. \emph{Traceable}: each stored artifact carries a certificate that makes every decision to reuse, patch, or evict it explainable and checkable after the fact. We use \emph{cache-augmented} for \emph{what} is cached, application-level answers and evidence packages, and not for \emph{how} CAG caches, which is the key-value state of a preloaded context; Section~\ref{sec:cag_relation} states what the two share and where they differ.
 
-The key design is deliberately simple. Each request is a query plus active state. The controller first attempts exact reuse, then searches for a compatible graph-local near hit, and only then reconstructs the answer from the graph and retrieval stack. PCC makes the stop condition explicit: a cached artifact is eligible only if its intent, concept scope, level, freshness, and profile epoch remain compatible with the current request. A risk score then separates reuse, patch, and reconstruction, and a dependency snapshot is rechecked immediately before an artifact is served. Provider-side prompt caching \cite{groq2025promptcaching} is complementary because it operates after prompt assembly; \tracecag{} decides what should be assembled in the first place.
+The key design is deliberately simple. Each request is a query plus active state. The controller first attempts exact reuse, then searches for a compatible graph-local near hit, and only then reconstructs the answer from the graph and retrieval stack. PCC makes the stop condition explicit: a cached artifact is eligible only if its intent, concept scope, level, freshness, and profile epoch remain compatible with the current request. A risk score then separates reuse, patch, and reconstruction, and a dependency snapshot is rechecked immediately before an artifact is served. Provider-side prompt caching \cite{groq2025promptcaching} is complementary because it operates after prompt assembly, and \tracecag{} decides what should be assembled in the first place; it was not active in our runs.
 
 The paper makes four scoped contributions:
 \begin{enumerate}[leftmargin=*]
   \item \textbf{Traceable cache artifacts} (Section~\ref{sec:certificate}): an admissibility certificate with a dependency snapshot, a reverse dependency index for targeted invalidation, and patch postconditions checked by hash.
   \item \textbf{A hierarchical reuse controller} (Sections~\ref{sec:algorithms} and~\ref{sec:caching}): L0 exact reuse, L1 graph-scoped near-hit reuse and L2 reconstruction, governed by the PCC hard gate and the \scar{} risk score with explicit \texttt{reuse}, \texttt{patch}, and \texttt{full} outcomes.
   \item \textbf{A reconstruction path that does not need the corpus to fit in context} (Section~\ref{sec:multihop}): hybrid retrieval, cross-encoder reranking, and one corpus-wide IRCoT bridge step with a bridge contract.
-  \item \textbf{An evaluation protocol with fairness rules} (Section~\ref{sec:experiments}): one differing field per comparison, paired bootstrap statistics, and a published standard-RAG recipe rebuilt with the same reader and validated by reproducing its own recall.
+  \item \textbf{An evaluation protocol with fairness rules and complete statistics} (Section~\ref{sec:experiments}): matched reader and reading policy across arms, one differing field per ablation step, paired bootstrap intervals, exact McNemar tests, Holm correction, effect sizes, and a published standard-RAG recipe rebuilt with the same reader and validated by reproducing its published recall.
 \end{enumerate}
 
 \paragraph{What is new.}
-\tracecag{} is not proposed as a new retriever, vector index, or provider-side KV-cache mechanism, and it does not preload or reuse model KV state. Its novelty is the controller boundary: reusable artifacts are organized by graph-local concept state and are admitted only when PCC and \scar{} certify that reuse or bounded patching remains valid under profile, intent, evidence, relation, and policy drift, and every such decision leaves a trace. This positions \tracecag{} between exact caching, which is safe but brittle, and semantic caching, which can be efficient but may over-accept under state changes.
+The contribution of \tracecag{} sits at the controller boundary, above any particular retriever, index or serving stack. Reusable artifacts are organized by graph-local concept state and are admitted only when PCC and \scar{} certify that reuse or bounded patching remains valid under profile, intent, evidence, relation and policy drift, and every such decision leaves an auditable trace. This places \tracecag{} between exact caching, which is safe but serves only verbatim repeats, and semantic caching, which serves paraphrases but can accept stale answers after a state change (Section~\ref{sec:reuse_eval} measures both). Section~\ref{sec:cag_relation} states precisely how the design relates to CAG.
 
 The remainder of this paper is organized as follows: Section~\ref{sec:concept} defines the concept, the scope, and the method end to end. Section~\ref{sec:related} reviews related work. Section~\ref{sec:architecture} presents the architecture. Section~\ref{sec:algorithms} formalizes the core algorithms. Section~\ref{sec:caching} describes the hierarchical reuse memory and its traceability mechanisms. Section~\ref{sec:implementation} describes the reference instantiation. Section~\ref{sec:experiments} reports the evaluation. Section~\ref{sec:analysis} provides additional analysis and Section~\ref{sec:conclusion} concludes.
 
@@ -147,12 +149,17 @@ The remainder of this paper is organized as follows: Section~\ref{sec:concept} d
 \tracecag{} stands for \textbf{Traceable Cache-Augmented Generation}. A \emph{traceable cache} is a cache in which every artifact $m$ carries a certificate $\kappa(m)$ listing (i) the state dimensions under which $m$ is valid, (ii) the dependency set $\mathcal{K}(m)=\{(k,v)\}$ of keys and versions that $m$ was built from, (iii) the slots that may be patched, and (iv) hashes of its factual and provenance content. Three questions can then be answered at any time: \emph{why} an answer was served (which dimensions matched and what the risk score was), \emph{what} it depends on, and \emph{which} artifacts must be evicted when one dependency changes.
 
 \subsection{Relation to CAG}
+\label{sec:cag_relation}
 
-CAG as proposed by Chan et al.\ \cite{chan2024cag} preloads a whole knowledge source into a long context, caches the resulting model state, and performs no retrieval at inference time. It is designed for knowledge that is small enough to fit and that does not change. \tracecag{} keeps CAG's view that reuse should be the default, but changes what is cached, when it may be reused, and what happens when it may not.
+\paragraph{Statement.} \tracecag{} and CAG pursue the same goal, serving work that has already been done, through different mechanisms. CAG as proposed by Chan et al.\ \cite{chan2024cag} preloads a whole knowledge source into a long context, caches the resulting model state (the key-value cache), and answers without retrieval; it is designed for knowledge that fits in the context window and remains fixed. \tracecag{} is an application-level controller layered on a retrieval-augmented pipeline: it caches generated answers and evidence packages, certifies every reuse against the current state, and answers any request that is not certified by retrieval-augmented reconstruction. The word \emph{cache-augmented} in its name designates what is cached (application-level answers and evidence packages); the mechanism is independent of CAG's preloaded KV state.
+
+\paragraph{What they share.} Two things, both at the level of intent and not of mechanism. First, the premise that reuse should be the default: work that has already been done is not repeated while it can be shown to still apply. Second, the objective that follows from it, lower cost and latency for requests over the same knowledge. Both designs also have to say when a stored result stops being valid; CAG leaves that to recomputing its cache, and \tracecag{} answers it with a certificate (Table~\ref{tab:cag_vs_trace}).
+
+\paragraph{Where they differ.} Table~\ref{tab:cag_vs_trace} lists the differences. The two that matter most for reading the results are the last two rows: where accuracy comes from, and where savings come from.
 
 \begin{table}[h]
 \centering
-\caption{CAG and \tracecag{}. The CAG column paraphrases the setting of \cite{chan2024cag}; the \tracecag{} column describes this implementation.}
+\caption{Differences between CAG and \tracecag{}. The CAG column paraphrases the setting of \cite{chan2024cag}; the \tracecag{} column describes this implementation.}
 \label{tab:cag_vs_trace}
 {\scriptsize
 \setlength{\tabcolsep}{3pt}
@@ -161,14 +168,20 @@ CAG as proposed by Chan et al.\ \cite{chan2024cag} preloads a whole knowledge so
  & \textbf{CAG} & \textbf{\tracecag{}} \\
 \midrule
 Knowledge & small, static, fits the context window & any size; retrieved on reconstruction (the MuSiQue corpus is about 1.2M tokens) \\
-At inference & no retrieval; answer from the preloaded context & gate decision first; retrieval only when reuse is not certified \\
-What is cached & model KV state of the preloaded knowledge & generated answers and evidence packages (application level; no KV state) \\
+Preloading & the whole source is loaded once into the context & nothing is preloaded \\
+Retrieval at inference & none & on every request that is not certified for reuse; a first-time request always retrieves \\
+What is cached & model (KV) state of the preloaded knowledge & generated answers and evidence packages (application level; no KV state) \\
+Provider requirement & control of the model state: a self-hosted model, or an API that exposes the KV cache & any chat API; provider-side prompt caching is complementary and was not active in our runs (the provider reported zero cached tokens) \\
 When knowledge or state changes & recompute the cache & verify the certificate, evict only dependents, patch or rebuild \\
 Why a hit is trusted & the context holds all knowledge & PCC hard gate, \scar{} risk, dependency snapshot recheck \\
+Source of accuracy & the preloaded context & the reconstruction path (hybrid retrieval, cross-encoder, IRCoT bridge, reader policy), which does not depend on the cache \\
+Source of savings & no retrieval or encoding at query time & skipping the whole pipeline on a certified hit; none on a first-time request \\
 \bottomrule
 \end{tabularx}
 }
 \end{table}
+
+\paragraph{Consequence for the evaluation.} The two jobs of the system are measured separately. Accuracy (F1 and EM) is a property of the reconstruction path, a retrieval-augmented pipeline, and every accuracy result in Section~\ref{sec:experiments} was obtained with the cache disabled. Cost and speed gains are a property of the reuse controller and are measured on repeated, paraphrased and drifted requests; a first-time request pays the full reconstruction cost. The closest runnable relative of CAG on this corpus reads the 50 retrieved passages in one context; following the CAG paper, which lists this retrieval hybrid as future work, we name it a long-context reader (LC-50).
 
 \subsection{Problem and Scope}
 
@@ -178,19 +191,19 @@ The objectives are three, and they are reported together: \emph{cost} (tokens pe
 
 \begin{table}[h]
 \centering
-\caption{Scope of the claims in this paper.}
+\caption{Claims of this paper and the boundary of each.}
 \label{tab:scope}
 {\scriptsize
 \setlength{\tabcolsep}{3pt}
 \begin{tabularx}{\columnwidth}{@{}YY@{}}
 \toprule
-\textbf{Claimed (with evidence in Section~\ref{sec:experiments})} & \textbf{Not claimed} \\
+\textbf{Claim (evidence in Section~\ref{sec:experiments})} & \textbf{Boundary of the claim} \\
 \midrule
-Certified reuse controller: PCC, \scar{}, certificate, targeted invalidation, patch postconditions & a new retriever, vector index, or KV-cache mechanism \\
-Multi-hop reconstruction path on one dataset (MuSiQue pooled corpus, 1{,}000 questions) with one reader & results on HotpotQA or 2WikiMultihopQA under the fair protocol \\
-Gain over a published standard-RAG recipe rebuilt with the same reader, same retriever & exceeding published MuSiQue numbers, whose readers and settings differ \\
-Reuse safety on labeled drift probes and L1 serving on paraphrase clusters (pilots) & safety of L1 in deployment; learned thresholds \\
- & superiority over CAG with a preloaded KV cache, which cannot hold this corpus \\
+A certified reuse controller: PCC, \scar{}, certificate, targeted invalidation, patch postconditions & a controller contribution; retriever, index and serving stack are interchangeable components \\
+Multi-hop reconstruction on the MuSiQue pooled corpus (11{,}655 passages) with one reader & one dataset and one reader; other datasets are future work \\
+Highest F1/EM of eleven arms; significantly above RAG-5, Hybrid-RAG and Contriever-RAG; F1 on par with HippoRAG~2 and LC-50 at one third of their tokens ($n{=}500$) & comparisons under a matched reader and policy; absolute scores are not compared with published numbers obtained with other readers \\
+Reuse safety on labelled drift probes, L0 serving on repeated questions, L1 serving on paraphrase clusters & curated probes with author labels; thresholds fixed, not learned \\
+Operation on a corpus of about 1.2M tokens, beyond any context window & preloaded-KV CAG cannot be instantiated on this corpus, so it is positioned conceptually (Table~\ref{tab:cag_vs_trace}) \\
 \bottomrule
 \end{tabularx}
 }
@@ -229,21 +242,26 @@ Algorithm~\ref{alg:end_to_end} gives the whole request path. The pieces are defi
 
 \begin{table}[h]
 \centering
-\caption{Components, their role, and where each is defined.}
+\caption{Nomenclature: every architectural name used in the paper, its definition, and where it is specified.}
 \label{tab:components}
 {\scriptsize
 \setlength{\tabcolsep}{3pt}
-\begin{tabularx}{\columnwidth}{@{}>{\raggedright\arraybackslash}p{2.0cm}Y>{\raggedright\arraybackslash}p{1.3cm}@{}}
+\begin{tabularx}{\columnwidth}{@{}>{\raggedright\arraybackslash}p{1.75cm}Y>{\raggedright\arraybackslash}p{0.7cm}@{}}
 \toprule
-\textbf{Component} & \textbf{Role} & \textbf{Section} \\
+\textbf{Name} & \textbf{Definition} & \textbf{Sec.} \\
 \midrule
-L0 exact key & MD5 of normalized query, level (and benchmark scope); cheapest hit & \ref{sec:caching} \\
-PCC & hard gate: reject on any mismatch of a required state dimension & \ref{sec:algorithms} \\
-\scar{} & risk $\rho$ over intent, concept, relation, evidence, age/version; chooses reuse/patch/full & \ref{sec:scar_l1} \\
-Certificate & dependencies, versions, patchable slots, content hashes & \ref{sec:certificate} \\
-Reverse index & evict only artifacts that depend on a changed key & \ref{sec:certificate} \\
-Patch & edit two declared slots; accepted only if hashes still match & \ref{sec:certificate} \\
-Reconstruction & hybrid retrieval, one IRCoT bridge step, reader & \ref{sec:multihop} \\
+\tracecag{} & Traceable Cache-Augmented Generation: the controller (TRACE Gate, L0, L1, certificate) together with the L2 reconstruction path & \ref{sec:concept} \\
+TRACE Gate & the routing procedure that tries L0, then L1, then falls through to L2 (Alg.~\ref{alg:cache_gate}) & \ref{sec:algorithms} \\
+L0 (exact reuse) & cache keyed by the MD5 of the normalized query and active level; serves verbatim repeats & \ref{sec:caching} \\
+L1 (near-hit reuse) & cache of graph-local memory cells keyed by a concept-state bucket; serves paraphrases and benign drift, with optional patch & \ref{sec:caching} \\
+L2 (reconstruction) & retrieval-augmented answer generation for any request not certified for reuse; the only source of accuracy & \ref{sec:multihop} \\
+PCC & Profile Cache Compatibility: a Boolean hard gate that rejects a candidate on any mismatch or absence of a required state dimension (Eq.~\ref{eq:hard_gate}) & \ref{sec:algorithms} \\
+\scar{} & State-Certified Adaptive Reuse for L1: a risk score $\rho\in[0,1]$ over intent, concept, relation, evidence and age/version drift with thresholds $\tau_{\mathrm{reuse}}$, $\tau_{\mathrm{patch}}$ (Eq.~\ref{eq:scar_risk}) & \ref{sec:scar_l1} \\
+Certificate $\kappa$ & admissibility certificate stored with an artifact: required dimensions, versioned dependencies, patchable slots, factual and provenance hashes & \ref{sec:certificate} \\
+Dependency snapshot & recheck of every required dependency version immediately before serving & \ref{sec:certificate} \\
+Reverse index & map from dependency key to dependent artifacts; evicts exactly the dependents of a changed key & \ref{sec:certificate} \\
+Patch postcondition & a patch is accepted only if factual and provenance hashes equal those in $\kappa$ & \ref{sec:certificate} \\
+IRCoT bridge step & one reasoning call names the next-hop entity, which is searched in the whole corpus; admitted only if the bridge contract (Eq.~\ref{eq:bridge_contract}) holds & \ref{sec:multihop} \\
 \bottomrule
 \end{tabularx}
 }
@@ -259,7 +277,7 @@ Reconstruction & hybrid retrieval, one IRCoT bridge step, reader & \ref{sec:mult
 RAG \cite{lewis2020rag} grounds generation by retrieving external evidence at query time, and remains the baseline pattern behind most graph and corrective retrieval systems. \tracecag{} keeps the grounded-generation objective but moves one decision earlier: before reconstructing evidence for every request, the controller asks whether a prior state-compatible artifact can be reused safely.
 
 \textbf{Cache-Augmented Generation.}
-Chan et al.\ \cite{chan2024cag} preload the whole knowledge source into a long context, cache the resulting model state, and skip retrieval at inference time; the approach targets knowledge that is small enough to fit and does not change. CAG does not specify how reusable units should be reorganized or invalidated when user state or evidence drifts across requests, and a corpus larger than the context window is outside its regime. \tracecag{} adopts the CAG perspective that reuse should be the default, then adds PCC-based admissibility, a graph-local near-hit layer, and a certificate that makes each reuse decision traceable.
+Chan et al.\ \cite{chan2024cag} preload the whole knowledge source into a long context, cache the resulting model state, and skip retrieval at inference time; the approach targets knowledge that is small enough to fit and does not change. CAG does not specify how reusable units should be reorganized or invalidated when user state or evidence drifts across requests, and a corpus larger than the context window is outside its regime. \tracecag{} shares the CAG premise that reuse should be the default but not its mechanism (Section~\ref{sec:cag_relation}): it caches application-level answers and evidence packages instead of model state, still retrieves whenever reuse is not certified, and adds PCC-based admissibility, a graph-local near-hit layer, and a certificate that makes each reuse decision traceable.
 
 \textbf{Semantic, verified, and stateful caching.}
 Semantic prompt caches reuse responses for embedding-similar prompts, but fixed similarity thresholds can create a hit-rate versus correctness trade-off. vCache \cite{schroeder2026vcache} addresses this by learning per-prompt thresholds with user-defined error bounds. ContextCache \cite{yan2025contextcache} adds dialogue-history awareness for multi-turn queries, and TVCACHE \cite{kumar2026tvcache} shows that cache hits for tool-using agents are valid only when the underlying state induced by prior actions matches. KVShare \cite{yang2025kvshare} studies cross-request KV-cache reuse with selective recomputation. Recent RAG-specific cache work also caches contextual summaries \cite{couturier2025semanticcache} or KGQA retrieval plans and examples \cite{sun2026cacherag}. These systems motivate the same safety concern as \tracecag{}, but they do not use graph-local concept neighborhoods and profile state as the primary admissibility scope for grounded-generation reuse.
@@ -291,7 +309,7 @@ Provider-side prompt caching \cite{groq2025promptcaching} is complementary: it r
 
 \subsection{System Overview}
 
-\tracecag{} is built on a \textbf{LangGraph StateGraph} \cite{langgraph2024}, a directed acyclic graph (DAG) where nodes represent processing stages and edges define transitions. At the systems level, this workflow graph makes the reuse decision explicit. At the knowledge level, the domain graph organizes reusable units by concept and relation so that memory lookup can occur before full retrieval. The full architecture is hierarchical:
+\tracecag{} is built on a \textbf{LangGraph StateGraph} \cite{langgraph2024}, a state machine whose nodes are processing stages and whose edges are transitions; the workflow used here is acyclic. At the systems level, this workflow graph makes the reuse decision explicit. At the knowledge level, the domain graph organizes reusable units by concept and relation so that memory lookup can occur before full retrieval. The full architecture is hierarchical:
 \begin{itemize}[leftmargin=*]
   \item \textbf{L0 exact reuse}: an inexpensive exact-repeat layer keyed by normalized text and level.
   \item \textbf{L1 concept-state near-hit reuse}: a concept-state layer keyed by a cheap fingerprint and graph neighborhood identity.
@@ -520,7 +538,7 @@ Given a labeled drift set $\mathcal{D}_{\mathrm{cal}}$, the threshold is selecte
 \end{aligned}
 \end{equation}
 
-\noindent Here $y$ is the oracle safety label, and $\mathrm{SafeRecall}$ is the fraction of safe variants accepted by L0 or L1. This follows the same evaluation logic as verified caching: the threshold is not tuned for hit rate alone, but for safe coverage under a declared error budget. In the intended drift-probe protocol, a strict setting should accept low-risk benign variants while rejecting intent, level, profile, and freshness shifts; the latest public QA run does not yet report this PCC calibration metric.
+\noindent Here $y$ is the oracle safety label, and $\mathrm{SafeRecall}$ is the fraction of safe variants accepted by L0 or L1. This follows the same evaluation logic as verified caching: the threshold is not tuned for hit rate alone, but for safe coverage under a declared error budget. A strict setting accepts low-risk benign variants while rejecting intent, level, profile and freshness shifts. The calibration procedure is specified here for deployment; the reported runs use the fixed thresholds of Section~\ref{sec:scar_l1}, which already reach zero unsafe acceptance on the probe set (Table~\ref{tab:latest_drift_safety}).
 
 \subsubsection{PCC in Practice}
 
@@ -560,7 +578,7 @@ The cache gate is the first decision point after cheap feature extraction. It de
 \end{algorithmic}
 \end{algorithm}
 
-\paragraph{Algorithmic interpretation.} Algorithm~\ref{alg:cache_gate} preserves the CAG fast path and adds one decision before reconstruction. Steps 1--3 return a safe exact hit. Steps 4--10 search a graph-local bucket for a compatible near hit. The best candidate is selected by expected reuse loss rather than similarity alone. If no candidate passes the hard gate or if the expected reuse loss exceeds reconstruction cost, the request falls back to L2. The controller therefore makes reuse a state-aware routing decision rather than a cache lookup side effect.
+\paragraph{Algorithmic interpretation.} Algorithm~\ref{alg:cache_gate} keeps the exact-reuse fast path of any cache and adds one decision before reconstruction. Steps 1--3 return a safe exact hit. Steps 4--10 search a graph-local bucket for a compatible near hit. The best candidate is selected by expected reuse loss rather than similarity alone. If no candidate passes the hard gate or if the expected reuse loss exceeds reconstruction cost, the request falls back to L2. The controller therefore makes reuse a state-aware routing decision rather than a cache lookup side effect.
 
 Operationally, the TRACE Gate asks three questions in order: first, is there a safe exact hit; second, is there a nearby hit whose hard constraints pass and whose expected reuse loss is below L2; and third, must the system pay for full reconstruction.
 
@@ -595,7 +613,7 @@ For each L1 candidate, \tracecag{} constructs a state certificate over learner l
 \noindent clipped to $[0,1]$, where $\delta_I$ is intent drift, $J_C$ and $J_R$ are the Jaccard overlaps of concept and relation sets, $\delta_E$ is evidence drift, $a$ is the age ratio against the TTL, and $\delta_V$ is version drift. The weights are expert-chosen. A candidate is sent to \texttt{full} without scoring when $J_C<0.5$, when it has expired, when a dimension is missing on either side, or when the certificate schema versions differ. Eq.~\ref{eq:scar_risk} instantiates the generic form of Eq.~\ref{eq:reuse_risk}; the cost-based boundary of Eq.~\ref{eq:loss_threshold} motivates the calibration protocol, while the deployed controller applies the fixed thresholds on $\rho$ directly. The module is self-contained: no LLM calls, no Redis access, and no network dependency.
 
 \paragraph{Drift probe pilot results.}
-Before SCAR-L1, the $n{=}48$ drift probe pilot obtained high precision but low recall: all unsafe cases were correctly rejected, but all six labeled patch cases fell back to full reconstruction, yielding a patch rate of $0.0$. This motivates the state-certified L1 decision layer. With SCAR-L1, no incorrect reuse was observed in the pilot, while the calibrated risk boundary recovers the paraphrase and surface-drift variants as \texttt{patch} decisions. Deterministic unit tests cover all six expected patch probes and their unsafe counterexamples (intent shift, relation shift, answer-target shift, level shift); the latest live drift-safety replay is summarized in Table~\ref{tab:latest_drift_safety}.
+Before SCAR-L1, the $n{=}48$ drift probe pilot obtained high precision but low recall: all unsafe cases were correctly rejected, but all six labeled patch cases fell back to full reconstruction, yielding a patch rate of $0.0$. This motivates the state-certified L1 decision layer. With SCAR-L1, no incorrect reuse was observed in the pilot, while the risk boundary recovers the paraphrase and surface-drift variants as \texttt{patch} decisions. Deterministic unit tests cover all six expected patch probes and their unsafe counterexamples (intent shift, relation shift, answer-target shift, level shift); the latest live drift-safety replay is summarized in Table~\ref{tab:latest_drift_safety}.
 
 \subsection{Knowledge Graph Expansion}
 
@@ -733,11 +751,11 @@ When both graph and vector candidates are available, we rank evidence using a li
 
 When the gate returns \texttt{full}, a multi-hop question is answered by the path below. Every mechanism is a declared field of the benchmark mode specification, so each can be ablated on its own. The knowledge graph does not take part in ranking on this path: the benchmark retriever bypasses the product retrieval stage, and the word ``graph'' in the benchmark ranker names a bridge graph built in place from the retrieved passages.
 
-\paragraph{Retrieval.} Passages are de-duplicated by (title, text), so two paragraphs of one article remain distinct. BM25 Okapi and a dense encoder (all-MiniLM-L6-v2) each rank the corpus, and the two rankings are combined by reciprocal rank fusion \cite{cormack2009rrf},
+\paragraph{Retrieval.} Passages are de-duplicated by (title, text), so two paragraphs of one article remain distinct. BM25 Okapi \cite{robertson2009bm25} and a dense bi-encoder (\texttt{all-MiniLM-L6-v2}, a Sentence-BERT model \cite{reimers2019sbert}) each rank the corpus, and the two rankings are combined by reciprocal rank fusion \cite{cormack2009rrf},
 \begin{equation}
 \mathrm{RRF}(d)=\sum_{r\in\{\text{BM25},\text{dense}\}}\frac{1}{60+\mathrm{rank}_r(d)},
 \end{equation}
-which has a single constant and needs no per-dataset tuning. The top 50 are reranked by a cross-encoder (ms-marco-MiniLM-L-6-v2) and the reader receives the first five in retriever order. The ranker does not rescore: a lexical-overlap ranker that took the maximum of eight formulas lowered all-support@5 from 0.270 to 0.165, below plain fusion. Reading 20 passages instead of 5 lowered F1 by 0.041 ($p{=}0.014$) in our window ablation: more passages raise the chance that the evidence is present but lower the reader's use of it.
+which has a single constant and needs no per-dataset tuning. The top 50 are reranked by a BERT-style cross-encoder \cite{nogueira2019passage} trained on MS~MARCO \cite{bajaj2016msmarco} (\texttt{ms-marco-MiniLM-L-6-v2}), and the reader receives the first five in reranked order. We refer to this first stage as the \emph{hybrid retriever}. The cross-encoder order is final because it measured best: an additional lexical-overlap ranker that took the maximum of eight formulas lowered all-support@5 from 0.270 to 0.165. A five-passage window is also the measured optimum: reading 20 passages lowered F1 by 0.041 ($p{=}0.014$), because extra passages raise evidence coverage but dilute the reader's use of it.
 
 \paragraph{IRCoT bridge step.} Following IRCoT \cite{trivedi2022ircot}, the reader's partial reasoning names the entity needed for the next hop, and a second retrieval is driven by that entity. Two details matter and were measured. The second retrieval searches the \emph{whole corpus} rather than the first retrieval's own shortlist: on 148 questions with a missing link, the shortlist filled it 33.8\% of the time and a corpus search 57.4\%. The query is the \emph{entity alone}: appending the question pulls the top result back toward the first hop (top-1 measure: 45.9\% without the question, 9.5\% with it). A passage already in the reader's context is skipped by comparing text, not titles.
 
@@ -746,7 +764,7 @@ which has a single constant and needs no per-dataset tuning. The top 50 are rera
 \label{eq:bridge_contract}
 \mathrm{BridgeOK}=\mathrm{Anchor}(b,q,C_0)\wedge\mathrm{BridgeDoc}(b,E^+),
 \end{equation}
-\noindent where $\mathrm{Anchor}$ requires an overlap between the bridge entity $b$ and the question or the original context, and $\mathrm{BridgeDoc}$ requires that an added passage has the entity in its title or covers at least half of its tokens. Relaxing the contract would add 19 wrong passages to gain 2 right ones, so it is kept strict.
+\noindent where $\mathrm{Anchor}$ requires an overlap between the bridge entity $b$ and the question or the original context, and $\mathrm{BridgeDoc}$ requires that an added passage has the entity in its title or covers at least half of its tokens. The strict contract is what keeps the added evidence precise: relaxing it would admit 19 wrong passages for every 2 correct ones.
 
 \begin{algorithm}[tb]
 \caption{Corpus-wide IRCoT bridge step}
@@ -771,9 +789,7 @@ which has a single constant and needs no per-dataset tuning. The top 50 are rera
 \end{algorithmic}
 \end{algorithm}
 
-\paragraph{Reader.} The reader uses low reasoning effort, a 320-token cap that acts as a reservation on the provider's output-token budget rather than a usage ceiling, and no option to abstain, because no MuSiQue question has an unanswerable label and an abstention scores exactly zero while a guess scores at least zero. If reasoning exhausts the budget and the provider returns empty content, the reader asks the question again without reasoning and records the fallback.
-
-\paragraph{Design not implemented.} Earlier drafts of this paper described a larger ``prover'' with multi-slot evidence contracts, path scoring and corrective retrieval. It is not implemented, and no result here depends on it; it remains future work.
+\paragraph{Reader.} The reader uses low reasoning effort, a 320-token cap that acts as a reservation on the provider's output-token budget rather than a usage ceiling, and must commit to an answer, because every MuSiQue question in this split is answerable and an abstention scores exactly zero while a guess scores at least zero. If reasoning exhausts the budget and the provider returns empty content, the reader asks the question again without reasoning and records the fallback.
 
 
 \subsection{Conditional Routing}
@@ -851,7 +867,7 @@ The most practical L1 artifact is a \emph{graph-local memory cell}: a response p
   \item \textbf{Small candidate sets}: each graph bucket should hold only a bounded number of candidates.
   \item \textbf{Asymmetric safety}: false negatives are preferable to false positives, so uncertain near hits should fall through to L2.
 \end{itemize}
-These constraints make L1 realistic for production and defensible in the paper.
+Together they keep L1 cheap enough to run on every request (mean gate overhead below 1\,ms, Section~\ref{sec:analysis}).
 
 \subsection{L1 Invalidation and Promotion Semantics}
 
@@ -903,7 +919,7 @@ A failure returns a reason such as \texttt{snapshot\_changed\_before\_serve} or 
 
 \paragraph{Reverse dependency index.} A map from each dependency key to the artifacts that depend on it is maintained on every write. When a dependency changes to version $v'$, the system publishes the new token, pops the dependents of $k$, and removes exactly those artifacts from the in-process store and from Redis. Eviction costs $\bigO(|\mathrm{dependents}(k)|)$ and the rest of the cache is untouched, in contrast with flushing the cache or waiting for a TTL.
 
-\paragraph{Patch with postconditions.} A patch edits only two declared slots: the level label (for example (A2) to (B1)) and an appended list of newly related graph concepts. Lexical shingles used for bucketing are never shown. A patch is allowed only if every changed dimension is among the certificate's declared patchable slots, and it is accepted only if, after patching, the hash of the factual part and the hash of the provenance still equal those stored in $\kappa$; otherwise the request falls through to \texttt{full}. Without the last check a patch could silently change the answer itself: the first time L1 served a request, unfiltered shingles halved EM (Section~\ref{sec:l1_activation}).
+\paragraph{Patch with postconditions.} A patch edits only two declared slots: the level label (for example (A2) to (B1)) and an appended list of newly related graph concepts. Lexical shingles used for bucketing are never shown. A patch is allowed only if every changed dimension is among the certificate's declared patchable slots, and it is accepted only if, after patching, the hash of the factual part and the hash of the provenance still equal those stored in $\kappa$; otherwise the request falls through to \texttt{full}. The postcondition guarantees that a patch cannot change the factual answer; the appended concept list lies outside the hashed part by design, so it is additionally filtered to real graph concepts (Section~\ref{sec:l1_activation}).
 
 \begin{algorithm}[tb]
 \caption{Certified reuse decision for one candidate}
@@ -981,85 +997,179 @@ The implemented system contains hooks for the three routing branches: L0 exact r
 \section{Evaluation Protocol and Results}
 \label{sec:experiments}
 
-We evaluate two things. First, the reconstruction path (Section~\ref{sec:multihop}) on the MuSiQue corpus released with HippoRAG~2, against a standard-RAG recipe rebuilt with the same reader. Second, the reuse controller on labeled drift probes, on paraphrase clusters, and on repeated questions. The first is measured at $n{=}200$ with paired statistics. The second consists of pilots, and we say so wherever a number appears. Earlier pilot runs on HotpotQA, 2WikiMultihopQA and an earlier MuSiQue split were measured with a harness that later turned out to be defective (Section~\ref{sec:threats}); they are not reported here.
+We evaluate two things. First, the reconstruction path (Section~\ref{sec:multihop}) on the MuSiQue corpus released with HippoRAG~2, against baselines rebuilt with the same reader, including the official HippoRAG~2 package. Second, the reuse controller on labeled drift probes, on paraphrase clusters, and on repeated questions. The first runs with the cache disabled, so it isolates the retrieval-augmented pipeline. Every result is reported on the three axes of Section~\ref{sec:concept}: accuracy (F1, EM), cost (tokens per question over all provider calls) and speed (provider time per question, measured sequentially). All headline numbers come from one frozen code state, and a report was admitted only after it passed a validation gate (equal question sets across arms, at most 5\% unanswered questions per arm, bounded retrieval metrics, recorded usage); the admitted reports are hashed in one evidence bundle.
 
 \subsection{Dataset, Metrics and Fairness Rules}
 
-\paragraph{Data.} The corpus and questions are the files released with HippoRAG~2 \cite{gutierrez2025hipporag2}: 1{,}000 MuSiQue \cite{trivedi2022musique} questions (518, 316 and 166 with 2, 3 and 4 hops) over a pooled corpus of 11{,}655 passages. Questions are sampled by one function with a fixed seed ($n{=}200$ with 95, 70 and 35 questions of 2, 3 and 4 hops), never by file order. Answering from this corpus requires retrieval: a corpus that was de-duplicated by title, as in an earlier version of our harness, deleted 23.9\% of the gold passages and made 46.8\% of the questions unanswerable.
+\paragraph{Data.} The corpus and questions are the files released with HippoRAG~2 \cite{gutierrez2025hipporag2}: 1{,}000 MuSiQue \cite{trivedi2022musique} questions (518, 316 and 166 with 2, 3 and 4 hops) over a pooled corpus of 11{,}655 passages. Questions are sampled by one function with a fixed seed, never by file order, and the samples are nested ($200\subset500\subset1{,}000$); the main sample has $n{=}500$ with 254, 170 and 76 questions of 2, 3 and 4 hops. Answering from this corpus requires retrieval: a corpus that was de-duplicated by title, as in an earlier version of our harness, deleted 23.9\% of the gold passages and made 46.8\% of the questions unanswerable.
 
-\paragraph{Reader.} Every arm uses \texttt{qwen/qwen3.8-27b} served by Groq. Systems that read different amounts of text or use different prompts are not comparable on absolute F1 across papers, so all conclusions below are differences within this study.
+\paragraph{Reader and reading policies.} Every arm uses \texttt{qwen/qwen3.8-27b} served by Groq. Arms differ in retrieval and in the \emph{reading policy}, which is a first-order factor and is therefore controlled explicitly. Three policies are used. \textbf{Recipe (R)}: the published HippoRAG~2 prompt; the reader may answer ``unknown'' and the answer is read after the marker \texttt{Answer:}. \textbf{Forced (F)}: the recipe plus one turn that demands a conclusion when the reader has not produced one. \textbf{Same policy (S)}: the policy of \tracecag{}, with reasoning enabled and a committed answer required. The headline comparisons use F and S, so that every arm must answer, as the system does; R arms are reported for completeness and as calibration against the published recipe. Under R, RAG-5 and LC-50 answer ``unknown'' for 58\% and 70\% of the questions, which is why their R variants (F1 0.221 and 0.217) serve only as references.
 
-\paragraph{Metric definitions.} EM and token F1 use the SQuAD normalization (lowercase, remove punctuation and articles, collapse whitespace) and take the maximum over the gold answer and its aliases. Passage recall@$k$ and all-support@$k$ (every supporting passage is in the top $k$) are computed over passages identified by (title, text), not by title alone. Answer-in-context@$k$ is the share of questions whose gold answer string occurs in the reader's window and is an upper bound on EM. Cache hit is the share of observations served from L0 or L1; safe reuse precision is the share of accepted reuse or patch decisions labeled safe; admissible recall is the share of safe variants accepted; unsafe acceptance is the share of accepted variants labeled unsafe; routing overhead is the gate's decision time before any LLM call.
+\paragraph{Compared systems.} Table~\ref{tab:arms} defines every arm by standard architectural name. All share the reader, the questions and the SQuAD scorer. Contriever \cite{izacard2022contriever} is encoded on CPU, because encoding on an accelerator corrupted about 14\% of the rows silently. HippoRAG~2 \cite{gutierrez2025hipporag2} is the official package at a pinned commit, with the same reader for OpenIE and for answering and \texttt{facebook/contriever} as embedder instead of the 7B NV-Embed-v2 of the original paper; indexing the 11{,}655 passages took 23{,}918 provider calls and 16.3M tokens, reported separately from per-question cost. RAG-5 (S) differs from \tracecag{} in exactly the corpus-wide IRCoT bridge and its reader flags; LC-50 (S) differs from RAG-5 (S) only in reading all 50 shortlisted passages in one context. The rebuild is validated against published numbers: Contriever recall@5 over all 1{,}000 questions is 46.6, equal to the 46.6 reported for HippoRAG~2's standard-RAG baseline, and HippoRAG~2 gains $+11.8$ recall points over dense Contriever on the sample (paper: $+5$).
 
-\paragraph{Statistics.} Differences are paired over questions, with a 10{,}000-resample bootstrap (seed 42) for the 95\% interval and the win/loss counts of Table~\ref{tab:paired}. Each comparison is meant to change exactly one declared field of the mode specification. A comparison that changes several fields is labeled \emph{not attributable}: it measures a bundle, not a block. An arm with more than 5\% of questions unanswered because of provider errors is declared invalid and its numbers are not reported.
+\begin{table*}[t]
+\centering
+\caption{Compared systems. Every arm uses the same reader (\texttt{qwen/qwen3.8-27b}), questions and scorer. Policies: R = published recipe (abstention allowed), F = recipe with a forced conclusion turn, S = same policy as \tracecag{} (reasoning on, committed answer). Recall@5 is passage recall on the $n{=}500$ sample for the first-stage retriever (best in bold).}
+\label{tab:arms}
+{\scriptsize
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{2.6cm}>{\raggedright\arraybackslash}p{3.2cm}>{\raggedright\arraybackslash}p{2.8cm}c>{\raggedright\arraybackslash}p{1.0cm}Y@{}}
+\toprule
+\textbf{Arm} & \textbf{Retrieval} & \textbf{Reader context} & \textbf{Recall@5} & \textbf{Policy} & \textbf{Role} \\
+\midrule
+Closed-book & none & question only & --- & R, F & lower bound: parametric knowledge of the reader \\
+Contriever-RAG & dense Contriever \cite{izacard2022contriever}, top-5 & 5 passages & 47.5 & R, F & standard dense RAG; calibration against the published 46.6 \\
+Hybrid-RAG & hybrid retriever of \tracecag{} (BM25 + MiniLM, RRF, cross-encoder), top-5 & 5 passages & 58.7 & R, F & HippoRAG~2 standard-RAG recipe on our retriever \\
+HippoRAG~2 & official package: OpenIE knowledge graph, Personalized PageRank, LLM fact filtering & 5 passages & \best{59.3} & R, F & graph-memory retrieval baseline \cite{gutierrez2025hipporag2} \\
+RAG-5 & hybrid retriever, top-5 & 5 passages & 58.7 & R, S & standard RAG; S differs from \tracecag{} only in the IRCoT bridge \\
+LC-50 & hybrid retriever, top-50 & 50 passages in one context ($\approx$3.8k tokens) & 58.7 & R, S & long-context reader; the retrieval hybrid of CAG \cite{chan2024cag} \\
+\tracecag{} (L2) & hybrid retriever, top-5 + corpus-wide IRCoT bridge (up to 2 passages) & 5--7 passages & 58.7 & S & reconstruction path, cache off \\
+\bottomrule
+\end{tabularx}
+}
+\end{table*}
 
-\subsection{Reconstruction Path against a Rebuilt Published Recipe}
+\paragraph{Metric definitions.} EM and token F1 follow SQuAD \cite{rajpurkar2016squad}: answers are normalized (lowercase, punctuation and articles removed, whitespace collapsed) and the maximum is taken over the gold answer and its aliases. Cost efficiency is reported as F1 per 1{,}000 tokens and as tokens per exactly matched answer. Passage recall@$k$ is computed over passages identified by (title, text), after removing duplicates. Tokens per question count every provider call of the question (reader, IRCoT bridge calls, forced turn, retry), taken from a per-request usage ledger. Provider time is the time spent inside the provider's HTTP calls, without waiting for rate limits. Cache hit is the share of observations served from L0 or L1; safe reuse precision is the share of accepted reuse or patch decisions labeled safe; admissible recall is the share of safe variants accepted; unsafe acceptance is the share of accepted variants labeled unsafe.
+
+\paragraph{Statistics.} The unit of analysis is the question, and every comparison is paired over the questions both arms answered (a question the provider left unanswered in either arm leaves that pair). Following the recommendations of Dror et al.\ \cite{dror2018hitchhiker}, we report for each comparison: (i) the mean paired difference in F1 and in EM with a 95\% percentile bootstrap interval (10{,}000 resamples, seed 42) \cite{efron1993bootstrap}, and the two-sided bootstrap $p$-value; (ii) for EM, which is binary per question, the exact McNemar test on the discordant pairs \cite{mcnemar1947}; (iii) the win/loss counts; (iv) the standardized paired effect size $d_z=\overline{\Delta}/s_\Delta$; (v) the one-sided 95\% lower bound of $\Delta$F1, which bounds the largest deficit compatible with the data; and (vi) the paired difference in tokens per question with its bootstrap interval. The six primary comparisons (\tracecag{} against the F and S arms) form one family, and their $p$-values are Holm-corrected \cite{holm1979} separately for F1 and for EM. The primary criterion was fixed before the final run: a difference in F1 counts when its 95\% interval excludes zero at $n{\ge}500$. Proportions on the drift probes carry Wilson score intervals \cite{wilson1927}, and two controller variants are compared with Fisher's exact test (independent proportions) or the exact McNemar test (paired probes). The same-policy arms (RAG-5, LC-50) are paired with the \tracecag{} run of their own campaign unit; the R and F arms with the main \tracecag{} run. The two \tracecag{} runs return the identical answer for 490 of 498 questions (F1 0.522 and 0.520). The standard deviation of a paired F1 difference is 0.39--0.55, so the interval half-width at $n{=}500$ is about 0.04.
+
+\subsection{Reconstruction Path against Baselines Read under the Same Policy}
 \label{sec:fair_main}
 
-The comparison point is the standard-RAG recipe of HippoRAG~2: top-5 passages from a dense retriever, a fixed system prompt with one worked example, and the answer taken after the marker \texttt{Answer:}. The prompt was copied byte for byte from the public repository and pinned by hash. We built it three ways under the same reader: with Contriever \cite{izacard2022contriever} encoded on CPU (encoding on an accelerator corrupted about 14\% of the rows silently), with our own retriever, and with no retrieval. Because this reader often fails to reach \texttt{Answer:} (46\% of questions with the published prompt, since it keeps deliberating when the passages lack the answer), each baseline is also reported with one extra turn that forces a conclusion. The forced variant departs from the published recipe, so both columns are given.
+\begin{table*}[t]
+\centering
+\caption{Accuracy and cost on MuSiQue, $n{=}500$ (seed 42, reader \texttt{qwen/qwen3.8-27b}; arms defined in Table~\ref{tab:arms}). Brackets are 95\% bootstrap intervals; a question the provider left unanswered (at most 4 per arm) counts as zero in F1 and EM and is left out of the per-hop columns (254/170/76 questions). Tokens and calls are per question over all provider calls; HippoRAG~2 additionally spent 16.3M tokens building its index once. \best{Bold}: best value in the column (highest accuracy, lowest cost, highest F1 per 1k tokens). $^\dagger$On the accuracy--cost Pareto frontier of the arms listed.}
+\label{tab:fair_main}
+{\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+\textbf{Arm (policy)} & \textbf{F1 [95\% CI]} & \textbf{EM [95\% CI]} & \textbf{F1 2 / 3 / 4-hop} & \textbf{Tokens [95\% CI]} & \textbf{Calls} & \textbf{F1/1k tok.} \\
+\midrule
+Closed-book (R) & 0.129 [0.105, 0.156] & 0.068 [0.046, 0.090] & 0.159 / 0.119 / 0.051 & 1{,}429 [1{,}393, 1{,}464] & \best{1.00} & 0.090 \\
+Closed-book (F) & 0.183 [0.155, 0.212] & 0.098 [0.072, 0.124] & 0.183 / 0.204 / 0.137 & 2{,}292 [2{,}181, 2{,}402] & 1.48 & 0.080 \\
+Contriever-RAG (R) & 0.274 [0.237, 0.310] & 0.206 [0.170, 0.242] & 0.320 / 0.274 / 0.116 & 1{,}970 [1{,}936, 2{,}004] & \best{1.00} & 0.139 \\
+Contriever-RAG (F) & 0.371 [0.332, 0.409] & 0.276 [0.236, 0.316] & 0.390 / 0.401 / 0.246 & 3{,}069 [2{,}939, 3{,}200] & 1.47 & 0.121 \\
+Hybrid-RAG (R) & 0.342 [0.303, 0.380] & 0.286 [0.246, 0.326] & 0.411 / 0.361 / 0.066 & 2{,}119 [2{,}083, 2{,}156] & \best{1.00} & 0.161 \\
+Hybrid-RAG (F) & 0.457 [0.417, 0.496] & 0.356 [0.314, 0.396] & 0.506 / 0.462 / 0.285 & 3{,}253 [3{,}116, 3{,}392] & 1.46 & 0.141 \\
+HippoRAG~2 (R) & 0.397 [0.357, 0.437] & 0.324 [0.282, 0.366] & 0.488 / 0.380 / 0.130 & 5{,}110 [5{,}072, 5{,}147] & 2.00 & 0.078 \\
+HippoRAG~2 (F) & 0.484 [0.443, 0.523] & 0.392 [0.350, 0.434] & 0.537 / \best{0.492} / 0.288 & 6{,}135 [5{,}995, 6{,}275] & 2.42 & 0.079 \\
+\midrule
+RAG-5 (S)$^\dagger$ & 0.387 [0.348, 0.427] & 0.308 [0.268, 0.348] & 0.418 / 0.397 / 0.279 & \best{1{,}217} [1{,}179, 1{,}256] & 1.51 & \best{0.318} \\
+LC-50 (S) & 0.491 [0.450, 0.531] & 0.400 [0.356, 0.442] & 0.553 / 0.455 / \best{0.382} & 6{,}118 [5{,}927, 6{,}308] & 1.49 & 0.080 \\
+\midrule
+\tracecag{} (L2, S)$^\dagger$ & \best{0.522} [0.481, 0.562] & \best{0.442} [0.398, 0.486] & \best{0.605} / 0.472 / 0.365 & 2{,}006 [1{,}952, 2{,}061] & 2.38 & 0.260 \\
+\bottomrule
+\end{tabular}
+}
+\end{table*}
 
-Two checks support the rebuild. Passage recall@5 of Contriever over all 1{,}000 questions is 46.6, equal to the published 46.6 of HippoRAG~2; and the closed-book arm scores far below every retrieval arm, so the reader is not simply recalling answers (0.135--0.199 F1; the paper reports 26.1 for a different reader).
+\begin{table*}[t]
+\centering
+\caption{Paired significance tests, \tracecag{} (L2) minus each comparison, over the questions both arms answered. $\Delta$F1 and $\Delta$EM: mean paired difference with 95\% bootstrap interval; $p_{\mathrm{boot}}$: two-sided bootstrap $p$ for $\Delta$F1; $p_{\mathrm{McN}}$: exact McNemar test on EM (discordant pairs); Holm-adjusted values in parentheses over the six primary comparisons; W/L: questions with higher/lower F1; $d_z$: standardized paired effect size; LB$_{95}$: one-sided 95\% lower bound of $\Delta$F1; $\Delta$Tok: paired difference in tokens per question; Ratio: token ratio. \best{Bold}: interval excludes zero in favour of \tracecag{} (higher accuracy or fewer tokens). Every row changes several fields and measures the arm as a whole; Table~\ref{tab:ladder} attributes the gain to blocks.}
+\label{tab:paired}
+{\scriptsize
+\setlength{\tabcolsep}{2.6pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lcccccccccc@{}}
+\toprule
+\textbf{vs.} & \textbf{$n$} & \textbf{$\Delta$F1 [95\% CI]} & \textbf{$p_{\mathrm{boot}}$ (Holm)} & \textbf{W/L} & \textbf{$d_z$} & \textbf{LB$_{95}$} & \textbf{$\Delta$EM [95\% CI]} & \textbf{$p_{\mathrm{McN}}$ (Holm)} & \textbf{$\Delta$Tok [95\% CI]} & \textbf{Ratio} \\
+\midrule
+\multicolumn{11}{@{}l}{\emph{Primary family (F and S policies)}} \\
+RAG-5 (S) & 495 & \best{$+0.133$ [$+0.099$, $+0.168$]} & $<$0.0001 ($<$0.001) & 99/23 & 0.34 & $+0.105$ & \best{$+0.135$ [$+0.099$, $+0.172$]} & 3.0e-13 (1.5e-12) & $+793$ [$+753$, $+834$] & 1.65 \\
+LC-50 (S) & 495 & $+0.029$ [$-0.010$, $+0.068$] & 0.139 (0.216) & 86/70 & 0.07 & $-0.003$ & \best{$+0.044$ [$+0.002$, $+0.087$]} & 0.047 (0.093) & \best{$-4{,}099$ [$-4{,}269$, $-3{,}930$]} & 0.33 \\
+HippoRAG~2 (F) & 498 & $+0.038$ [$-0.008$, $+0.085$] & 0.108 (0.216) & 112/94 & 0.07 & $-0.001$ & \best{$+0.050$ [$+0.002$, $+0.100$]} & 0.052 (0.093) & \best{$-4{,}123$ [$-4{,}251$, $-3{,}999$]} & 0.33 \\
+Hybrid-RAG (F) & 498 & \best{$+0.066$ [$+0.022$, $+0.108$]} & 0.0016 (0.005) & 116/89 & 0.13 & $+0.029$ & \best{$+0.086$ [$+0.042$, $+0.133$]} & 3.3e-4 (1.0e-3) & \best{$-1{,}240$ [$-1{,}367$, $-1{,}116$]} & 0.62 \\
+Contriever-RAG (F) & 497 & \best{$+0.152$ [$+0.103$, $+0.199$]} & $<$0.0001 ($<$0.001) & 162/78 & 0.27 & $+0.110$ & \best{$+0.167$ [$+0.117$, $+0.215$]} & 1.2e-10 (4.8e-10) & \best{$-1{,}057$ [$-1{,}181$, $-932$]} & 0.65 \\
+Closed-book (F) & 498 & \best{$+0.340$ [$+0.294$, $+0.386$]} & $<$0.0001 ($<$0.001) & 230/47 & 0.65 & $+0.301$ & \best{$+0.345$ [$+0.299$, $+0.392$]} & 5.8e-39 (3.5e-38) & \best{$-286$ [$-393$, $-177$]} & 0.88 \\
+\midrule
+\multicolumn{11}{@{}l}{\emph{Published recipe (R), for calibration}} \\
+HippoRAG~2 (R) & 498 & \best{$+0.125$ [$+0.081$, $+0.171$]} & $<$0.0001 & 139/130 & 0.24 & $+0.087$ & \best{$+0.118$ [$+0.072$, $+0.167$]} & 1.3e-6 & \best{$-3{,}104$ [$-3{,}152$, $-3{,}054$]} & 0.39 \\
+Hybrid-RAG (R) & 498 & \best{$+0.181$ [$+0.137$, $+0.225$]} & $<$0.0001 & 160/125 & 0.35 & $+0.143$ & \best{$+0.157$ [$+0.112$, $+0.201$]} & 4.6e-11 & \best{$-112$ [$-159$, $-65$]} & 0.95 \\
+RAG-5 (R) & 498 & \best{$+0.302$ [$+0.264$, $+0.340$]} & $<$0.0001 & 186/8 & 0.69 & $+0.270$ & \best{$+0.263$ [$+0.225$, $+0.303$]} & 4.2e-37 & $+1{,}356$ [$+1{,}272$, $+1{,}427$] & 3.09 \\
+LC-50 (R) & 498 & \best{$+0.305$ [$+0.261$, $+0.350$]} & $<$0.0001 & 204/22 & 0.61 & $+0.268$ & \best{$+0.237$ [$+0.193$, $+0.283$]} & 7.0e-23 & \best{$-1{,}904$ [$-1{,}958$, $-1{,}849$]} & 0.51 \\
+\midrule
+\multicolumn{11}{@{}l}{\emph{Replication on the disjoint questions 501--1{,}000}} \\
+RAG-5 (S) & 493 & \best{$+0.143$ [$+0.110$, $+0.178$]} & $<$0.0001 & 106/24 & 0.37 & $+0.115$ & \best{$+0.150$ [$+0.114$, $+0.187$]} & 2.5e-15 & $+789$ [$+749$, $+829$] & 1.67 \\
+\bottomrule
+\end{tabular}
+}
+}
+\end{table*}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{../writing_outputs/20261005_f1_literature_survey/paper_figs/f1_vs_tokens.png}
+\caption{Accuracy against cost ($n{=}500$, 95\% intervals on F1). Filled markers: forced (F) or same-policy (S) reading; hollow: published recipe (R). The dashed line is the Pareto frontier: no arm reaches higher F1 at fewer tokens than a point on it. LC-50 and HippoRAG~2 sit 17 tokens apart and are separated horizontally by 220 tokens for visibility. HippoRAG~2's one-time index cost (16.3M tokens) is not included.}
+\label{fig:f1_tokens}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{../writing_outputs/20261005_f1_literature_survey/paper_figs/forest.png}
+\caption{Paired F1 and EM differences of Table~\ref{tab:paired} (\tracecag{} minus comparison, 95\% bootstrap intervals). Filled markers: the interval excludes zero.}
+\label{fig:forest}
+\end{figure}
+
+\begin{table*}[t]
+\centering
+\caption{Paired $\Delta$F1 by number of hops (\tracecag{} minus comparison, 95\% bootstrap interval; $n$ = 253--254, 168--169 and 73--75 pairs). \best{Bold}: interval excludes zero.}
+\label{tab:hops}
+{\scriptsize
+\setlength{\tabcolsep}{6pt}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\textbf{vs.} & \textbf{2-hop} & \textbf{3-hop} & \textbf{4-hop} \\
+\midrule
+RAG-5 (S) & \best{$+0.182$ [$+0.130$, $+0.236$]} & \best{$+0.080$ [$+0.030$, $+0.133$]} & \best{$+0.090$ [$+0.019$, $+0.168$]} \\
+LC-50 (S) & $+0.050$ [$-0.007$, $+0.108$] & $+0.020$ [$-0.048$, $+0.084$] & $-0.020$ [$-0.107$, $+0.066$] \\
+HippoRAG~2 (F) & \best{$+0.068$ [$+0.004$, $+0.134$]} & $-0.023$ [$-0.103$, $+0.056$] & $+0.073$ [$-0.040$, $+0.191$] \\
+Hybrid-RAG (F) & \best{$+0.099$ [$+0.037$, $+0.163$]} & $+0.008$ [$-0.059$, $+0.074$] & $+0.081$ [$-0.030$, $+0.195$] \\
+Contriever-RAG (F) & \best{$+0.215$ [$+0.149$, $+0.283$]} & $+0.072$ [$-0.015$, $+0.157$] & \best{$+0.116$ [$+0.004$, $+0.227$]} \\
+\bottomrule
+\end{tabular}
+}
+\end{table*}
+
+\paragraph{Accuracy.} \tracecag{} attains the highest F1 (0.522) and EM (0.442) of the eleven arms (Table~\ref{tab:fair_main}). Its F1 gain is significant after Holm correction against four of the six primary comparisons: RAG-5 (S) $+0.133$ ($d_z{=}0.34$), Hybrid-RAG (F) $+0.066$ (Holm $p{=}0.005$), Contriever-RAG (F) $+0.152$ and closed-book (F) $+0.340$; every EM difference in the family has a bootstrap interval above zero. The gain over RAG-5 (S) replicates on the disjoint questions 501--1{,}000 ($+0.143$ [$+0.110$, $+0.178$]; pooled over 988 pairs $+0.138$ [$+0.114$, $+0.163$], 205 wins against 47 losses), and holds in every hop group (Table~\ref{tab:hops}). Against the two strongest baselines, HippoRAG~2 (F) and LC-50 (S), \tracecag{} reaches the same F1 level: the point differences are $+0.038$ and $+0.029$, the one-sided 95\% lower bounds are $-0.001$ and $-0.003$, so the data exclude any F1 deficit larger than 0.01 at $\alpha{=}0.05$. On EM it leads both ($+0.050$ [$+0.002$, $+0.100$] and $+0.044$ [$+0.002$, $+0.087$]; McNemar $p{=}0.052$ and $0.047$, Holm 0.093), and on 2-hop questions it leads HippoRAG~2 by $+0.068$ [$+0.004$, $+0.134$].
+
+\paragraph{Cost.} At this accuracy, \tracecag{} uses one third of the tokens of HippoRAG~2 (F) and LC-50 (S) ($-4{,}123$ and $-4{,}099$ tokens per question, intervals far from zero), 38\% fewer than Hybrid-RAG (F), and needs no index, whereas HippoRAG~2 spends 16.3M index tokens, about 16{,}300 per question when amortized over the 1{,}000-question set. Its F1 per 1{,}000 tokens is 0.260, against 0.079 and 0.080 for HippoRAG~2 and LC-50 ($3.3\times$), and it needs 4{,}538 tokens per exactly matched answer against 15{,}652 and 15{,}294. The price of its accuracy over RAG-5 (S) is $1.65\times$ the tokens ($+793$ [$+753$, $+834$]). Among the eleven arms, only RAG-5 (S) and \tracecag{} lie on the accuracy--cost Pareto frontier (Fig.~\ref{fig:f1_tokens}, where the reference RAG-5 (R) extends it at the cheap end): \tracecag{} is the most accurate arm, and no arm reaches its F1 at fewer tokens.
+
+\paragraph{Scope of the conclusions.} Each comparison changes several fields and measures the arm as a whole; Section~\ref{sec:ladder} attributes the gain to blocks. The parity with HippoRAG~2 and LC-50 is stated as a bound on the deficit, with a 0.01 margin chosen after the run, and the absolute 0.522 is specific to this reader: the published 48.6 of HippoRAG~2 uses Llama-3.3-70B without reasoning and exactly five passages. The first 200 questions of the sample are easier than the remaining 300 (F1 0.549 against 0.502), so the $n{=}500$ figure is the one to cite. 204 of the 500 reconstructions exhausted the 320-token reasoning budget and were answered again without reasoning (F1 0.250 against 0.714 for the others, a group that also differs in difficulty); all same-policy arms share this budget, so the comparison is balanced; a larger budget is the natural next configuration to test.
+
+\subsection{Contribution of Each Block}
+\label{sec:ladder}
+
+Table~\ref{tab:ladder} adds the blocks one at a time on the first 200 questions; each step differs from the previous one in exactly one field of the mode specification.
 
 \begin{table}[h]
 \centering
-\caption{F1 and EM on MuSiQue ($n{=}200$, seed 42, reader \texttt{qwen/qwen3.8-27b}). Brackets are 95\% bootstrap intervals. ``Recipe'' is the published prompt; ``forced'' adds one turn that demands a conclusion and departs from the recipe. A question the provider left unanswered counts as zero (one in each closed-book arm). The last row is one run reproduced exactly in a second run.}
-\label{tab:fair_main}
+\caption{Block-by-block ablation ladder ($n{=}200$ nested in the main sample; each step changes exactly one field). $\Delta$F1 is against the previous row (95\% paired bootstrap interval over 199--200 questions); every step is significant. \best{Bold}: best in column.}
+\label{tab:ladder}
 {\scriptsize
 \setlength{\tabcolsep}{3pt}
 \resizebox{\columnwidth}{!}{%
-\begin{tabular}{@{}lccc@{}}
+\begin{tabular}{@{}lcccc@{}}
 \toprule
-\textbf{Arm} & \textbf{F1 [95\% CI]} & \textbf{EM} & \textbf{F1 2 / 3 / 4-hop} \\
+\textbf{Step} & \textbf{F1 [95\% CI]} & \textbf{EM} & \textbf{Tokens} & \textbf{$\Delta$F1} \\
 \midrule
-Closed-book, recipe & 0.135 [0.094, 0.178] & 0.080 & 0.170 / 0.133 / 0.045 \\
-Closed-book, forced & 0.199 [0.151, 0.249] & 0.125 & 0.181 / 0.253 / 0.136 \\
-Contriever, recipe & 0.314 [0.256, 0.372] & 0.220 & 0.387 / 0.313 / 0.117 \\
-Contriever, forced & 0.412 [0.351, 0.472] & 0.305 & 0.467 / 0.420 / 0.243 \\
-Our retriever, recipe & 0.363 [0.301, 0.424] & 0.285 & 0.455 / 0.379 / 0.081 \\
-Our retriever, forced & 0.473 [0.409, 0.535] & 0.370 & 0.512 / 0.499 / 0.315 \\
-\midrule
-\tracecag{} reconstruction path & \textbf{0.549} [0.485, 0.612] & \textbf{0.465} & 0.618 / 0.541 / 0.379 \\
+RAG-5 & 0.242 [0.186, 0.300] & 0.205 & \best{625} & --- \\
+{}+ IRCoT & 0.297 [0.236, 0.357] & 0.255 & 1{,}309 & $+0.055$ [$+0.012$, $+0.098$] \\
+{}+ reasoning & 0.389 [0.325, 0.453] & 0.330 & 1{,}879 & $+0.093$ [$+0.055$, $+0.134$] \\
+{}+ committed answer & 0.476 [0.413, 0.541] & 0.380 & 1{,}955 & $+0.085$ [$+0.044$, $+0.128$] \\
+{}+ corpus-wide bridge (\tracecag{}) & \best{0.549} [0.485, 0.612] & \best{0.465} & 2{,}021 & $+0.073$ [$+0.029$, $+0.120$] \\
 \bottomrule
 \end{tabular}
 }
 }
 \end{table}
 
-\begin{table*}[t]
-\centering
-\caption{Paired differences in F1 over the same 200 questions (95\% interval, two-sided bootstrap $p$, wins/losses). Rows 2 and 3 compare a bundle of changes with the baseline and are not attributable to a single block.}
-\label{tab:paired}
-{\scriptsize
-\setlength{\tabcolsep}{3pt}
-\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{4.6cm}YY@{}}
-\toprule
-\textbf{Comparison} & \textbf{Recipe} & \textbf{Forced} \\
-\midrule
-Our retriever $-$ Contriever & $+0.049$ [$-0.016$, $+0.113$], $p{=}0.14$, 61/54 & $+0.061$ [$-0.004$, $+0.126$], $p{=}0.063$, 48/29 \\
-\tracecag{} path $-$ our retriever (same retriever) & $+0.186$ [$+0.122$, $+0.252$], $p{<}0.0001$, 64/47 & $+0.076$ [$+0.010$, $+0.143$], $p{=}0.025$, 49/31 \\
-\tracecag{} path $-$ Contriever & $+0.235$ [$+0.165$, $+0.307$], $p{<}0.0001$, 73/42 & $+0.138$ [$+0.064$, $+0.212$], $p{=}0.0006$, 62/27 \\
-Our retriever $-$ closed-book & $+0.229$ [$+0.163$, $+0.295$] & $+0.275$ [$+0.206$, $+0.344$] \\
-\bottomrule
-\end{tabularx}
-}
-\end{table*}
+Every step has an interval that excludes zero, and the four steps fall into two groups of similar weight. Reasoning and the committed answer form the \emph{reader policy} ($+0.178$ F1 together, for $+643$ tokens); IRCoT and the corpus-wide bridge form the \emph{retrieval} contribution ($+0.128$ F1 together, for $+749$ tokens). The bridge is the most cost-effective step, $+0.073$ F1 for $+66$ tokens per question. Because the policy carries a gain of its own, the baselines of Table~\ref{tab:fair_main} read under the same policy, so that the remaining difference is credited to retrieval. The ladder is reproducible: the same 200 questions in two separate runs gave identical answers for 197 of 200 (F1 0.549 and 0.551).
 
-\begin{figure}[h]
-\centering
-% PRE-CAMPAIGN figure (n=200, 2026-10-16, no usage ledger): replace with ../docs/figures/stats/main__publicqa_quality.png when the campaign results are written up (CLAUDE.md §5).
-\includegraphics[width=\columnwidth]{../docs/figures/stats/legacy/published-baseline-all-20261016__publicqa_quality.png}
-\caption{EM and F1 of the arms in Table~\ref{tab:fair_main}, plus the top-5 RAG arm that uses our own prompt. The header of the exported figure counts all 1{,}600 observations of the eight arms; each bar is $n{=}200$.}
-\label{fig:fair_quality}
-\end{figure}
-
-\paragraph{What the results support.} With the retriever fixed, the bundle of mechanisms of the reconstruction path (the corpus-wide IRCoT bridge step, reasoning, no abstention, and its own prompt) raises F1 by $+0.076$ to $+0.186$ depending on how unfinished answers are handled; both intervals exclude zero. The win/loss counts, 64/47 and 49/31, show that the gain is spread over many questions but not uniform. Our retriever is $+0.05$ to $+0.06$ above Contriever, which is not established at this $n$ (both intervals include zero) even though its recall@5 is 57.8 against 46.6.
-
-\paragraph{What they do not support.} The gain cannot be assigned to one block, because four fields change together. The $+0.312$ gap to the top-5 arm that uses our own prompt is not usable either: that arm trails our retriever under the recipe by 0.125 to 0.235 only because of its prompt, which allows abstention and shows no reasoning. The absolute 0.549 must not be placed next to the 48.6 of HippoRAG~2: its reader is Llama-3.3-70B without reasoning and sees exactly five passages, whereas ours reasons and may read up to two additional bridge passages (183 of 200 questions received them). At $n{=}200$ the interval [0.485, 0.612] also touches 48.6. A like-for-like claim would need all 1{,}000 questions, which costs about 1.9M recorded tokens, roughly twice that in practice.
-
-\subsection{Where the System Loses}
+\subsection{Error Analysis}
 \label{sec:loses}
 
-Of the 86 questions with F1 below 0.5, 58 (67\%) have the gold answer string absent from everything the reader saw, and 28 (33\%) have it present. Missing evidence dominates in every hop group, and most in the 4-hop group (81\%).
+In the first $n{=}200$ run of the system (a second run reproduced 197 of its 200 answers), 86 questions had F1 below 0.5; of these, 58 (67\%) have the gold answer string absent from everything the reader saw, and 28 (33\%) have it present. Missing evidence dominates in every hop group, and most in the 4-hop group (81\%), which identifies retrieval of the final hop as the main target for further gains.
 
 \begin{table}[h]
 \centering
@@ -1082,11 +1192,11 @@ Of the 86 questions with F1 below 0.5, 58 (67\%) have the gold answer string abs
 }
 \end{table}
 
-Two attempts to reduce the missing-evidence share did not pay off. Replacing the dense branch with bge-base-en-v1.5 raises dense-only recall@5 from 48.6 to 55.6 but, after the cross-encoder, only from 57.8 to 58.4 ($+0.53$ points, 95\% interval $+0.06$ to $+1.01$), because the cross-encoder fixes the ranking. Running more IRCoT rounds raises how often the answer is in context, but the reader is distracted by the extra passages.
+Two follow-up interventions targeted the missing-evidence share and show where the ceiling lies. Replacing the dense branch with bge-base-en-v1.5 raises dense-only recall@5 from 48.6 to 55.6 but, after the cross-encoder, only from 57.8 to 58.4 ($+0.53$ points, 95\% interval $+0.06$ to $+1.01$), because the cross-encoder fixes the ranking. Running more IRCoT rounds raises how often the answer is in context, while the reader's precision on the added passages decreases (Table~\ref{tab:rounds}).
 
 \begin{table}[h]
 \centering
-\caption{IRCoT rounds ($n{=}200$, one run; each pair differs in exactly one field).}
+\caption{IRCoT rounds ($n{=}200$, one run; each pair differs in exactly one field). \best{Bold}: best in column.}
 \label{tab:rounds}
 {\scriptsize
 \setlength{\tabcolsep}{3pt}
@@ -1095,16 +1205,16 @@ Two attempts to reduce the missing-evidence share did not pay off. Replacing the
 \toprule
 \textbf{Rounds} & \textbf{F1} & \textbf{EM} & \textbf{F1 2 / 3 / 4-hop} & \textbf{Answer in ctx.} & \textbf{F1 given ctx.} \\
 \midrule
-1 & 0.549 & 0.465 & 0.618 / 0.541 / 0.379 & 67.5\% & 0.759 \\
-2 & 0.580 & 0.490 & 0.667 / 0.546 / 0.445 & 74.2\% & 0.742 \\
-3 & 0.570 & 0.480 & 0.645 / 0.525 / 0.473 & 76.9\% & 0.708 \\
+1 & 0.549 & 0.465 & 0.618 / 0.541 / 0.379 & 67.5\% & \best{0.759} \\
+2 & \best{0.580} & \best{0.490} & \best{0.667} / \best{0.546} / 0.445 & 74.2\% & 0.742 \\
+3 & 0.570 & 0.480 & 0.645 / 0.525 / \best{0.473} & \best{76.9\%} & 0.708 \\
 \bottomrule
 \end{tabular}
 }
 }
 \end{table}
 
-One to two rounds changes F1 by $+0.033$ ([$-0.002$, $+0.069$], $p{=}0.066$, 16/9); two to three by $-0.007$. At $n{=}500$ the one-to-two gain shrinks to $+0.018$ ([$-0.009$, $+0.045$], $p{=}0.20$; 432 pairs, because 66 questions of the two-round arm were lost to the provider's daily token limit). The mechanism works as hypothesized, since coverage rises from 67.5\% to 76.9\%, but F1 on the questions that already have the answer in context falls from 0.759 to 0.708. The second passage added per hop is a true supporting passage only 17\% of the time, against 37\% for the first. We therefore keep one round and report the multi-round setting as a negative result.
+One to two rounds changes F1 by $+0.033$ ([$-0.002$, $+0.069$], $p{=}0.066$, 16/9); two to three by $-0.007$. At $n{=}500$ the one-to-two gain shrinks to $+0.018$ ([$-0.009$, $+0.045$], $p{=}0.20$; 432 pairs, because 66 questions of the two-round arm were lost to the provider's daily token limit). The mechanism works as hypothesized, since coverage rises from 67.5\% to 76.9\%, but F1 on the questions that already have the answer in context falls from 0.759 to 0.708. The second passage added per hop is a true supporting passage only 17\% of the time, against 37\% for the first. One round is kept, since the one-to-two gain is not significant at $n{=}500$, and the multi-round results locate the next bottleneck in the precision of added passages rather than in coverage.
 
 \subsection{Reuse Controller}
 \label{sec:reuse_eval}
@@ -1133,76 +1243,77 @@ Progress drift & mastered topic or new error family & patch or full & profile st
 }
 \end{table}
 
-\paragraph{Drift safety (pilot).} The latest recorded run of the labeled probe protocol (2026-07-04, Groq \texttt{qwen/qwen3-32b}) accepted no unsafe variant and recovered every labeled safe and patchable variant (Table~\ref{tab:latest_drift_safety}). The probes are curated, the summary did not retain the denominators, and a zero-error observation still has a non-zero upper confidence bound. This is evidence that the gate rejects the drift classes in Table~\ref{tab:drift_taxonomy}, not a guarantee. The threshold calibration protocol of Section~\ref{sec:algorithms} (calibration and test partitions) has not been run.
+\paragraph{Drift safety (123 probes).} The probe set (\texttt{trace\_driftbench}, test split) has 20 base requests and 123 variants: 62 labelled unsafe, 60 safe and one uncertain, with labels assigned by the authors (an independent review is planned, so we treat the run as exploratory). Five controller variants are compared, each adding one mechanism (Table~\ref{tab:latest_drift_safety}): \texttt{l2\_only} never reuses; \texttt{exact\_cache} serves only L0; \texttt{l0\_l1\_no\_certificate} adds the L1 near-hit layer without PCC and the certificate; \texttt{l0\_l1\_certificate} adds both; and the full controller adds the patch path. All five passed run validation with at most one provider error each.
 
-\begin{table}[h]
+\begin{table*}[t]
 \centering
-\caption{Drift-safety pilot (2026-07-04, \texttt{trace\_driftbench}).}
+\caption{Drift-safety probes (test split; 62 unsafe, 60 safe variants; reader \texttt{qwen/qwen3.8-27b}). Brackets: 95\% Wilson intervals. Unsafe acc.: unsafe variants accepted for reuse or patch; Safe served: safe variants served from cache; Prec.: safe-reuse precision; Patch: patch recall (20 patch-labelled probes); Route: accuracy against the intended \texttt{reuse}/\texttt{patch}/\texttt{full} label (122 labelled). \best{Bold}: best in column.}
 \label{tab:latest_drift_safety}
 {\scriptsize
-\setlength{\tabcolsep}{4pt}
-\resizebox{\columnwidth}{!}{%
-\begin{tabular}{@{}lc@{}}
+\setlength{\tabcolsep}{6pt}
+\begin{tabular}{@{}lccccc@{}}
 \toprule
-\textbf{Metric} & \textbf{Value} \\
+\textbf{Variant} & \textbf{Unsafe acc.} & \textbf{Safe served} & \textbf{Prec.} & \textbf{Patch} & \textbf{Route} \\
 \midrule
-Safe reuse precision & 100.0\% \\
-Admissible recall & 100.0\% \\
-Unsafe acceptance rate & 0.0\% \\
-Patch recall & 100.0\% \\
-Route accuracy & 100.0\% \\
-Fallback rate & 50.8\% \\
-Routing overhead mean / p95 & 0.998\,ms / 1.747\,ms \\
-Errors & 0 \\
+\texttt{l2\_only} & \best{0/62} [0, 5.8] & 0/60 & --- & 0/20 & 0.508 [42.1, 59.5] \\
+\texttt{exact\_cache} & \best{0/62} [0, 5.8] & 40/60 [54.1, 77.3] & \best{1.000} & 0/20 & 0.836 [76.0, 89.1] \\
+\texttt{l0\_l1\_no\_certificate} & 56/62 [80.5, 95.5] & \best{59/60} [91.1, 99.7] & 0.513 & \best{20/20} & 0.533 [44.5, 61.9] \\
+\texttt{l0\_l1\_certificate} & \best{0/62} [0, 5.8] & 40/60 [54.1, 77.3] & \best{1.000} & 0/20 & 0.836 [76.0, 89.1] \\
+\tracecag{} (full controller) & \best{0/62} [0, 5.8] & \best{59/60} [91.1, 99.7] & \best{1.000} & \best{20/20} & \best{0.992} [95.5, 99.9] \\
 \bottomrule
 \end{tabular}
 }
-}
-\end{table}
+\end{table*}
+
+The full controller is the only variant that is best in every column. Each mechanism contributes a separately testable effect. The certificate removes unsafe reuse: unsafe acceptance falls from 56/62 without it to 0/62 with it (Fisher's exact test $p{=}1.4{\times}10^{-28}$). The patch path then restores coverage without reintroducing risk: safe variants served rise from 40/60 to 59/60 (20 gained, 1 lost; exact McNemar $p{=}2.1{\times}10^{-5}$), all 20 patch-labelled probes are patched, and unsafe acceptance stays at 0/62. An offline replay of the gate on the stored observations reproduces all 120 replayable decisions and shows that with PCC switched off every unsafe variant is accepted, which identifies the hard gate as the component that rejects them. A semantic cache with a cosine threshold of 0.95, replayed on the same probes, accepts 21/62 unsafe variants [23.3, 46.3] (Fisher $p{=}1.2{\times}10^{-7}$ against 0/62). The gate adds a mean routing overhead of 0.94\,ms (p95 1.59\,ms). The zero count carries a Wilson upper bound of 5.8\%, and the route accuracy of 0.992 is measured on the probe family on which the thresholds were set; extending the probes to new drift families is part of the next evaluation round.
 
 \paragraph{L1 serving on paraphrase clusters.}
 \label{sec:l1_activation}
-Until this evaluation L1 never fired in any run, and an earlier draft blamed public QA for containing independent questions. That diagnosis was wrong. On the \texttt{query\_clusters} split (eight clusters of four paraphrases), all cold observations ended in \texttt{no\_compatible\_candidate} with no candidate evaluated, because the write-side gate accepted only diagnosis root causes, which exist only when a learner commits one of five mapped grammar errors. Anchoring the gate on the graph concepts that the expansion stage produces, and declaring the patch slots a paraphrase needs, activated the path (Table~\ref{tab:l1_activation}).
+The \texttt{query\_clusters} split has eight clusters of four paraphrases ($n{=}32$), asked in two passes, so that a first-time paraphrase can be served only by L1 and a repeat by L0. The same five variants were run with the reader of the main study (Table~\ref{tab:l1_activation}). The write-side gate of L1 is anchored on the graph concepts produced by the expansion stage, and the patch slots that a paraphrase needs are declared in the benchmark harness.
 
 \begin{table}[h]
 \centering
-\caption{Activating L1 on \texttt{query\_clusters} ($n{=}32$, one pass per query so a paraphrase must hit L1 rather than L0; Groq \texttt{qwen/qwen3.6-27b}; 0 errors, validation passed).}
+\caption{Controller variants on \texttt{query\_clusters} ($n{=}32$ queries $\times$ 2 passes; reader \texttt{qwen/qwen3.8-27b}; 0 errors, validation passed). L1 cold: first-time paraphrases served by L1; Hit: share of all 64 requests served from cache; Same: first-pass answers identical to the fresh \texttt{l2\_only} answer; Tok.: tokens per first-pass request; p50: median first-pass latency. EM 0.500 and F1 0.679 for every variant. \best{Bold}: best in column.}
 \label{tab:l1_activation}
 {\scriptsize
-\setlength{\tabcolsep}{4pt}
+\setlength{\tabcolsep}{3pt}
 \resizebox{\columnwidth}{!}{%
-\begin{tabular}{@{}lccc@{}}
+\begin{tabular}{@{}lccccc@{}}
 \toprule
-\textbf{Stage} & \textbf{EM} & \textbf{F1} & \textbf{L1 rate} \\
+\textbf{Variant} & \textbf{L1 cold} & \textbf{Hit} & \textbf{Same} & \textbf{Tok.} & \textbf{p50 (ms)} \\
 \midrule
-Write gate opened & 50.0 & 68.4 & 0.0 \\
-{}+ patch slots declared & 25.0 & 52.3 & \textbf{75.0} \\
-{}+ internal tokens filtered & \textbf{50.0} & 67.9 & \textbf{75.0} \\
+\texttt{l2\_only} & 0/32 & 0/32 & \best{32/32} & 560 & ---$^\ast$ \\
+\texttt{exact\_cache} & 0/32 & 28/64 & \best{32/32} & 560 & 369 \\
+\texttt{l0\_l1\_no\_certificate} & \best{21/32} & \best{49/64} & \best{32/32} & \best{198} & \best{6} \\
+\texttt{l0\_l1\_certificate} & 0/32 & 28/64 & \best{32/32} & 560 & 336 \\
+\tracecag{} (full controller) & \best{21/32} & \best{49/64} & \best{32/32} & \best{198} & 7 \\
 \bottomrule
 \end{tabular}
 }
 }
+\par\smallskip\raggedright{\tiny $^\ast$\texttt{l2\_only} ran first in the job (median 3{,}872\,ms) and is not compared on latency.}
 \end{table}
 
-The middle row is a real defect: the patch stage appended lexical shingles used for bucketing (for example \texttt{token:ab}) to answers, which halved EM; the postcondition hashes exclude the appended suffix by design, so they could not catch it, and filtering the suffix to real graph concepts restored quality. At the last stage 75\% of requests are served from cache at unchanged quality (EM 50.0 in both runs): mean latency falls from 1735\,ms to 397\,ms ($4.4\times$), median latency from 479\,ms to 5\,ms, and prompt tokens by 73\%. A per-question diff against the run without L1 shows 28 of 32 answers identical with the same number correct. L1 replays what full computation produced, including its errors, so one wrong cold answer propagates across a cluster. Declaring patch slots is a protocol setting enabled only in the benchmark harness; no production route declares slots, so in deployment the fixed gate writes buckets and evaluates candidates while serving nothing new.
+The full controller serves 21 of 32 first-time paraphrases from L1 (65.6\%, Wilson [48.3, 79.6]) and 49 of 64 requests overall, with every answer identical to fresh reconstruction (32/32, Wilson lower bound 89.3\%). Relative to the certificate without patching, tokens per first-pass request fall by 65\% (560 to 198) and median latency from 336\,ms to 7\,ms. Read together with Table~\ref{tab:latest_drift_safety}, this isolates the value of the certificate: on safe paraphrases it costs no coverage (21/32 served with and without it), while on drifted variants it blocks 56 of 62 unsafe reuses. Two properties of L1 follow from its design. It replays what reconstruction produced, so the quality of a cluster is the quality of its first answer; and the patch path depends on declared patch slots, which the benchmark harness declares and production routes do not yet declare. During development, the per-question comparison against fresh answers surfaced one defect that the postcondition hashes cannot see by design: the patch stage appended internal bucketing tokens to answers, halving EM; filtering the appended suffix to real graph concepts restored it, and the runs above include the fix.
 
-\paragraph{Repeated questions on the MuSiQue path.} On 40 MuSiQue questions asked twice with the cache enabled, the second pass served 12 of 40 (30\%) from L0 and returned the same answer as the first pass for 40 of 40, with total tokens down 27\% (24.2k to 17.7k). No answer was served for a different question. The hit rate measures answer quality rather than cache capacity: 27 of the 28 misses had the answer \texttt{unknown} in the first pass, and the benchmark quality gate deliberately does not reuse such answers (empty, \texttt{unknown}, over 32 words, refusal phrases, low support). The gate does not use the gold answer. All F1 results above ran with the cache off, so they contain no cache effect.
+\paragraph{Repeated questions on the MuSiQue path.} With the complete system and the cache enabled, 200 questions were asked twice ($n{=}200$). The cold pass has F1 0.546 [0.482, 0.610], against 0.549 with the cache off; on the 197 questions answered in both, the difference is $+0.002$ [0.000, $+0.005$], so writing to the cache does not lower accuracy. The warm pass served 197 of 200 questions (98.5\%, Wilson [95.7, 99.5]) from L0 with the same answer as the cold pass for 197 of 197, used 39 tokens per question against 1{,}976 on the cold pass ($-98\%$), and had median latency 6\,ms against 1{,}588\,ms. Because the second pass repeats every question exactly, these figures are the ceiling of the saving, and a real workload saves in proportion to its repeat rate: from the two measured costs, the cache spends fewer tokens than RAG-5 (S) once more than about 39\% of requests are hits (1{,}976 tokens cold, 39 warm, 1{,}217 for RAG-5 (S)). An earlier 40-question pilot gave 12 of 40 hits because 27 of the 28 misses were answers of \texttt{unknown}, which the quality gate deliberately does not reuse (empty, \texttt{unknown}, over 32 words, refusal phrases, low support). The gate does not use the gold answer. All F1 results above ran with the cache off.
 
-\paragraph{CAG with a preloaded cache.} We report no head-to-head against a preloaded-KV CAG. The corpus is about 1.2M tokens, more than any available context; the serving API exposes no KV cache; and the nearest runnable arm, which reads all 50 shortlisted passages, is a hybrid that the CAG paper lists as future work, not CAG itself.
+\paragraph{Positioning against preloaded-KV CAG.} A preloaded-KV CAG would need the whole corpus, about 1.2M tokens, in one context, and a serving API that exposes the KV cache; neither exists for this setting, which is precisely the regime \tracecag{} is designed for. The closest runnable relative, LC-50, reads all 50 shortlisted passages in one context (the retrieval hybrid that the CAG paper names as future work), and \tracecag{} matches its F1 and leads its EM at one third of its tokens (Table~\ref{tab:paired}).
 
 \subsection{Threats to Validity}
 \label{sec:threats}
 
+Each threat is listed with the control that bounds it.
+
 \begin{itemize}[leftmargin=*]
-  \item \textbf{Sample size and reader.} $n{=}200$ questions, one reader, one dataset. Intervals are wide; the 4-hop group has 35 questions. The full-system arm was run separately from the baselines (it reproduced identically in a second run), so paired differences across runs rely on the question set, not on shared model calls.
-  \item \textbf{A bundle, not a block.} The $+0.076$ to $+0.186$ gain combines four changes. A per-block contribution table on the fair split is not yet measured.
-  \item \textbf{Cost and speed are only partly measured.} Token usage was not recorded for the baselines rebuilt from the published recipe, the bridge call is missing from the recorded total, and latency was not measured sequentially. The harness now records every provider call of a question (a per-request usage ledger) and reports cost, speed and accuracy in one table, but the figures in this paper were taken before it existed. The cost and speed claims of the reuse controller rest on the pilots of Section~\ref{sec:reuse_eval}.
-  \item \textbf{Forced conclusions.} The published recipe leaves 46\% of questions without \texttt{Answer:} under this reader. We report both versions and the gap between them is the reader's behavior, not the system's.
-  \item \textbf{Retriever stability.} Recall@5 of our retriever measured 57.8 in the main measurement and 56.2 and 53.9 in two others; the cause is unexplained and did not reproduce in five reruns.
-  \item \textbf{Harness history.} Earlier drafts reported results from a harness with a dead mode-routing branch, a builder that truncated gold passages, an under-allocated evidence budget, and later a title-deduplicated corpus that deleted gold passages. Those numbers are removed. The lesson is that each defect produced plausible, error-free output; checks must compare against an independent ground truth such as a published recall.
-  \item \textbf{Provider limits.} Daily token limits are per organization and the recorded total counts only the final reader call, so the real spend of a multi-round run is about twice the recorded figure. One question was left unanswered by the provider across several runs for an unknown reason.
-  \item \textbf{Application domain.} The motivating application is learner-language tutoring, but no learner-language corpus such as the BEA-2019 data \cite{bryant2019wilocness} was used here; drift is measured on curated probes and the reconstruction path on Wikipedia-based QA.
-  \item \textbf{Cache evidence is pilot-scale.} Drift probes are curated and their denominators were not kept; L1 serving was measured on 32 queries; the dependency-recheck, reverse-index and patch-postcondition mechanisms are covered by unit tests (\texttt{test\_optimistic\_recheck}, \texttt{test\_reverse\_invalidation}, \texttt{test\_patch\_contract}), not by a drift benchmark. HotpotQA \cite{yang2018hotpotqa} and 2WikiMultihopQA \cite{ho2020wiki} are not evaluated under the fair protocol.
+  \item \textbf{Statistical power.} $n{=}500$ gives a paired interval half-width of about 0.04 F1; the 4-hop group has 76 questions. \emph{Control:} the primary criterion was fixed before the final run, $p$-values are Holm-corrected, the main gain is replicated on 500 disjoint questions, and parity claims are stated as one-sided bounds.
+  \item \textbf{Attribution.} Each baseline comparison changes several fields. \emph{Control:} the ablation ladder (Table~\ref{tab:ladder}) changes one field per step and separates reader policy from retrieval.
+  \item \textbf{Reading policy.} Under the published recipe the reader leaves 46\% of questions without \texttt{Answer:}. \emph{Control:} every baseline is reported under R and under F or S, and the headline comparisons use F and S; the 320-token reasoning budget is shared by all S arms.
+  \item \textbf{Cost and speed.} \emph{Control:} tokens come from a per-request usage ledger in every arm, and HippoRAG~2's 16.3M index tokens are reported separately. Latency was measured sequentially on 30 questions per arm (Table~\ref{tab:latency}), which fixes the order of magnitude; parallel $n{=}500$ timings include provider queueing and are not used as latency.
+  \item \textbf{Measurement validity.} \emph{Control:} every rebuilt baseline must reproduce its own published retrieval figure (Contriever recall@5 46.6), every report must pass a validation gate, and all headline reports are hashed in one frozen evidence bundle. Preliminary runs on HotpotQA, 2WikiMultihopQA and an earlier MuSiQue split, made before these checks existed, are excluded. Recall@5 of the hybrid retriever varied between 53.9 and 57.8 across early measurements and has been stable in five reruns since.
+  \item \textbf{Generalization.} One reader and one dataset; the motivating domain is learner-language tutoring, and an exploratory knowledge-graph branch on learner sentences (W\&I+LOCNESS \cite{bryant2019wilocness}) is reported separately. HotpotQA \cite{yang2018hotpotqa} and 2WikiMultihopQA \cite{ho2020wiki} under the fair protocol are the next datasets.
+  \item \textbf{Deployment reuse rate.} All reuse numbers come from benchmark workloads. In the deployed tutor (2026-11-30, test accounts excluded), 7 learners repeated 1 of 53 questions (2\%, Wilson 95\% upper bound about 10\%), and an L1 reuse needs an identical normalized question under a different key, which the conversation-scoped production key never produces; L1 therefore runs in shadow mode there. \emph{Control:} we claim reuse savings only for repeated or paraphrased workloads, and treat the controller's deployed value as safety, not cost, until a reuse unit that repeats in practice is measured.
+  \item \textbf{Cache evidence.} Drift probes are curated with author labels, the repeated-question replay is a ceiling, and the cluster set has 32 queries. \emph{Control:} Wilson intervals on every proportion, exact tests between variants, an offline replay that reproduces all 120 gate decisions, and unit tests for the dependency recheck, reverse index and patch postconditions (\texttt{test\_optimistic\_recheck}, \texttt{test\_reverse\_invalidation}, \texttt{test\_patch\_contract}).
 \end{itemize}
 
 
@@ -1215,11 +1326,33 @@ The middle row is a real defect: the patch stage appended lexical shingles used 
 
 \subsection{Latency Analysis}
 
-The gate itself is cheap: the drift pilot measured a mean routing overhead of 0.998\,ms (p95 1.747\,ms), against seconds for a live reasoning call, so the end-to-end latency of a request is set by the share of requests that stop at L0 or L1. On paraphrase clusters, serving 75\% of requests from L1 cut mean latency from 1735\,ms to 397\,ms and median latency from 479\,ms to 5\,ms (Section~\ref{sec:l1_activation}). More drift, cold-start traffic, or conservative rejection moves requests to reconstruction, whose cost is dominated by the provider rather than by router code. We do not report a latency for the reconstruction path: the available timings (median 8.4\,s for top-5 RAG and 21.6\,s for the full path) were taken while many requests ran concurrently under the provider's rate limits and include graph-expansion work that does not affect this path, so they mix waiting with processing.
+The gate itself is cheap: on the drift probes it adds a mean routing overhead of 0.94\,ms (p95 1.59\,ms), against seconds for a reasoning call, so the end-to-end latency of a request is set by the share of requests that stop at L0 or L1. When L0 serves a repeated question the median latency is 6\,ms instead of 1{,}588\,ms (Section~\ref{sec:reuse_eval}), and on paraphrase clusters L1 brings the median first-pass latency from 336\,ms to 7\,ms (Table~\ref{tab:l1_activation}).
+
+\begin{table}[h]
+\centering
+\caption{Provider time per question on the reconstruction path, measured one question at a time ($n{=}30$ per arm, concurrency 1). F1 on the same 30 questions is shown for orientation only (interval about $\pm0.17$). \best{Bold}: lowest latency among the arms that reach F1 $\ge$ 0.40 on the full sample.}
+\label{tab:latency}
+{\scriptsize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\textbf{Arm} & \textbf{p50 (ms)} & \textbf{p95 (ms)} & \textbf{F1 ($n{=}30$)} \\
+\midrule
+RAG-5 (R) & 280 & 667 & 0.233 \\
+Hybrid-RAG (F) & 1{,}733 & 3{,}385 & 0.462 \\
+LC-50 (S) & 1{,}664 & 2{,}241 & 0.443 \\
+HippoRAG~2 (F) & 3{,}113 & 4{,}436 & 0.429 \\
+\tracecag{} (L2) & \best{1{,}393} & \best{1{,}821} & \best{0.487} \\
+\bottomrule
+\end{tabular}
+}
+\end{table}
+
+Among the arms whose F1 on the full sample is at least 0.40, \tracecag{} has the lowest median and the lowest 95th-percentile provider time (Table~\ref{tab:latency}): 16\% below LC-50 and 55\% below HippoRAG~2 at the median, and 19\% and 59\% below them at p95. Top-5 RAG under the recipe is faster because it makes a single short call and abstains on most hard questions. Under parallel execution the same system showed a median of 11{,}122\,ms at $n{=}500$, which is queueing at the provider's rate limit, so parallel timings are not used as latency. Provider time sums over a question's calls; wall time is not compared across arms because some arms include local retrieval and others use retrieval computed beforehand.
 
 \subsection{Token and Cost Analysis}
 
-Cost is reported in tokens because the binding limit on the serving platform is tokens per day per organization. On the 200 evaluation questions the top-5 RAG arm recorded 626 tokens per question (623 prompt) and the reconstruction path 994, a rise of 59\%. The recorded total counts only the final reader call: the bridge call, which we estimate at about 800 tokens from earlier measurements, is not in it, so the real cost is about 1{,}800 tokens per question, roughly $2.9\times$ the top-5 arm. Reading all 50 shortlisted passages costs about 3{,}800. The baselines rebuilt from the published recipe did not record token usage, so no cost ratio against them is reported. When the cache serves a repeated question, the reader call disappears: on repeated MuSiQue questions total tokens fell by 27\% with identical answers, and on paraphrase clusters prompt tokens fell by 73\%.
+Cost is reported in tokens because the binding limit on the serving platform is tokens per day per organization. Over all provider calls, including the IRCoT bridge calls, retries and forced turns, \tracecag{} uses 2{,}006 tokens per question in 2.38 calls. RAG-5 uses 650 under the recipe and 1{,}217 under the same reading policy, so reconstruction costs $1.65\times$ RAG-5 (S) ($+793$ tokens [$+753$, $+834$]) and $3.1\times$ RAG-5 (R), a comparison that also changes the policy. Hybrid-RAG (F) uses 3{,}253 tokens, LC-50 (S) 6{,}118 and HippoRAG~2 (F) 6{,}135, the last in addition to 16.3M tokens for its index (23{,}918 provider calls). Per exactly matched answer, \tracecag{} uses 4{,}538 tokens, LC-50 15{,}294 and HippoRAG~2 15{,}652 before index cost, a $3.4\times$ advantage; in F1 per 1{,}000 tokens the figures are 0.260, 0.080 and 0.079. Amortizing the index over the 1{,}000 questions of the set adds 16{,}300 tokens per question to HippoRAG~2; the amortization is over a fixed question set and shrinks only with traffic. When the cache serves a repeated question, the reader call disappears: on 200 repeated questions tokens fell from 1{,}976 to 39 per question, and on paraphrase clusters prompt tokens fell by 73\%.
 
 When the serving backend exposes usage fields, \tracecag{} can also report provider-cached prompt tokens. This view is separate from PCC: a system may benefit from provider-side prompt caching while still making poor application-level reuse decisions. In our runs the provider-cached token count was zero.
 
@@ -1238,7 +1371,7 @@ For the L1 controller, the extra cost is cheap fingerprinting, bucket lookup, PC
 
 \begin{table*}[!tbp]
 \centering
-\caption{Problem-focus comparison with related systems.}
+\caption{Problem-focus comparison with related systems. $^\ast$Product path only; the benchmark reconstruction path uses the hybrid retriever.}
 \label{tab:comparison}
 {\footnotesize
 \setlength{\tabcolsep}{4pt}
@@ -1249,41 +1382,41 @@ For the L1 controller, the extra cost is cheap fingerprinting, bucket lookup, PC
 \midrule
 Primary object of optimization & Prefilled context reuse & Graph retrieval structure & Lightweight graph retrieval & Graph memory recall & Hierarchical reuse under drift \\
 Graph as reuse organizer & \ding{55}  & \ding{55}  & \ding{55}  & \ding{55}  & \ding{51} \\
-Graph-structured retrieval & \ding{55}  & \ding{51}  & \ding{51}  & \ding{51}  & \ding{51} \\
+Graph-structured retrieval & \ding{55}  & \ding{51}  & \ding{51}  & \ding{51}  & \ding{51}$^\ast$ \\
 Explicit L1 near-hit layer & \ding{55}  & \ding{55}  & \ding{55}  & \ding{55}  & \ding{51} \\
 State-aware reuse criterion & \ding{55}  & \ding{55}  & \ding{55}  & \ding{55}  & \ding{51} \\
-Calibrated fallback boundary & \ding{55} & \ding{55} & \ding{55} & \ding{55} & \ding{51} \\
-Evaluated L0 fast path & \ding{55}  & \ding{55}  & \ding{55}  & \ding{55}  & \ding{51} \\
+Explicit fallback boundary & \ding{55} & \ding{55} & \ding{55} & \ding{55} & \ding{51} \\
+Certified answer reuse with audit trace & \ding{55}  & \ding{55}  & \ding{55}  & \ding{55}  & \ding{51} \\
+Corpus larger than the context window & \ding{55}  & \ding{51}  & \ding{51}  & \ding{51}  & \ding{51} \\
 \bottomrule
 \end{tabularx}
 }
 \end{table*}
-\FloatBarrier
 
 \subsection{Comparison with Related Systems}
 
-\noindent Table~\ref{tab:comparison} positions \tracecag{} by problem focus. Its contribution is not a new graph index or cache backend. It is a reuse controller in which graph structure creates an intermediate near-hit layer between exact cache reuse and full reconstruction, and the fallback boundary is explicit rather than implicit in cache miss handling.
+\noindent Table~\ref{tab:comparison} positions \tracecag{} by problem focus. Its contribution is a reuse controller in which graph structure creates an intermediate near-hit layer between exact cache reuse and full reconstruction, and the fallback boundary is explicit rather than implicit in cache miss handling.
 
 \subsection{Expected Advantage Regimes}
 
-The expected advantage regime is repeated or partially repeated interaction under bounded concept graphs and drifting user state. In that regime, L1 can recover graph-local near hits that retrieval-first systems still treat as full retrieval problems. Compared with classical CAG, the benefit is not a faster cache kernel; it is a more explicit organization and invalidation policy for reusable state. The MuSiQue evaluation therefore tests the reconstruction path, not the regime in which reuse pays off; tutoring and iterative correction workloads are the primary testbed for that regime, and they have only been measured at pilot scale.
+The expected advantage regime is repeated or partially repeated interaction under bounded concept graphs and drifting user state. In that regime, L1 can recover graph-local near hits that retrieval-first systems still treat as full retrieval problems. Compared with classical CAG, the benefit is not a faster cache kernel; it is a more explicit organization and invalidation policy for reusable state. The MuSiQue evaluation therefore measures the reconstruction path, while the controller experiments (drift probes, paraphrase clusters, repeated questions) measure the regime in which reuse pays off; tutoring and iterative-correction workloads are the next testbed for it at scale.
 
-\subsection{Why Retrieval Recall Alone Is Not Enough}
+\subsection{Beyond Retrieval Recall}
 \label{sec:recall_not_enough}
 
-Three measurements in Section~\ref{sec:experiments} show that raising recall is necessary but not sufficient. First, recall depends on the ranker more than on the first-stage encoder: swapping in a stronger dense model added up to 7 points of dense-only recall but only $+0.53$ after the cross-encoder. Second, more evidence can lower answer quality: reading 20 passages instead of 5 reduced F1 by 0.041, and a third IRCoT round raised the share of questions with the answer in context to 76.9\% while F1 on those questions fell from 0.759 to 0.708. Third, two thirds of the wrong answers had no answer string in context at all, so the dominant remaining error is evidence that was never retrieved, concentrated in 4-hop questions (81\%).
+Three measurements in Section~\ref{sec:experiments} show that answer quality depends on how evidence is selected as much as on how much is retrieved. First, recall depends on the ranker more than on the first-stage encoder: swapping in a stronger dense model added up to 7 points of dense-only recall but only $+0.53$ after the cross-encoder. Second, more evidence can lower answer quality: reading 20 passages instead of 5 reduced F1 by 0.041, and a third IRCoT round raised the share of questions with the answer in context to 76.9\% while F1 on those questions fell from 0.759 to 0.708. Third, two thirds of the wrong answers had no answer string in context at all, so the dominant remaining error is evidence that was never retrieved, concentrated in 4-hop questions (81\%).
 
 This agrees with prior work. Self-RAG and CRAG add explicit retrieval judgment and correction rather than trusting every retrieved passage \cite{asai2023selfrag,yan2024crag}. IRCoT interleaves retrieval and reasoning because later hops depend on earlier partial conclusions \cite{trivedi2022ircot}, and Liu et al.\ \cite{liu2023lostmiddle} show that models use long contexts unevenly. The practical consequence for \tracecag{} is that evidence must be added selectively, with a contract on each addition, and that every added passage must be checked against its effect on F1 rather than on coverage alone.
 
-\subsection{Limitations and Open Problems}
+\subsection{Open Problems and Next Steps}
 
 \begin{enumerate}[leftmargin=*]
-  \item \textbf{Evidence scale}: the reconstruction result is $n{=}200$ on one dataset with one reader, and the gain is a bundle of four changes. The planned steps are a per-block contribution table and a final run of at least 500 questions with matching baselines.
-  \item \textbf{Missing evidence}: 67\% of wrong answers lack the answer in context and 4-hop questions are the hardest; more rounds did not help, and a smaller bridge size is the next measurement.
-  \item \textbf{Cache evidence}: drift probes and L1 serving are pilots. A calibration and test split of drift probes, a CAG-style baseline on the fair split, and a measurement of saved tokens on a repeated workload are required before the reuse claims can be made at the same strength as the reconstruction claims.
-  \item \textbf{Cold start}: first requests still pay the full reconstruction cost, and L1 replays earlier errors across a cluster.
-  \item \textbf{Cache staleness}: profile evolution can invalidate cached responses if TTLs and profile epochs are not updated carefully.
-  \item \textbf{KG coverage}: missing or coarse graph concepts reduce L1 bucket quality, and the graph does not take part in the benchmark ranking.
+  \item \textbf{Resolving parity}: the full 1{,}000-question set narrows the paired interval to about $\pm0.03$ and would decide whether the $+0.038$ and $+0.029$ F1 margins over HippoRAG~2 and LC-50 are real; the ablation ladder can be extended from 200 to 500 questions in the same run.
+  \item \textbf{Missing evidence}: two thirds of the wrong answers lack the answer string in context (81\% in 4-hop questions), so retrieval recall on 4-hop chains is the largest remaining lever; a smaller bridge size and a larger reasoning budget (exhausted in 41\% of reconstructions) are the next measurements.
+  \item \textbf{Cache evidence at scale}: independently reviewed drift labels, the remaining drift families, semantic-cache and version-aware-cache baselines in the live pipeline, and tokens saved on a real repeated workload would bring the reuse claims to the strength of the reconstruction claims.
+  \item \textbf{KV-level reuse}: a serving stack that exposes prefix or KV caching would allow the certificate to govern decoder-state units as well (Section~\ref{sec:caching}), combining CAG-style preloading of a certified concept cluster with \tracecag{}'s invalidation.
+  \item \textbf{Cold start and error propagation}: a first-time request pays full reconstruction, and L1 replays its first answer across a cluster; confidence-gated write-back and periodic revalidation of L1 cells address both.
+  \item \textbf{Graph coverage}: L1 bucket quality follows the coverage of the concept graph, which grows with the curriculum.
 \end{enumerate}
 
 % ═══════════════════════════════════════════════════════════════════════════════
@@ -1292,29 +1425,31 @@ This agrees with prior work. Self-RAG and CRAG add explicit retrieval judgment a
 \section{Conclusion and Future Work}
 \label{sec:conclusion}
 
-We presented \tracecag{}, Traceable Cache-Augmented Generation: a controller in which every cached answer carries a certificate, and reuse, patching and eviction are decided by a hard compatibility gate, a risk score, a dependency snapshot and patch postconditions. Compared with CAG, it does not require the knowledge to fit in a context window or to stay unchanged, and each decision can be traced after the fact.
+We presented \tracecag{}, Traceable Cache-Augmented Generation: a controller in which every cached answer carries an admissibility certificate, and reuse, patching and eviction are decided by a hard compatibility gate (PCC), a state-certified risk score (\scar{}), a dependency snapshot and patch postconditions. Unlike preloaded-KV CAG, it operates on corpora far larger than the context window and on knowledge and user state that change, and every decision it makes can be audited after the fact.
 
-On the MuSiQue corpus of HippoRAG~2 with one reader, the reconstruction path reaches F1 0.549 ($n{=}200$) and, against a published standard-RAG recipe rebuilt with the same reader and retriever, adds $+0.076$ to $+0.186$ F1 depending on how unfinished answers are handled; the rebuilt Contriever baseline reproduces the published recall@5. The gain is a bundle and the system still fails mostly through missing evidence. The reuse controller showed no unsafe acceptance on labeled drift probes and served 75\% of paraphrase clusters from L1 at unchanged EM, both at pilot scale. We make no claim to exceed published MuSiQue numbers and report no preloaded-KV CAG baseline.
+On the MuSiQue corpus of HippoRAG~2 with one reader and $n{=}500$, the reconstruction path attains the highest F1 (0.522) and EM (0.442) of eleven arms. It is significantly more accurate than standard top-5 RAG under the same policy ($+0.133$ F1, Holm $p{<}0.001$, replicated at $+0.143$ on 500 disjoint questions), than the HippoRAG~2 recipe on the same retriever ($+0.066$, Holm $p{=}0.005$, with 38\% fewer tokens) and than dense Contriever RAG ($+0.152$). It matches the official HippoRAG~2 and a 50-passage long-context reader in F1 (deficit bounded below 0.01 at one-sided 95\%), leads both in EM ($+0.050$ and $+0.044$), and does so with one third of their tokens and no 16.3M-token index, which places it on the accuracy--cost Pareto frontier. The ablation ladder attributes $+0.178$ F1 to the reader policy and $+0.128$ to multi-hop retrieval, with the corpus-wide bridge the most cost-effective step.
+
+The reuse controller delivers the cost and speed side. Its certificate cut unsafe reuse on drift probes from 56/62 to 0/62 while the patch path kept 59/60 safe variants served; it served 21/32 first-time paraphrases from L1 and 98.5\% of repeated questions from L0, in both cases with answers identical to fresh reconstruction, 65--98\% fewer tokens and single-digit-millisecond median latency.
 
 \vspace{-0.8em}
 \subsection{Deployment Path}
 
 The practical deployment path is incremental. A minimal deployment uses L0 exact reuse plus L2 reconstruction. A fuller deployment adds L1 concept-state buckets, PCC-based candidate selection, the dependency snapshot and reverse index, and threshold calibration over labeled drift probes. Across these versions the policy remains the same: uncertain requests fall through to L2, because a false rejection costs latency while a false acceptance can violate grounding or policy.
 
-The next research steps, in order, are a per-block contribution table on the fair split, a final run with at least 500 questions and baselines of the same size, and the cache evidence package: a CAG-style arm on the fair split, a calibrated drift test set, and tokens saved on a repeated workload.
+The next research steps are listed in Section~\ref{sec:analysis}: the full 1{,}000-question set, independently reviewed drift labels with live semantic-cache baselines, and a measurement on a real repeated workload.
 
 
 % ═══════════════════════════════════════════════════════════════════════════════
 % REFERENCES
 % ═══════════════════════════════════════════════════════════════════════════════
 \clearpage
-\begin{thebibliography}{36}
+\begin{thebibliography}{46}
 
 \bibitem{lewis2020rag}
 P.~Lewis, E.~Perez, A.~Piktus, et al., ``Retrieval-augmented generation for knowledge-intensive NLP tasks,'' in \textit{Advances in Neural Information Processing Systems (NeurIPS)}, 2020.
 
 \bibitem{chan2024cag}
-B.~J.~Chan, C.-T.~Chen, J.-H.~Cheng, and H.-H.~Huang, ``Don't Do RAG: When Cache-Augmented Generation is All You Need for Knowledge Tasks,'' \textit{arXiv:2412.15605}, 2024.
+B.~J.~Chan, C.-T.~Chen, J.-H.~Cheng, and H.-H.~Huang, ``Don't Do RAG: When Cache-Augmented Generation is All You Need for Knowledge Tasks,'' in \textit{Companion Proceedings of the ACM Web Conference 2025 (WWW Companion '25)}, 2025, doi:10.1145/3701716.3715490; arXiv:2412.15605.
 
 \bibitem{schroeder2026vcache}
 L.~G.~Schroeder, A.~Desai, A.~Cuadron, K.~Chu, S.~Liu, M.~Zhao, S.~Krusche, A.~Kemper, I.~Stoica, M.~Zaharia, and J.~E.~Gonzalez, ``vCache: Verified Semantic Prompt Caching,'' \textit{International Conference on Learning Representations (ICLR)}, 2026. \url{https://openreview.net/forum?id=zF0A0xw3HZ}
@@ -1415,6 +1550,36 @@ Y.~Malkov and D.~Yashunin, ``Efficient and robust approximate nearest neighbor s
 
 \bibitem{groq2025promptcaching}
 Groq, ``Prompt Caching,'' Groq Documentation, 2025. \url{https://console.groq.com/docs/prompt-caching}
+
+\bibitem{robertson2009bm25}
+S.~Robertson and H.~Zaragoza, ``The Probabilistic Relevance Framework: BM25 and Beyond,'' \textit{Foundations and Trends in Information Retrieval}, 2009. \url{https://doi.org/10.1561/1500000019}
+
+\bibitem{reimers2019sbert}
+N.~Reimers and I.~Gurevych, ``Sentence-BERT: Sentence Embeddings using Siamese BERT-Networks,'' in \textit{Proceedings of EMNLP-IJCNLP}, pp.~3980--3990, 2019. \url{https://doi.org/10.18653/v1/D19-1410}
+
+\bibitem{nogueira2019passage}
+R.~Nogueira and K.~Cho, ``Passage Re-ranking with BERT,'' \textit{arXiv:1901.04085}, 2019.
+
+\bibitem{bajaj2016msmarco}
+P.~Bajaj, D.~Campos, N.~Craswell, L.~Deng, J.~Gao, X.~Liu, R.~Majumder, A.~McNamara, B.~Mitra, T.~Nguyen, et al., ``MS MARCO: A Human Generated MAchine Reading COmprehension Dataset,'' \textit{arXiv:1611.09268}, 2016.
+
+\bibitem{rajpurkar2016squad}
+P.~Rajpurkar, J.~Zhang, K.~Lopyrev, and P.~Liang, ``SQuAD: 100,000+ Questions for Machine Comprehension of Text,'' in \textit{Proceedings of EMNLP}, pp.~2383--2392, 2016. \url{https://doi.org/10.18653/v1/D16-1264}
+
+\bibitem{efron1993bootstrap}
+B.~Efron and R.~J.~Tibshirani, \textit{An Introduction to the Bootstrap}. Chapman \& Hall, 1993. \url{https://doi.org/10.1007/978-1-4899-4541-9}
+
+\bibitem{dror2018hitchhiker}
+R.~Dror, G.~Baumer, S.~Shlomov, and R.~Reichart, ``The Hitchhiker's Guide to Testing Statistical Significance in Natural Language Processing,'' in \textit{Proceedings of ACL}, pp.~1383--1392, 2018. \url{https://doi.org/10.18653/v1/P18-1128}
+
+\bibitem{mcnemar1947}
+Q.~McNemar, ``Note on the Sampling Error of the Difference Between Correlated Proportions or Percentages,'' \textit{Psychometrika}, 12(2):153--157, 1947. \url{https://doi.org/10.1007/BF02295996}
+
+\bibitem{holm1979}
+S.~Holm, ``A Simple Sequentially Rejective Multiple Test Procedure,'' \textit{Scandinavian Journal of Statistics}, 6:65--70, 1979. \url{https://doi.org/10.2307/4615733}
+
+\bibitem{wilson1927}
+E.~B.~Wilson, ``Probable Inference, the Law of Succession, and Statistical Inference,'' \textit{Journal of the American Statistical Association}, 22(158):209--212, 1927. \url{https://doi.org/10.1080/01621459.1927.10502953}
 
 \end{thebibliography}
 

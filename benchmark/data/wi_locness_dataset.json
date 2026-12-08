@@ -1,0 +1,94 @@
+{
+  "schema": 1,
+  "builder_version": "wi-locness-builder-1",
+  "seed": 42,
+  "protocol": "docs/TRACE_CAG.md 5.7.1",
+  "source": {
+    "archive": "wi+locness_v2.1.bea19.tar.gz",
+    "url": "https://www.cl.cam.ac.uk/research/nl/bea2019st/data/wi+locness_v2.1.bea19.tar.gz",
+    "sha256": "d5cbf68cda3da0c3af69dd672614d07287bfe996b87da0c75051d5349d76c666",
+    "m2_files": {
+      "A.train.gold.bea19.m2": "79cf56f7bd2ab22624e0308c205722ba9e2fe9a1b9dc1df7b35c3f9dba3a8497",
+      "B.train.gold.bea19.m2": "22465faee67ca87329d5fde7555e8a24fcf6d968511b13ebf74882eccd3a836f",
+      "C.train.gold.bea19.m2": "66aea2af43dcf7e0022dcfd703743e802076149f4d6433d82b758d74e123ecd3"
+    },
+    "annotator": 0,
+    "unused": "N (LOCNESS) and all dev/test files"
+  },
+  "licence": {
+    "files": {
+      "licence.wi.txt": "96f55db1594016d8a0d618cf08bc4b908092a9a82b1c6607d7bfb25b9797cd2c",
+      "license.locness.txt": "00d4d1896285bda25d3bb43e366fae8c8ddc5281421505cbb66e508bc1c1dcaf",
+      "readme.txt": "b0a9073fa82469d1a1c36e4c534c60bbef0e0b6bfdab60bf0f556e9d7fdca538"
+    },
+    "licence.wi.txt (verbatim)": "Cambridge English Write & Improve (CEWI) Dataset Licence Agreement\n\n1. By downloading this dataset and licence, this licence agreement is\n   entered into, effective this date, between you, the Licensee, and the\n   University of Cambridge, the Licensor.\n\n2. Copyright of the entire licensed dataset is held by the Licensor.\n   No ownership or interest in the dataset is transferred to the\n   Licensee.\n\n3. The Licensor hereby grants the Licensee a non-exclusive\n   non-transferable right to use the licensed dataset for\n   non-commercial research and educational purposes.\n\n4. Non-commercial purposes exclude without limitation any use of the\n   licensed dataset or information derived from the dataset for or as\n   part of a product or service which is sold, offered for sale,\n   licensed, leased or rented.\n\n5. The Licensee shall acknowledge use of the licensed dataset in all\n   publications of research based on it, in whole or in part, through\n   citation of the following publication:\n\n   Helen Yannakoudakis, Øistein E. Andersen, Ardeshir Geranpayeh, \n   Ted Briscoe and Diane Nicholls. 2018. Developing an automated writing \n   placement system for ESL learners. Applied Measurement in Education.\n   \n6. The Licensee may publish excerpts of less than 100 words from the\n   licensed dataset pursuant to clause 3.\n\n7. The Licensor grants the Licensee this right to use the licensed dataset\n   \"as is\". Licensor does not make, and expressly disclaims, any express or\n   implied warranties, representations or endorsements of any kind\n   whatsoever.\n\n8. This Agreement shall be governed by and construed in accordance with\n   the laws of England and the English courts shall have exclusive\n   jurisdiction.\n\n",
+    "note": "Only the W&I part (levels A, B, C) is used; LOCNESS (N) is not read. Not committed to git; datasets/benchmarks/ is gitignored."
+  },
+  "parsed_sentences_per_level": {
+    "A": 10493,
+    "B": 13032,
+    "C": 10783
+  },
+  "edit_types": {
+    "distinct_seen": 55,
+    "mapped": 31,
+    "excluded": 24,
+    "unknown": [],
+    "noop_sentences_counted_separately": true
+  },
+  "exclusions": {
+    "parsed": 34308,
+    "length": 2421,
+    "duplicate": 347,
+    "unk": 1424,
+    "excluded_only": 6659,
+    "no_edit_lines": 0
+  },
+  "splits": {
+    "error": {
+      "file": "error.jsonl",
+      "sha256": "a126306c19df6aff89dd58c90f30175a48a605b7d3d31e16d2db04398eec4aa8",
+      "rows": 3000,
+      "available_per_level": {
+        "A": 5348,
+        "B": 5904,
+        "C": 3094
+      },
+      "rows_per_level": {
+        "A": 1000,
+        "B": 1000,
+        "C": 1000
+      },
+      "exhausted_levels": []
+    },
+    "clean": {
+      "file": "clean.jsonl",
+      "sha256": "ee5d3494ebd2cf4181460356d726ff8bdb8211444726b7fd622d29dd1fe7aee9",
+      "rows": 1500,
+      "available_per_level": {
+        "A": 1578,
+        "B": 2927,
+        "C": 4606
+      },
+      "rows_per_level": {
+        "A": 500,
+        "B": 500,
+        "C": 500
+      },
+      "exhausted_levels": []
+    }
+  },
+  "error_split_edit_counts": {
+    "edits": 8708,
+    "mapped": 5145,
+    "mapped_unusable": 28,
+    "mapped_with_punctuation_only_correction_treated_as_deletion": 6
+  },
+  "interpretations_where_5.7.1_is_silent": [
+    "Filter order: length (S token count), then duplicate (normalised token key without punctuation, keep smallest id, order A<B<C then file index), then UNK.",
+    "Smallest id means level order A, B, C, then numeric file index.",
+    "Gold labels use every mapped edit of the sentence, usable or not; usable only gates entry to the error set and correction_hit.",
+    "A mapped edit whose correction has no word token (punctuation only) is windowed like a deletion.",
+    "Pool rows are written only up to 3000 (error) and 1500 (clean); every smaller size is a prefix."
+  ]
+}
