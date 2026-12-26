@@ -1,0 +1,22 @@
+{
+ "saved": "2026-12-23",
+ "tool": "Exa web_fetch_exa (arxiv.org abs pages, aclanthology.org, doi.org); parallel-cli is not installed on this machine",
+ "purpose": "Four references added to pdf/TRACE-CAG.tex Related Work. Title, authors, year, venue, pages and DOI were read from each page.",
+ "entries": [
+  {"key": "jin2024ragcache", "url": "https://arxiv.org/abs/2404.12457", "title": "RAGCache: Efficient Knowledge Caching for Retrieval-Augmented Generation",
+   "authors": ["Chao Jin", "Zili Zhang", "Xuanlin Jiang", "Fangyue Liu", "Xin Liu", "Xuanzhe Liu", "Xin Jin"], "year": 2024, "venue": "arXiv:2404.12457",
+   "claim_supported": "multilevel cache of the KV intermediate states of retrieved knowledge (knowledge tree, GPU/host memory); TTFT up to 4x lower than vLLM+Faiss"},
+  {"key": "yao2025cacheblend", "url": "https://doi.org/10.1145/3689031.3696098", "title": "CacheBlend: Fast Large Language Model Serving for RAG with Cached Knowledge Fusion",
+   "authors": ["Jiayi Yao", "Hanchen Li", "Yuhan Liu", "Siddhant Ray", "Yihua Cheng", "Qizheng Zhang", "Kuntai Du", "Shan Lu", "Junchen Jiang"], "year": 2025,
+   "venue": "European Conference on Computer Systems (EuroSys '25)", "doi": "10.1145/3689031.3696098", "arxiv": "2405.16444",
+   "claim_supported": "reuses precomputed KV caches of retrieved chunks that are not the prefix, recomputing a small subset of tokens; TTFT 2.2-3.3x lower without quality loss"},
+  {"key": "jeong2024adaptiverag", "url": "https://aclanthology.org/2024.naacl-long.389/", "title": "Adaptive-RAG: Learning to Adapt Retrieval-Augmented Large Language Models through Question Complexity",
+   "authors": ["Soyeong Jeong", "Jinheon Baek", "Sukmin Cho", "Sung Ju Hwang", "Jong C. Park"], "year": 2024,
+   "venue": "Proceedings of NAACL-HLT 2024 (Volume 1: Long Papers)", "pages": "7036-7050", "doi": "10.18653/v1/2024.naacl-long.389",
+   "claim_supported": "a small trained classifier predicts query complexity and routes among no-retrieval, single-step and iterative RAG"},
+  {"key": "bang2023gptcache", "url": "https://aclanthology.org/2023.nlposs-1.24/", "title": "GPTCache: An Open-Source Semantic Cache for LLM Applications Enabling Faster Answers and Cost Savings",
+   "authors": ["Fu Bang"], "year": 2023, "venue": "Proceedings of the 3rd Workshop for Natural Language Processing Open Source Software (NLP-OSS 2023)",
+   "pages": "212-218", "doi": "10.18653/v1/2023.nlposs-1.24",
+   "claim_supported": "semantic cache of LLM responses consulted before the LLM; 2-10x faster response on a hit"}
+ ]
+}

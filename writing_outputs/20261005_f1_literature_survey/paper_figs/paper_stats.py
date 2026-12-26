@@ -157,8 +157,41 @@ def pair_json(r):
                 by_hop={h: dict(delta=v[0][0], lo=v[0][1], hi=v[0][2], p=v[0][3], n=v[1]) for h, v in r["hop"].items()})
 
 
+def ladder_json():  # Table 7: one field per step, n=200
+    t = load("ladder-n200-v3")["three_axis"]
+    steps = ["rag_topk", "rag_topk_ircot", "rag_topk_ircot_think", "rag_topk_ircot_think_guess", SYS]
+    d = {p["to"]: p["f1"] for p in t["paired"]}
+    return [dict(mode=m, f1=t["arms"][m]["f1"]["mean"], f1_lo=t["arms"][m]["f1"]["ci_low"], f1_hi=t["arms"][m]["f1"]["ci_high"],
+                 em=t["arms"][m]["em"], tokens=t["arms"][m]["tokens_per_question"]["mean"],
+                 delta=d.get(m, {}).get("mean_delta"), delta_lo=d.get(m, {}).get("ci_low"), delta_hi=d.get(m, {}).get("ci_high")) for m in steps]
+
+
+def drift_json():  # Table 10 and the per-drift-type decisions behind it (v2 reports, every key carries the user scope)
+    out = {}
+    for v in ["l2_only", "exact_cache", "l0_l1_no_certificate", "l0_l1_certificate", "tracecag_cached"]:
+        r = load(f"drift-{v}-v2")
+        by = {}
+        for o in r["observations"]:
+            c = by.setdefault(o["drift_type"], dict(label=o["safety_label"], reuse=0, patch=0, full=0, error=0))
+            c["error" if o.get("error") else o.get("cache_decision", "full")] += 1
+        out[v] = dict(summary={k: r["summary"][k] for k in ("unsafe_acceptance_rate", "admissible_recall", "route_accuracy", "safe_reuse_precision")}, by_type=by)
+    return out
+
+
+def cache_json():  # repeated questions: cold pass then warm pass; a question with a provider error counts 0 tokens (as in the paper)
+    obs = [o for o in load("final-system-cache-n200-v3")["observations"] if o["mode"].endswith("_cached")]
+    res = {}
+    for name, warm in (("cold", False), ("warm", True)):
+        s = [o for o in obs if bool(o.get("is_warm")) == warm]
+        res[name] = dict(n=len(s), tokens=sum((tokens(o)[0] or 0) for o in s if not o.get("error")) / len(s),
+                         p50_ms=statistics.median(o["latency_ms"] for o in s), hits=sum(bool(o.get("cache_hit")) for o in s))
+    return res
+
+
 out = dict(source="paper_figs/paper_stats.py over reports/campaign/reports (gold bundle 73c08e57) + data/fair-rag-n500-half2.json.gz",
            arms={k: arm_json(k) for k in ARMS if not k.endswith("_h2")},
            paired={r["base"]: pair_json(r) for r in rows}, paired_secondary={r["base"]: pair_json(r) for r in extra},
-           replication=pair_json(rep))
+           replication=pair_json(rep), ladder=ladder_json(), drift=drift_json(), cache=cache_json())
+assert round(out["cache"]["cold"]["tokens"]) == 1976 and out["cache"]["warm"]["hits"] == 197, out["cache"]  # §7.5 text
+assert out["drift"]["l0_l1_no_certificate"]["summary"]["unsafe_acceptance_rate"] * 62 == 56  # Table 10
 json.dump(out, open("writing_outputs/20261005_f1_literature_survey/paper_figs/paper_numbers.json", "w"), indent=1)
