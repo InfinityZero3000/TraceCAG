@@ -720,17 +720,19 @@ Recall@5 từ `published_baseline` (cùng mẫu 500 câu): HippoRAG 59,3; retrie
 
 Độ trễ tuần tự (n=30, `is_latency=yes`): TRACE-CAG wall p50/p95 2.060/2.790 ms, provider 1.393/1.821; RAG top-5 345/830; `ours_forced` 2.817/8.506; CAG công bằng wall 1.790/33.683, provider 1.664/2.241 (đuôi wall là chờ throttle của câu quá lớn); HippoRAG ép wall 3.271/10.151, provider 3.113/4.436. **Wall không so được giữa mọi nhánh:** `public-qa` (TRACE-CAG, RAG, CAG) gồm truy hồi cục bộ; `ours`/`contriever`/`none` chỉ gồm lời gọi mô hình và chờ throttle vì truy hồi tính sẵn; `hipporag` cộng `wall_ms` truy hồi đã ghi từ lượt chạy song song (p50 ≈900 ms). Chỉ cột provider so được. n=30 chỉ cho biết bậc độ lớn.
 
-**Drift sau khi sửa rò rỉ token phụ thuộc** (`test`, 123 probe: 62 unsafe, 60 safe, 1 uncertain; hiện `exploratory`, nhãn chưa duyệt, `route_coverage_gate` thiếu `optimistic_recheck`):
+**Drift sau khi sửa rò rỉ token phụ thuộc và phạm vi người dùng** (`test`, 123 probe: 62 unsafe, 60 safe, 1 uncertain; hiện `exploratory`, nhãn chưa duyệt, `route_coverage_gate` thiếu `optimistic_recheck`). Số liệu lấy từ `reports/campaign/reports/drift-*-v2.json` (đo 2026-11-09, implementation `cd931f99`); bản đo 2026-11-04 (`drift-*.json`, trước khi mọi khóa mang `user_scope`) cho `tracecag_cached` 60/60 an toàn và route 122/122 và **không còn dùng**:
 
 | Biến thể | Unsafe acceptance | Safe reuse precision | Admissible recall | Route accuracy | p50 ms | Token ghi nhận |
 |---|---|---|---|---|---:|---:|
-| `l2_only` | 0/62 | n/a (không tái dùng) | 0 | 0,508 | 424 | 19.156 |
-| `exact_cache` | 0/62 | 1,000 | 0,667 | 0,836 | 261 | 13.326 |
-| `l0_l1_no_certificate` | **56/62 = 90,3%** [80,5; 95,5] | 0,517 | 1,000 | 0,541 | 4 | 2.825 |
-| `l0_l1_certificate` | 0/62 | 1,000 | 0,667 | 0,836 | 296 | 13.620 |
-| `tracecag_cached` | **0/62**, cận trên Wilson 5,8% | 1,000 | 1,000 | 1,000 | 227 | 10.789 |
+| `l2_only` | 0/62 | n/a (không tái dùng) | 0 | 0,508 | 261 | 19.018 |
+| `exact_cache` | 0/62 | 1,000 | 0,667 | 0,836 | 252 | 13.601 |
+| `l0_l1_no_certificate` | **56/62 = 90,3%** [80,5; 95,5] | 0,513 | 0,983 (59/60) | 0,533 (65/122) | 4 | 2.968 |
+| `l0_l1_certificate` | 0/62 | 1,000 | 0,667 | 0,836 | 256 | 13.608 |
+| `tracecag_cached` | **0/62**, cận trên Wilson 5,8% | 1,000 | 0,983 (59/60) | 0,992 (121/122) | 227 | 10.797 |
 
-Bản không chứng chỉ trước khi sửa chỉ là 15/62 vì harness chặn nhầm 70% cụm (§7); số 56/62 mới phản ánh đúng. Route accuracy 1,000 là trên bộ probe tự dựng, chưa khái quát được.
+**Mẫu an toàn thiếu 1/60 ở v2 — nguyên nhân chưa xác định.** Ở `tracecag_cached` đó là `grammar_question_028_exact`, ở `l0_l1_no_certificate` là `ielts_vocab_task1_015_exact` (biến thể `exact`, kỳ vọng L0): cổng trả `full` với lý do `no_compatible_candidate`, không có lỗi kèm theo. Hai mẫu khác nhau, mỗi biến thể một mẫu, nên giống nhiễu ở bước nạp (seed) hơn là lỗi hệ thống, nhưng **chưa kiểm chứng** (chưa chạy lại hai mẫu này; bản v1 phục vụ đủ 60/60). Cách diễn đạt trước đây "do nhà cung cấp không phản hồi quá 30 giây" sai ở một điểm: các lượt `errors=1` của `l2_only` (`ielts_vocab_task1_015_evidence`) và `tracecag_cached` (`grammar_pronoun_016_intent`) rơi vào mẫu **unsafe**, không phải mẫu an toàn bị thiếu. `unsafe_serving_rate` = 1/62 ở hai nhánh đó trùng với lượt lỗi ấy; `unsafe_acceptance_rate`, tức bộ điều khiển chấp nhận tái dùng sai, bằng 0.
+
+Bản không chứng chỉ trước khi sửa chỉ là 15/62 vì harness chặn nhầm 70% cụm (§7); số 56/62 mới phản ánh đúng. Route accuracy 0,992 là trên bộ probe tự dựng, chưa khái quát được. Các phép kiểm định ở đoạn "Kiểm định bổ sung" phía trên (Fisher, McNemar, "nhánh patch phục vụ thêm 20, mất 1") được tính trên bản đo 2026-11-04; kết luận 56/62 → 0/62 không đổi ở bản v2.
 
 Báo cáo: `fair-cag-n180` và `hippo-n30-seq`, `fair-cag-n30-seq` chạy tay ngoài daemon vì lịch tới 05/11; câu đã trả tiền nằm ở `checkpoints/fair-cag-n500.jsonl` nên đơn vị chính dùng lại, không tốn hai lần.
 

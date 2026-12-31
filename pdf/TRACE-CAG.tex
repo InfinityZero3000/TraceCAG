@@ -70,7 +70,7 @@
   \href{https://github.com/InfinityZero3000}{github.com/InfinityZero3000}
 }
 
-\date{November 2026}
+\date{December 2026}
 
 \begin{document}
 \twocolumn[
@@ -109,13 +109,7 @@ For the reuse controller, the certificate lowers unsafe acceptance on 123 labell
 
 Adaptive generation systems increasingly serve requests that depend not only on the query but also on user profile, session history, task policy, and domain constraints. In these settings, repeated context reconstruction can dominate the response path. A tutoring assistant, for example, may see many requests about the same grammar concept, but it cannot blindly reuse a previous answer after the learner's level, intent, or progress state has changed.
 
-This creates three practical challenges:
-
-\begin{enumerate}[leftmargin=*]
-  \item \textbf{Repeated reconstruction cost}: Interactive applications require near-real-time responses, yet many pipelines rebuild evidence bundles and prompts from scratch even when the underlying reasoning pattern is largely unchanged.
-  \item \textbf{Memory organization}: reusable responses, evidence bundles, and prompt fragments need a principled storage boundary rather than ad hoc memoization.
-  \item \textbf{Safe grounding under drift}: Responses must remain compatible with the active profile or task state rather than reusing stale outputs after intent, level, or progress have changed.
-\end{enumerate}
+Three requirements follow. Interactive use needs answers in near real time, yet most pipelines rebuild the evidence bundle and the prompt for every request, even when the reasoning they support has not changed. What may be reused (a response, an evidence bundle, a prompt fragment) needs an explicit storage boundary, not ad hoc memoization. And a reused answer must still fit the active profile or task state: an answer written before the learner's intent, level or progress changed is stale even when it is factually correct.
 
 Existing paradigms address different parts of this problem. \textbf{Cache-Augmented Generation} (CAG) \cite{chan2024cag} shows that repeated retrieval can sometimes be bypassed by reusing precomputed model state, but it does not define what should happen when the user's state drifts. Semantic and verified caches study reuse for similar prompts \cite{schroeder2026vcache,yan2025contextcache}, while stateful tool caches show that reuse can be invalid when the underlying environment state differs \cite{kumar2026tvcache}. \textbf{GraphRAG} \cite{edge2024graphrag}, \textbf{LightRAG} \cite{guo2024lightrag}, and \textbf{HippoRAG} \cite{gutierrez2024hipporag} make graph structure central to retrieval or memory, but they primarily ask what evidence to retrieve. \tracecag{} asks a different question: when is a previous artifact still safe to reuse?
 
@@ -123,7 +117,7 @@ Throughout the paper, we use learner-language tutoring as a running instantiatio
 
 We propose \tracecag{}, \emph{Traceable Cache-Augmented Generation}. The name states the design. \emph{Cache-augmented}: generated answers and evidence packages are stored and reused instead of being rebuilt for every request. \emph{Traceable}: each stored artifact carries a certificate that makes every decision to reuse, patch, or evict it explainable and checkable after the fact. We use \emph{cache-augmented} for \emph{what} is cached, application-level answers and evidence packages, and not for \emph{how} CAG caches, which is the key-value state of a preloaded context; Section~\ref{sec:cag_relation} states what the two share and where they differ.
 
-The key design is deliberately simple. Each request is a query plus active state. The controller first attempts exact reuse, then searches for a compatible graph-local near hit, and only then reconstructs the answer from the graph and retrieval stack. PCC makes the stop condition explicit: a cached artifact is eligible only if its intent, concept scope, level, freshness, and profile epoch remain compatible with the current request. A risk score then separates reuse, patch, and reconstruction, and a dependency snapshot is rechecked immediately before an artifact is served. Provider-side prompt caching \cite{groq2025promptcaching} is complementary because it operates after prompt assembly, and \tracecag{} decides what should be assembled in the first place; it was not active in our runs.
+Each request is a query plus active state. The controller first attempts exact reuse, then searches for a compatible graph-local near hit, and only then reconstructs the answer from the graph and retrieval stack. PCC makes the stop condition explicit: a cached artifact is eligible only if its intent, concept scope, level, freshness, and profile epoch remain compatible with the current request. A risk score then separates reuse, patch, and reconstruction, and a dependency snapshot is rechecked immediately before an artifact is served. Provider-side prompt caching \cite{groq2025promptcaching} is complementary because it operates after prompt assembly, and \tracecag{} decides what should be assembled in the first place; it was not active in our runs.
 
 The paper makes four scoped contributions:
 \begin{enumerate}[leftmargin=*]
@@ -280,7 +274,7 @@ RAG \cite{lewis2020rag} grounds generation by retrieving external evidence at qu
 Chan et al.\ \cite{chan2024cag} preload the whole knowledge source into a long context, cache the resulting model state, and skip retrieval at inference time; the approach targets knowledge that is small enough to fit and does not change. CAG does not specify how reusable units should be reorganized or invalidated when user state or evidence drifts across requests, and a corpus larger than the context window is outside its regime. \tracecag{} shares the CAG premise that reuse should be the default but not its mechanism (Section~\ref{sec:cag_relation}): it caches application-level answers and evidence packages instead of model state, still retrieves whenever reuse is not certified, and adds PCC-based admissibility, a graph-local near-hit layer, and a certificate that makes each reuse decision traceable.
 
 \textbf{Semantic, verified, and stateful caching.}
-Semantic prompt caches reuse responses for embedding-similar prompts, but fixed similarity thresholds can create a hit-rate versus correctness trade-off. vCache \cite{schroeder2026vcache} addresses this by learning per-prompt thresholds with user-defined error bounds. ContextCache \cite{yan2025contextcache} adds dialogue-history awareness for multi-turn queries, and TVCACHE \cite{kumar2026tvcache} shows that cache hits for tool-using agents are valid only when the underlying state induced by prior actions matches. KVShare \cite{yang2025kvshare} studies cross-request KV-cache reuse with selective recomputation. Recent RAG-specific cache work also caches contextual summaries \cite{couturier2025semanticcache} or KGQA retrieval plans and examples \cite{sun2026cacherag}. These systems motivate the same safety concern as \tracecag{}, but they do not use graph-local concept neighborhoods and profile state as the primary admissibility scope for grounded-generation reuse.
+Semantic prompt caches such as GPTCache \cite{bang2023gptcache} answer a new prompt with the stored response of an embedding-similar one, which removes the model call on a hit; with a fixed similarity threshold, the hit rate is bought with occasional wrong answers. vCache \cite{schroeder2026vcache} addresses this by learning per-prompt thresholds with user-defined error bounds. ContextCache \cite{yan2025contextcache} adds dialogue-history awareness for multi-turn queries, and TVCACHE \cite{kumar2026tvcache} shows that cache hits for tool-using agents are valid only when the underlying state induced by prior actions matches. KVShare \cite{yang2025kvshare} studies cross-request KV-cache reuse with selective recomputation. For RAG specifically, RAGCache \cite{jin2024ragcache} keeps the key-value states of frequently retrieved passages in a GPU and host memory hierarchy, and CacheBlend \cite{yao2025cacheblend} combines the precomputed states of passages that are not a prefix by recomputing a small subset of tokens. Both reduce prefill time inside the serving stack and leave the answer to be generated again; \tracecag{} works one level up and decides whether the answer itself may be served. Recent RAG-specific cache work also caches contextual summaries \cite{couturier2025semanticcache} or KGQA retrieval plans and examples \cite{sun2026cacherag}. These systems motivate the same safety concern as \tracecag{}, but they do not use graph-local concept neighborhoods and profile state as the primary admissibility scope for grounded-generation reuse.
 
 The closest design lesson is that reuse safety needs an explicit validity boundary. vCache frames semantic caching around calibrated error bounds rather than a static global threshold; TVCACHE treats identical environment state as the condition for a valid tool-cache hit; KVShare allows partial reuse only after identifying high-deviation regions that must be recomputed. \tracecag{} adapts this pattern to profile-conditioned grounded generation: it turns fallback into a calibrated application-level decision, where state incompatibility or excessive reuse risk triggers reconstruction before generation.
 
@@ -291,7 +285,7 @@ GraphRAG \cite{edge2024graphrag} builds hierarchical community summaries via the
 HippoRAG \cite{gutierrez2024hipporag} and its successor HippoRAG~2 \cite{gutierrez2025hipporag2} integrate knowledge graphs with personalized PageRank for memory-style recall. These are closer in spirit to \tracecag{} because it treats the graph as memory infrastructure. The distinction is that HippoRAG focuses on \emph{what to recall}, while \tracecag{} focuses on \emph{whether to reuse}: given a request and organized memory state, should the system stop at exact reuse, attempt a near hit, or reconstruct?
 
 \textbf{Retrieval control and evidence verification.}
-Several recent RAG variants show that retrieving more context is not enough when the reader must reason across multiple pieces of evidence. Self-RAG \cite{asai2023selfrag} trains models to decide when to retrieve and to critique retrieved evidence and generations. CRAG \cite{yan2024crag} adds a lightweight retrieval evaluator and corrective actions when retrieved documents are weak. IRCoT \cite{trivedi2022ircot} interleaves retrieval with chain-of-thought steps for multi-step QA, showing that the next retrieval often depends on what has already been derived. EfficientRAG \cite{xu2024efficientrag} pursues the same multi-hop control problem from the systems side by reducing repeated LLM calls in iterative retrieval. HopRAG \cite{zeng2025hoprag} adds logic-aware graph structure for multi-hop retrieval. KAG \cite{liang2024kag} pushes this further with logical-form-guided hybrid reasoning over knowledge graphs and text. These methods motivate the L2 extension in \tracecag{}: the fallback path should not only retrieve and rank documents, but also decide when an extra reasoning-guided retrieval hop is worth its cost and verify that the added evidence forms a safe bridge before generation.
+Several recent RAG variants show that retrieving more context is not enough when the reader must reason across multiple pieces of evidence. Self-RAG \cite{asai2023selfrag} trains models to decide when to retrieve and to critique retrieved evidence and generations. CRAG \cite{yan2024crag} adds a lightweight retrieval evaluator and corrective actions when retrieved documents are weak. IRCoT \cite{trivedi2022ircot} interleaves retrieval with chain-of-thought steps for multi-step QA, showing that the next retrieval often depends on what has already been derived. EfficientRAG \cite{xu2024efficientrag} pursues the same multi-hop control problem from the systems side by reducing repeated LLM calls in iterative retrieval. HopRAG \cite{zeng2025hoprag} adds logic-aware graph structure for multi-hop retrieval. Adaptive-RAG \cite{jeong2024adaptiverag} trains a small classifier to route each question to no retrieval, single-step or iterative retrieval by its predicted complexity; the TRACE Gate is also a router, but its first branch is reuse, and it routes on certified state rather than on predicted difficulty. KAG \cite{liang2024kag} pushes this further with logical-form-guided hybrid reasoning over knowledge graphs and text. These methods motivate the L2 extension in \tracecag{}: the fallback path should not only retrieve and rank documents, but also decide when an extra reasoning-guided retrieval hop is worth its cost and verify that the added evidence forms a safe bridge before generation.
 
 \textbf{Long-context and hierarchical retrieval.}
 Longer context windows do not remove the need for evidence selection. Liu et al.\ \cite{liu2023lostmiddle} show that models can fail to use relevant information depending on its position in long contexts. RAPTOR \cite{sarthi2024raptor} instead builds a tree of recursive summaries so retrieval can operate at multiple abstraction levels. This supports the design choice in \tracecag{} to keep reusable units compact and graph-local: a smaller state-compatible evidence package can be preferable to a larger undifferentiated context.
@@ -317,51 +311,12 @@ Provider-side prompt caching \cite{groq2025promptcaching} is complementary: it r
 \end{itemize}
 The state $\mathcal{S}$ is a typed dictionary that flows through all nodes, accumulating information progressively. Figure~\ref{fig:topology} shows the executable StateGraph topology; Algorithm~\ref{alg:end_to_end} gives the request path in pseudocode.
 
-\begin{figure}[t]
+\begin{figure*}[t]
 \centering
-\begin{tikzpicture}[
-  node distance=0.9cm and 0.6cm,
-  block/.style={rectangle, draw, rounded corners, minimum width=1.9cm, minimum height=0.65cm, font=\scriptsize, align=center, fill=blue!8},
-  decision/.style={diamond, draw, minimum width=1.4cm, minimum height=0.8cm, font=\scriptsize, align=center, fill=yellow!15, aspect=1.8},
-  cache/.style={rectangle, draw, rounded corners, minimum width=1.9cm, minimum height=0.65cm, font=\scriptsize, align=center, fill=green!15},
-  arr/.style={->, thick, >=stealth},
-  arrfast/.style={->, thick, >=stealth, dashed},
-]
-  % Nodes
-  \node[block] (input) {Input};
-  \node[decision, below=of input] (cgate) {Cache Gate};
-  \node[cache, left=1.2cm of cgate] (chit) {Cache Hit};
-
-  \node[block, below=of cgate] (kg) {KG Expand};
-  \node[block, below=of kg] (diag) {Diagnose};
-
-  \node[decision, below=of diag] (route) {Route};
-  
-  \node[block, below left=0.6cm and 0.8cm of route] (viet) {Adapter};
-  \node[block, below=of route] (retr) {Retrieve};
-  \node[block, below right=0.6cm and 0.8cm of route] (clarify) {Clarify};
-  
-  \node[block, below=of retr] (gen) {Generate};
-  \node[block, below=of gen] (end) {\textbf{END}};
-  
-  % Edges
-  \draw[arr] (input) -- (cgate);
-  \draw[arrfast] (cgate) -- node[above, font=\tiny] {cache hit} (chit);
-  \draw[arrfast] (chit) |- (end);
-  \draw[arr] (cgate) -- node[right, font=\tiny] {cache miss} (kg);
-  \draw[arr] (kg) -- (diag);
-  \draw[arr] (diag) -- (route);
-  \draw[arr] (route) -- (viet);
-  \draw[arr] (route) -- (retr);
-  \draw[arr] (route) -- (clarify);
-  \draw[arr] (viet) |- (retr);
-  \draw[arr] (clarify) |- (end);
-  \draw[arr] (retr) -- (gen);
-  \draw[arr] (gen) -- (end);
-\end{tikzpicture}
-\caption{\tracecag{} StateGraph topology. The condensed executable view represents cache decisions with a single gate. In the full hierarchical design, that gate is refined into L0 exact reuse, L1 concept-state near-hit reuse, and L2 graph-grounded reconstruction. The reference implementation runs KG expansion then diagnosis sequentially; optional routing nodes such as adapter branches or clarification paths may be enabled depending on profile state and confidence.}
+\includegraphics[width=\textwidth]{../writing_outputs/20261005_f1_literature_survey/paper_figs/architecture.png}
+\caption{\tracecag{} as implemented. \emph{Left:} the TRACE Gate tries the L0 exact key, then an L1 concept-state bucket, and sends every candidate through the certified decision of Fig.~\ref{fig:decision}; a \texttt{reuse} or \texttt{patch} ends the request without a model call. \emph{Middle:} a \texttt{full} decision runs L2. In the tutoring service, \texttt{kg\_diagnose} runs KG expansion, diagnosis and graph extraction concurrently (\texttt{asyncio.gather}) and then overlays the learner's concept state, after which the request is routed to clarification, a native-language adapter or retrieval. The multi-hop QA path evaluated in Section~\ref{sec:experiments} replaces that stage with the hybrid retriever and the IRCoT bridge (Fig.~\ref{fig:reconstruction}). \emph{Right:} an answer that passes the quality gate is written with its certificate $\kappa$ and reverse dependency edges; when a dependency changes, only its dependents are evicted.}
 \label{fig:topology}
-\end{figure}
+\end{figure*}
 
 \subsection{Execution Paths}
 
@@ -374,7 +329,7 @@ L0 handles exact and normalized repeats through a query-level key. It is narrow 
 When L0 misses, the system computes a cheap fingerprint of the request: intent, level, seed concepts, graph neighborhood, and compact profile state. That fingerprint selects a small graph-local bucket of reusable candidates. L1 is the main architectural layer in \tracecag{}: the graph is not only used later for retrieval, but also used early to decide which prior artifacts are even worth considering. If the candidate satisfies PCC, the system reuses or lightly patches it; otherwise it continues to L2.
 
 \subsubsection{L2: Graph-Grounded Reconstruction}
-If no safe artifact is found, the full pipeline executes: knowledge graph expansion, diagnosis, hybrid retrieval, and grounded generation. L2 is the correctness backstop. It is slower, but it prevents the controller from forcing reuse when the state has changed.
+If no safe artifact is found, the full pipeline executes: knowledge graph expansion and diagnosis, which run concurrently, followed by hybrid retrieval and grounded generation (Fig.~\ref{fig:topology}). L2 is the correctness backstop. It is slower, but it prevents the controller from forcing reuse when the state has changed.
 
 The reference implementation exposes all three levels: exact reuse, graph-bucket near-hit lookup with PCC filtering, and full reconstruction. Independent MuSiQue questions exercise L0 and L2 only; L1 is exercised by the paraphrase-cluster protocol (Section~\ref{sec:l1_activation}). Within L2, the multi-hop path (Section~\ref{sec:multihop}) runs one bounded reason call to name a bridge entity, searches the whole corpus for it, and admits the added passages only if the bridge contract passes. Background jobs may update graph summaries or profile state after the response, but they are not part of the latency-critical path.
 
@@ -405,7 +360,7 @@ We study \emph{reuse under state drift}. A request is represented by three piece
 
 The objective is to lower reconstruction cost without accepting artifacts that no longer fit the active state. In this paper, \emph{unsafe reuse} means that the controller accepts a cached artifact that an oracle label would reject for the current request state. PCC turns this safety goal into an operational test that can be inspected and measured.
 
-\paragraph{Admissibility.} A cached artifact is admissible when it still matches the current request along the state dimensions that affect the answer. This is the conceptual bridge between caching and correctness. Instead of asking only whether two requests look similar, \tracecag{} asks whether the older artifact is still valid for the current state.
+\paragraph{Admissibility.} A cached artifact is admissible when it still matches the current request along the state dimensions that affect the answer. The test is therefore not whether two requests look alike, but whether the older artifact is still valid for the current state.
 
 \paragraph{Why exact reuse is not enough.} Exact keys are fast, but they are brittle. Two requests can have similar wording but different intent, level, or progress state; they may require different responses even when lexical overlap is high. L1 addresses this gap by grouping candidates by concept-state fingerprints rather than raw text alone, allowing benign variants to reuse safely while unsafe shifts fall through to reconstruction.
 
@@ -431,7 +386,7 @@ The fingerprint is not meant to predict the final answer. Its job is to choose a
 \end{enumerate}
 This asymmetry is intentional. A false negative costs extra latency because the request falls through to L2. A false positive can return a stale or policy-incompatible answer, so the controller is tuned to avoid it.
 
-\textbf{Profile Cache Compatibility (PCC).} A cached entry stores its fingerprint, profile context at creation, response or response package, evidence bundle, execution plan, and timestamp. It is PCC-admissible for a new request only if all of the following checks pass:
+\textbf{Profile Cache Compatibility (PCC).} A cached entry stores its fingerprint, profile context at creation, response or response package, evidence bundle, execution plan, and timestamp. It is PCC-admissible for a new request only if all of the following checks pass (the list is the core of the gate; the implementation also rejects on user scope, conversation context, profile epoch, policy version, graph version and answer target, and compares native language, evidence hash, source version, freshness class and relation set whenever both sides carry them):
 \begin{enumerate}[leftmargin=*]
   \item \textbf{Intent-consistent}: the current intent matches the cached intent.
   \item \textbf{Concept-consistent}: the current seed concepts overlap enough with the cached routing concepts.
@@ -445,7 +400,7 @@ The route-time concept set comes from the cheap fingerprint, not from full L2 di
 
 \subsubsection{Fallback Decision Model}
 
-The fallback path is not an implementation afterthought. It is the decision boundary that protects the system from unsafe reuse. For a current request-state tuple $x$ and a candidate artifact $m$, \tracecag{} first evaluates hard compatibility constraints:
+Fallback is where the controller protects itself from unsafe reuse, so its decision boundary is stated explicitly. For a current request-state tuple $x$ and a candidate artifact $m$, \tracecag{} first evaluates hard compatibility constraints:
 
 \begin{equation}
 \label{eq:hard_gate}
@@ -544,7 +499,7 @@ Given a labeled drift set $\mathcal{D}_{\mathrm{cal}}$, the threshold is selecte
 
 Consider a learner-language scenario at level B1 with two reusable candidates. Candidate $m_1$ was created for intent \texttt{correct} at level A1 with route concept set $\{\texttt{subj\_verb\_agreement}, \texttt{tense}\}$; candidate $m_2$ was created for intent \texttt{explain} at level B1 with route concept set $\{\texttt{syntax}, \texttt{register}\}$. Suppose the current request is an \texttt{explain} request at level B1 and the cheap route concept set is $\{\texttt{syntax}\}$.
 
-Candidate $m_1$ fails PCC immediately because the intent, level, and concept scope differ. Candidate $m_2$ passes the intent, level, freshness, and concept-overlap checks, so it can be reused or lightly patched. The point of this example is practical rather than theoretical: PCC rejects reuse across state shifts before the system pays for L2, while still allowing conservative near-hit reuse inside a compatible scope.
+Candidate $m_1$ fails PCC immediately because the intent, level, and concept scope differ. Candidate $m_2$ passes the intent, level, freshness, and concept-overlap checks, so it can be reused or lightly patched. PCC thus rejects reuse across a state shift before any L2 cost is paid, and still admits a near hit inside a compatible scope.
 
 \subsubsection{Hierarchical Cache Gate}
 
@@ -749,7 +704,14 @@ When both graph and vector candidates are available, we rank evidence using a li
 \subsection{Multi-hop Reconstruction Path (L2)}
 \label{sec:multihop}
 
-When the gate returns \texttt{full}, a multi-hop question is answered by the path below. Every mechanism is a declared field of the benchmark mode specification, so each can be ablated on its own. The knowledge graph does not take part in ranking on this path: the benchmark retriever bypasses the product retrieval stage, and the word ``graph'' in the benchmark ranker names a bridge graph built in place from the retrieved passages.
+When the gate returns \texttt{full}, a multi-hop question is answered by the path of Fig.~\ref{fig:reconstruction}. Every mechanism is a declared field of the benchmark mode specification, so each can be ablated on its own.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.97\textwidth]{../writing_outputs/20261005_f1_literature_survey/paper_figs/reconstruction.png}
+\caption{Multi-hop reconstruction path (L2) on the benchmark. The first row ranks the corpus with BM25 and a dense encoder, fuses the two rankings by RRF, reranks the top 50 with a cross-encoder and keeps five passages. The second row is the IRCoT bridge step (Algorithm~\ref{alg:ircot_bridge}): one bounded call names the bridge entity, the whole corpus is searched for that entity alone (dashed arrow), and the bridge contract (Eq.~\ref{eq:bridge_contract}) admits at most two new passages. Red labels give the F1 gain of the corresponding step in the ablation ladder (Table~\ref{tab:ladder}, $n{=}200$, one field changed per step).}
+\label{fig:reconstruction}
+\end{figure*} The knowledge graph does not take part in ranking on this path: the benchmark retriever bypasses the product retrieval stage, and the word ``graph'' in the benchmark ranker names a bridge graph built in place from the retrieved passages.
 
 \paragraph{Retrieval.} Passages are de-duplicated by (title, text), so two paragraphs of one article remain distinct. BM25 Okapi \cite{robertson2009bm25} and a dense bi-encoder (\texttt{all-MiniLM-L6-v2}, a Sentence-BERT model \cite{reimers2019sbert}) each rank the corpus, and the two rankings are combined by reciprocal rank fusion \cite{cormack2009rrf},
 \begin{equation}
@@ -904,7 +866,7 @@ An L1 cache requires lifecycle semantics, not only a lookup rule. Each bucket tr
 \end{algorithmic}
 \end{algorithm}
 
-Algorithm~\ref{alg:l1_lifecycle} expresses the conservative policy intended by the framework. A bucket is invalidated whenever graph structure, prompt policy, or profile epoch has changed enough to make prior admissibility assumptions unreliable. Promotion is also conservative: only artifacts that were produced from a confident grounded path and are not excessively instance-specific are written back to L1. This gives TRACE-CAG an explicit answer to the question ``how does the cache live as the state evolves?'' rather than leaving invalidation implicit in TTL alone.
+Algorithm~\ref{alg:l1_lifecycle} expresses the conservative policy intended by the framework. A bucket is invalidated whenever graph structure, prompt policy, or profile epoch has changed enough to make prior admissibility assumptions unreliable. Promotion is also conservative: only artifacts that were produced from a confident grounded path and are not excessively instance-specific are written back to L1. Invalidation is therefore driven by version changes and by the reverse index, not by TTL alone.
 
 \subsection{Traceability: Certificate, Dependency Snapshot and Targeted Invalidation}
 \label{sec:certificate}
@@ -951,7 +913,14 @@ A failure returns a reason such as \texttt{snapshot\_changed\_before\_serve} or 
 \end{algorithmic}
 \end{algorithm}
 
-Every outcome, including a rejection, is recorded with its reason code, cache layer, and $\rho$, so the decision for any served answer can be reconstructed from the report.
+Every outcome, including a rejection, is recorded with its reason code, cache layer, and $\rho$, so the decision for any served answer can be reconstructed from the report. Figure~\ref{fig:decision} draws the same procedure with the reason code that each check emits.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.92\columnwidth]{../writing_outputs/20261005_f1_literature_survey/paper_figs/certified_decision.png}
+\caption{Certified reuse decision for one candidate (Algorithm~\ref{alg:certified_decision}). The checks run from cheapest to most expensive, and the first failure sends the request to L2 with a reason code. Only \scar{} (Eq.~\ref{eq:scar_risk}) produces a score; every check above it is Boolean. A patch is served only if the factual and provenance hashes of the patched answer equal those stored in $\kappa$.}
+\label{fig:decision}
+\end{figure}
 
 
 \subsection{L2 Reconstruction Path}
@@ -978,7 +947,7 @@ For a concrete L1 implementation, the minimal additional components are modest:
   \item a graph-neighborhood index from concepts to bucket IDs,
   \item an L1 cache store holding bounded candidate sets per bucket.
 \end{itemize}
-Crucially, none of these components requires live LLM inference during routing.
+None of these components calls a language model during routing.
 
 \subsection{LangGraph StateGraph Construction}
 
@@ -1164,7 +1133,14 @@ RAG-5 & 0.242 [0.186, 0.300] & 0.205 & \best{625} & --- \\
 }
 \end{table}
 
-Every step has an interval that excludes zero, and the four steps fall into two groups of similar weight. Reasoning and the committed answer form the \emph{reader policy} ($+0.178$ F1 together, for $+643$ tokens); IRCoT and the corpus-wide bridge form the \emph{retrieval} contribution ($+0.128$ F1 together, for $+749$ tokens). The bridge is the most cost-effective step, $+0.073$ F1 for $+66$ tokens per question. Because the policy carries a gain of its own, the baselines of Table~\ref{tab:fair_main} read under the same policy, so that the remaining difference is credited to retrieval. The ladder is reproducible: the same 200 questions in two separate runs gave identical answers for 197 of 200 (F1 0.549 and 0.551).
+Every step has an interval that excludes zero, and the four steps fall into two groups of similar weight. Reasoning and the committed answer form the \emph{reader policy} ($+0.178$ F1 together, for $+643$ tokens); IRCoT and the corpus-wide bridge form the \emph{retrieval} contribution ($+0.128$ F1 together, for $+749$ tokens). The bridge is the most cost-effective step, $+0.073$ F1 for $+66$ tokens per question. Because the policy carries a gain of its own, the baselines of Table~\ref{tab:fair_main} read under the same policy, so that the remaining difference is credited to retrieval. The ladder is reproducible: the same 200 questions in two separate runs gave identical answers for 197 of 200 (F1 0.549 and 0.551). Figure~\ref{fig:ladder} shows where the tokens go: the two reader-policy steps add most of the cost, while the corpus-wide bridge adds F1 at almost no cost.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{../writing_outputs/20261005_f1_literature_survey/paper_figs/ladder.png}
+\caption{Ablation ladder of Table~\ref{tab:ladder} ($n{=}200$). Bars: F1 with 95\% bootstrap intervals; the number in each bar is the paired $\Delta$F1 against the previous step. Blue: retrieval steps; purple: reader-policy steps. Dashed line: tokens per question over all provider calls (right axis).}
+\label{fig:ladder}
+\end{figure}
 
 \subsection{Error Analysis}
 \label{sec:loses}
@@ -1265,7 +1241,16 @@ Progress drift & mastered topic or new error family & patch or full & profile st
 }
 \end{table*}
 
-The full controller is the only variant that is best in every column. Each mechanism contributes a separately testable effect. The certificate removes unsafe reuse: unsafe acceptance falls from 56/62 without it to 0/62 with it (Fisher's exact test $p{=}1.4{\times}10^{-28}$). The patch path then restores coverage without reintroducing risk: safe variants served rise from 40/60 to 59/60 (20 gained, 1 lost; exact McNemar $p{=}2.1{\times}10^{-5}$), all 20 patch-labelled probes are patched, and unsafe acceptance stays at 0/62. An offline replay of the gate on the stored observations reproduces all 120 replayable decisions and shows that with PCC switched off every unsafe variant is accepted, which identifies the hard gate as the component that rejects them. A semantic cache with a cosine threshold of 0.95, replayed on the same probes, accepts 21/62 unsafe variants [23.3, 46.3] (Fisher $p{=}1.2{\times}10^{-7}$ against 0/62). The gate adds a mean routing overhead of 0.94\,ms (p95 1.59\,ms). The zero count carries a Wilson upper bound of 5.8\%, and the route accuracy of 0.992 is measured on the probe family on which the thresholds were set; extending the probes to new drift families is part of the next evaluation round.
+The full controller is the only variant that is best in every column. Each mechanism contributes a separately testable effect. The certificate removes unsafe reuse: unsafe acceptance falls from 56/62 without it to 0/62 with it (Fisher's exact test $p{=}1.4{\times}10^{-28}$). The patch path then restores coverage without reintroducing risk: safe variants served rise from 40/60 to 59/60 (20 gained, 1 lost; exact McNemar $p{=}2.1{\times}10^{-5}$); the one safe variant still not served is an exact repeat for which the gate found no compatible candidate, and we have not established why (the earlier run, before every key carried the user scope, served 60/60), all 20 patch-labelled probes are patched, and unsafe acceptance stays at 0/62. An offline replay of the gate on the stored observations reproduces all 120 replayable decisions and shows that with PCC switched off every unsafe variant is accepted, which identifies the hard gate as the component that rejects them. A semantic cache with a cosine threshold of 0.95, replayed on the same probes, accepts 21/62 unsafe variants [23.3, 46.3] (Fisher $p{=}1.2{\times}10^{-7}$ against 0/62). The gate adds a mean routing overhead of 0.94\,ms (p95 1.59\,ms). The zero count carries a Wilson upper bound of 5.8\%, and the route accuracy of 0.992 is measured on the probe family on which the thresholds were set; extending the probes to new drift families is part of the next evaluation round.
+
+Figure~\ref{fig:drift_types} breaks the two decisive rows of Table~\ref{tab:latest_drift_safety} down by drift type. Without the certificate, the L1 layer serves every profile and evidence variant and three quarters of the intent variants: nothing then checks the dimension in which a variant differs from its base request, which is what the offline replay with PCC switched off also shows. With the certificate, no unsafe variant is served (61 go to L2 and one ended in a provider error), while the three safe drift types are served exactly as before.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{../writing_outputs/20261005_f1_literature_survey/paper_figs/drift_decisions.png}
+\caption{Routing decision by drift type on the 122 labelled drift probes (test split; the single \texttt{uncertain} probe is omitted). Black labels: safe drift; red labels: unsafe drift; the number of variants is in parentheses. The certificate changes no decision on safe variants and accepts none of the 62 unsafe ones; the hatched segment is the one unsafe probe that ended in a provider error.}
+\label{fig:drift_types}
+\end{figure}
 
 \paragraph{L1 serving on paraphrase clusters.}
 \label{sec:l1_activation}
@@ -1352,7 +1337,16 @@ Among the arms whose F1 on the full sample is at least 0.40, \tracecag{} has the
 
 \subsection{Token and Cost Analysis}
 
-Cost is reported in tokens because the binding limit on the serving platform is tokens per day per organization. Over all provider calls, including the IRCoT bridge calls, retries and forced turns, \tracecag{} uses 2{,}006 tokens per question in 2.38 calls. RAG-5 uses 650 under the recipe and 1{,}217 under the same reading policy, so reconstruction costs $1.65\times$ RAG-5 (S) ($+793$ tokens [$+753$, $+834$]) and $3.1\times$ RAG-5 (R), a comparison that also changes the policy. Hybrid-RAG (F) uses 3{,}253 tokens, LC-50 (S) 6{,}118 and HippoRAG~2 (F) 6{,}135, the last in addition to 16.3M tokens for its index (23{,}918 provider calls). Per exactly matched answer, \tracecag{} uses 4{,}538 tokens, LC-50 15{,}294 and HippoRAG~2 15{,}652 before index cost, a $3.4\times$ advantage; in F1 per 1{,}000 tokens the figures are 0.260, 0.080 and 0.079. Amortizing the index over the 1{,}000 questions of the set adds 16{,}300 tokens per question to HippoRAG~2; the amortization is over a fixed question set and shrinks only with traffic. When the cache serves a repeated question, the reader call disappears: on 200 repeated questions tokens fell from 1{,}976 to 39 per question, and on paraphrase clusters prompt tokens fell by 73\%.
+Cost is reported in tokens because the binding limit on the serving platform is tokens per day per organization. Over all provider calls, including the IRCoT bridge calls, retries and forced turns, \tracecag{} uses 2{,}006 tokens per question in 2.38 calls. RAG-5 uses 650 under the recipe and 1{,}217 under the same reading policy, so reconstruction costs $1.65\times$ RAG-5 (S) ($+793$ tokens [$+753$, $+834$]) and $3.1\times$ RAG-5 (R), a comparison that also changes the policy. Hybrid-RAG (F) uses 3{,}253 tokens, LC-50 (S) 6{,}118 and HippoRAG~2 (F) 6{,}135, the last in addition to 16.3M tokens for its index (23{,}918 provider calls). Per exactly matched answer, \tracecag{} uses 4{,}538 tokens, LC-50 15{,}294 and HippoRAG~2 15{,}652 before index cost, a $3.4\times$ advantage; in F1 per 1{,}000 tokens the figures are 0.260, 0.080 and 0.079. Amortizing the index over the 1{,}000 questions of the set adds 16{,}300 tokens per question to HippoRAG~2; the amortization is over a fixed question set and shrinks only with traffic. When the cache serves a repeated question, the reader call disappears: on 200 repeated questions tokens fell from 1{,}976 to 39 per question, and on paraphrase clusters tokens per first-time request fell by 65\% (560 to 198, Table~\ref{tab:l1_activation}).
+
+Whether the cache pays for the extra cost of reconstruction depends on how often requests repeat. With the measured cold and warm costs (1{,}976 and 39 tokens per question), a workload in which a share $h$ of requests is served from cache costs $(1-h)\cdot1{,}976+h\cdot39$ tokens per request, which falls below RAG-5 (S) at $h\approx0.39$ and stays below Hybrid-RAG (F), HippoRAG~2 and LC-50 at every $h$ (Fig.~\ref{fig:breakeven}). The deployed tutor sits far to the left of this point: 1 of 53 questions repeated (Section~\ref{sec:threats}). On that traffic the controller's measured value is safety, not cost, and this is the reason the paper claims savings only for repeated or paraphrased workloads.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{../writing_outputs/20261005_f1_literature_survey/paper_figs/breakeven.png}
+\caption{Expected tokens per request as a function of the share of requests served from cache, interpolating linearly between the measured cold-pass (1{,}976) and warm-pass (39) costs of the 200 repeated MuSiQue questions; the cached answers were identical to the cold ones (197/197), so accuracy is constant along the line. Horizontal lines: no-cache baselines at their measured cost. Shaded band: repeat rate of the deployed tutor (1 of 53 questions; the band ends at the 95\% Wilson upper bound).}
+\label{fig:breakeven}
+\end{figure}
 
 When the serving backend exposes usage fields, \tracecag{} can also report provider-cached prompt tokens. This view is separate from PCC: a system may benefit from provider-side prompt caching while still making poor application-level reuse decisions. In our runs the provider-cached token count was zero.
 
@@ -1443,7 +1437,7 @@ The next research steps are listed in Section~\ref{sec:analysis}: the full 1{,}0
 % REFERENCES
 % ═══════════════════════════════════════════════════════════════════════════════
 \clearpage
-\begin{thebibliography}{46}
+\begin{thebibliography}{50}
 
 \bibitem{lewis2020rag}
 P.~Lewis, E.~Perez, A.~Piktus, et al., ``Retrieval-augmented generation for knowledge-intensive NLP tasks,'' in \textit{Advances in Neural Information Processing Systems (NeurIPS)}, 2020.
@@ -1577,6 +1571,18 @@ Q.~McNemar, ``Note on the Sampling Error of the Difference Between Correlated Pr
 
 \bibitem{holm1979}
 S.~Holm, ``A Simple Sequentially Rejective Multiple Test Procedure,'' \textit{Scandinavian Journal of Statistics}, 6:65--70, 1979. \url{https://doi.org/10.2307/4615733}
+
+\bibitem{bang2023gptcache}
+F.~Bang, ``GPTCache: An Open-Source Semantic Cache for LLM Applications Enabling Faster Answers and Cost Savings,'' in \textit{Proceedings of the 3rd Workshop for Natural Language Processing Open Source Software (NLP-OSS 2023)}, pp.~212--218, 2023. \url{https://doi.org/10.18653/v1/2023.nlposs-1.24}
+
+\bibitem{jin2024ragcache}
+C.~Jin, Z.~Zhang, X.~Jiang, F.~Liu, X.~Liu, X.~Liu, and X.~Jin, ``RAGCache: Efficient Knowledge Caching for Retrieval-Augmented Generation,'' \textit{arXiv:2404.12457}, 2024.
+
+\bibitem{yao2025cacheblend}
+J.~Yao, H.~Li, Y.~Liu, S.~Ray, Y.~Cheng, Q.~Zhang, K.~Du, S.~Lu, and J.~Jiang, ``CacheBlend: Fast Large Language Model Serving for RAG with Cached Knowledge Fusion,'' in \textit{Proceedings of the European Conference on Computer Systems (EuroSys '25)}, 2025. \url{https://doi.org/10.1145/3689031.3696098}
+
+\bibitem{jeong2024adaptiverag}
+S.~Jeong, J.~Baek, S.~Cho, S.~J.~Hwang, and J.~C.~Park, ``Adaptive-RAG: Learning to Adapt Retrieval-Augmented Large Language Models through Question Complexity,'' in \textit{Proceedings of NAACL-HLT 2024 (Volume 1: Long Papers)}, pp.~7036--7050, 2024. \url{https://doi.org/10.18653/v1/2024.naacl-long.389}
 
 \bibitem{wilson1927}
 E.~B.~Wilson, ``Probable Inference, the Law of Succession, and Statistical Inference,'' \textit{Journal of the American Statistical Association}, 22(158):209--212, 1927. \url{https://doi.org/10.1080/01621459.1927.10502953}
